@@ -11,7 +11,6 @@ _LABEL_LINE = re.compile(
     r"(?P<label>[^:=：\r]{1,96})(?P<separator>[:=：])(?P<value>[^\r]*)\r?"
 )
 _MARKDOWN_HEADING = re.compile(r"^#{1,6}[ \t]+")
-_SECTION_RULE = re.compile(r"(?:-{3,}|\*{3,}|_{3,})")
 
 
 class UntrustedLayout(Exception):
@@ -37,7 +36,9 @@ def _label(match: re.Match, roles: Mapping[str, str]) -> tuple[str | None, list[
 
 def normalize_labeled_layout(
     text: str, roles: Mapping[str, str], scalar: Callable[[str, str], bool],
-    *, nonoperative_heading: Callable[[str], bool] | None = None,
+    *, nonoperative_heading: Callable[[str], bool],
+    operative_heading: Callable[[str], bool],
+    private_conflict: Callable[[str], bool],
 ) -> str:
     """Recognize exact two-column rows, list labels, and adjacent scalar lines."""
     if "\n" not in text and "|" not in text and not any(mark in text for mark in ("*", "__", "：")):
@@ -47,7 +48,7 @@ def normalize_labeled_layout(
     nonoperative = False
     for index, line in enumerate(lines):
         title = line.strip()
-        if nonoperative_heading and title:
+        if title:
             marked = _MARKDOWN_HEADING.match(title)
             if marked:
                 title = title[marked.end():].rstrip("#").rstrip()
@@ -55,21 +56,28 @@ def normalize_labeled_layout(
                 title = title[2:-2]
             if nonoperative_heading(title):
                 nonoperative = True
+                lines[index] = " " * len(line)
                 continue
-        if not title or nonoperative and _SECTION_RULE.fullmatch(title):
+            if nonoperative and operative_heading(title):
+                nonoperative = False
+                lines[index] = " " * len(line)
+                continue
+        if not title:
+            continue
+        if nonoperative:
+            # A blank line, an unrelated note or a table header cannot grant
+            # authority to subsequent content. Keep source offsets for receipts.
+            if private_conflict(line):
+                raise UntrustedLayout
+            lines[index] = " " * len(line)
             continue
         table = _PAIR_ROW.fullmatch(line)
         claim = table or _LABEL_LINE.fullmatch(line)
         if claim is None:
-            nonoperative = False
             continue
         field, markup = _label(claim, roles)
         if field is None:
-            if not table:
-                nonoperative = False
             continue
-        if nonoperative:
-            raise UntrustedLayout
         if len(line) > 256:
             continue
         value = claim["value"]

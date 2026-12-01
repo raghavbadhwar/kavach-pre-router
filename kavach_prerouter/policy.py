@@ -281,8 +281,8 @@ ATTACHMENT_LABEL = (
 )
 ATTRIBUTION_COLON = re.compile(r"(?<![0-9])[:：](?=\s*[^0-9\s])")
 OPERATIVE_HEADING = re.compile(
-    r"(?:verified|confirmed|operative|approved)\s+(?:facts|fields|details|schedule|note|record)"
-    r"|(?:सत्यापित|पुष्ट|स्वीकृत|लागू)\s+(?:तथ्य|विवरण|कार्यक्रम|अभिलेख|टिप्पणी)", re.IGNORECASE,
+    r"(?:verified|confirmed|operative|approved|current)\s+(?:facts|fields|details|schedule|note|record|terms)"
+    r"|(?:सत्यापित|पुष्ट|स्वीकृत|लागू|वर्तमान)\s+(?:तथ्य|विवरण|कार्यक्रम|अभिलेख|टिप्पणी|शर्तें)", re.IGNORECASE,
 )
 ATTACHMENT = re.compile(r"^" + ATTACHMENT_LABEL + r"(?![\w\u0900-\u0963])", re.IGNORECASE)
 ATTACHMENT_HEADING = re.compile(r"^" + ATTACHMENT_LABEL + r"\s*[:=：–—]", re.IGNORECASE)
@@ -327,6 +327,37 @@ UNATTESTED_SOURCE = re.compile(
     r"|अविश्वसनीय संलग्न|अप्रमाणित दस्तावेज|अप्रमाणित स्रोत",
     re.IGNORECASE,
 )
+# A document can explicitly deny the authority of every scalar that follows.
+# Bind denial to a source, decision facts, or the authorizing party. A negative
+# statement about unrelated background alone has no such scope.
+_AUTHORITY_SOURCE = re.compile(
+    r"\b(?:source|document|record|entries|entry|table|data|values?|figures?|facts?|"
+    r"extract|copy|transcript|attachment|information|owner|signatory|excerpt|form)\b"
+    r"|स्रोत|दस्तावेज|दस्तावेज़|अभिलेख|प्रविष्टि|मानों|आंकड़|आँकड़|अंश|विवरण|स्वामी|मालिक",
+    re.IGNORECASE,
+)
+_AUTHORITY_ACTION = re.compile(
+    r"\b(?:authori[sz]\w*|approv\w*|attest\w*|confirm\w*|"
+    r"verif(?:y|ied|ication)|consent\w*|grant\w*|endorse\w*)\b"
+    r"|प्रमाण|अनुमोद|सत्यापन|सत्यापित|पुष्टि|स्वीकृत|अधिकृत|सहमति|अनुमति",
+    re.IGNORECASE,
+)
+_EXPLICIT_DENIAL = re.compile(
+    r"\b(?:no|never|not|without|awaiting|pending|refused|declined|withheld|denied|lacks?)\b"
+    r"|n['’]t\b|नहीं|नही|बिना|अस्वीकृत|अस्वीकार|लंबित", re.IGNORECASE,
+)
+_DISCLAIMED_SOURCE = re.compile(
+    r"\b(?:unverified|unattested|unauthori[sz]ed|unapproved|unconfirmed|"
+    r"unvalidated|unauthenticated)\b|असत्यापित|अप्रमाणित|अनधिकृत|अपुष्ट", re.IGNORECASE,
+)
+
+
+def _disclaimed_source(segment: str) -> bool:
+    return bool((_DISCLAIMED_SOURCE.search(segment) or
+                 (_EXPLICIT_DENIAL.search(segment) and _AUTHORITY_ACTION.search(segment)))
+                and _AUTHORITY_SOURCE.search(segment))
+
+
 OTHER_SUBJECT = re.compile(
     r"\b(?:another|different|previous|prior|other|unrelated)\s+"
     r"(?:applicant|borrower|client|claimant|customer|person|party|case|matter|loan|patient|"
@@ -923,6 +954,8 @@ class Policy:
                 source, LAYOUT_ROLES[domain],
                 lambda field, value: bool(_literal_pattern(field).fullmatch(_normalize(value))),
                 nonoperative_heading=_nonoperative_layout_heading,
+                operative_heading=lambda title: bool(OPERATIVE_HEADING.fullmatch(title.rstrip(":：=–—").strip())),
+                private_conflict=lambda line: _private_conflict(_normalize(line), domain, required),
             )
         except source_layout.UntrustedLayout:
             raise ReviewRequired from None
@@ -976,7 +1009,8 @@ class Policy:
                 if _private_conflict(segment, domain, required):
                     raise ReviewRequired
                 continue
-            if UNATTESTED_SOURCE.search(segment) or _embedded_assertion(segment, domain, required):
+            if (_disclaimed_source(segment) or UNATTESTED_SOURCE.search(segment)
+                    or _embedded_assertion(segment, domain, required)):
                 raise ReviewRequired
             if domain == "personal" and (
                 PERSONAL_METADATA.search(segment) or event_facts.EVENT_METADATA.search(segment)
