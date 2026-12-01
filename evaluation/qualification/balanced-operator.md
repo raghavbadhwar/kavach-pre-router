@@ -25,3 +25,5 @@ evaluation/disconnected.sh -m evaluation.qualification.balanced_load \
 ```
 
 An adjacent `.proxy.json` records the observed per-worker advisory locks while 16 concurrent requests are held and the proxy's own per-worker connection counts. The ordinary measurement independently checks authorization, readiness, `429` overload, sanitized provider outage and recovery, raw timings, and zero simulated external attempts. Measuring with Linux CPU affinity requires selecting the same host role mapping for both arms before timing, and keeping the single direct and gateway responder on the same CPUs.
+
+The hard-stop drill killed the supervisor alone and observed all five children still running with a healthy frontend. Killing the owned POSIX process group then stopped all five children and closed the frontend. A fresh supervisor reopened the same private state and returned ready. Run the deployment under an owner that cleans up the complete service group, such as a systemd service with `KillMode=control-group`. This drill exercised the Linux process-group mechanism directly.
