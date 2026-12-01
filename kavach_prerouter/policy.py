@@ -164,6 +164,18 @@ ANNOTATION = re.compile(
     r"निजी[ _]+नोट|गोपनीय[ _]+नोट)\s*[:=]",
     re.IGNORECASE,
 )
+PHYSICAL_BACKGROUND = re.compile(
+    r"(?:(?:the|a|an)\s+(?:(?:extra|spare|printed|paper)\s+)?"
+    r"(?:form|sheet|packet|copy|document|page|cover|binder|file)\s+"
+    r"(?:(?:is|was)\s+(?:(?:printed|stored|clipped|placed|kept|bound|folded)\s+)?|(?:sits|rests)\s+)"
+    r"(?:in|on|under)\s+(?:(?:the|a|an)\s+)?"
+    r"(?:(?:white|black|blue|green|red|yellow|grey|gray|upper|lower|paper)\s+)?"
+    r"(?:ink|paper|sleeve|folder|binder|tray|holder|cover)"
+    r"|(?:दस्तावेज़|दस्तावेज|प्रपत्र|कागज़|कागज|फाइल|प्रति)\s+"
+    r"(?:(?:नीले|नीली|हरे|हरी|पीले|पीली|लाल|सफ़ेद|सफेद)\s+)?"
+    r"(?:कवर|फोल्डर|फाइल|ट्रे)\s+में\s+(?:रखा|रखी)\s+(?:है|था|थी))",
+    re.IGNORECASE,
+)
 BOILERPLATE = re.compile(
     r"^(?:fictional|synthetic|example|काल्पनिक)\s+(?:(?:banking|bank|legal|personal|credit|"
     r"intake|review|case|record|note|memo|file|dossier|only|document|बैंक|कानूनी|निजी|नोट|"
@@ -171,7 +183,7 @@ BOILERPLATE = re.compile(
     re.IGNORECASE,
 )
 OTHER_NUMBER = re.compile(r"\d")
-PARSER_VERSION = 4
+PARSER_VERSION = 5
 
 
 def _cue_pattern(domain: str) -> re.Pattern:
@@ -389,7 +401,7 @@ class Policy:
                     raise ReviewRequired
                 continue
             if not clues:
-                if PRIVATE.search(segment) or BOILERPLATE.fullmatch(segment):
+                if PRIVATE.search(segment) or BOILERPLATE.fullmatch(segment) or PHYSICAL_BACKGROUND.fullmatch(segment):
                     continue
                 raise ReviewRequired
             if (
