@@ -11,6 +11,7 @@ from pathlib import Path
 
 import httpx
 
+from .errors import GatewayError
 from .security import _loopback_origin
 
 
@@ -62,7 +63,7 @@ def main():
                     data["provider_bytes_utf8"] = base64.b64decode(encoded, validate=True).decode("utf-8", "backslashreplace")
             print(json.dumps(data, indent=2, ensure_ascii=False))
             return 0
-    except (ValueError, OSError, httpx.HTTPError, RuntimeError, binascii.Error):
+    except (ValueError, OSError, httpx.HTTPError, RuntimeError, GatewayError, binascii.Error):
         parser.exit(2, "Review command failed to validate its local inputs or gateway response.\n")
 
 
