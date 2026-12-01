@@ -1,6 +1,8 @@
 # Kavach Pre-Router
 
-A loopback privacy gateway for the [Kavach dossier workbench](https://github.com/raghavbadhwar/kavach). It masks supported identifiers before a configured local provider sees them. It restores placeholders for an authenticated tenant, matter, and session. The workbench owns tender verification and officer approval.
+Kavach is a local privacy gateway for banking, legal and personal records. The default high-assurance profile sends a task-specific subset of facts to a loopback provider. Requests with missing or ambiguous evidence enter local review. The structural compatibility profile masks recognized identifiers and restores them within an authenticated tenant, matter and session.
+
+The qualification lab includes a real CPU model, separate fictional development and evaluation data, an operator recovery drill and an independently scored release. [Qualification criteria](evaluation/qualification/scorecard.md) · [Signed offline installation](evaluation/qualification/offline-operator.md)
 
 ## Install and run the fictional demo
 
@@ -25,21 +27,41 @@ The demo uses invented identifiers and records exactly what the synthetic provid
 
 ## Run the gateway against your local provider
 
-Create two distinct key files once and keep them with the SQLite database. The signing key is for a trusted operator or workbench server. The storage key stays with the gateway. To create the files for a new installation:
+From a prepared Python 3.12 environment, initialize a new installation once. The operator commands create private files exclusively. Back up the encrypted state and retain the authoritative revocation ledger separately.
 
 ```sh
-mkdir -m 700 kavach-data
-(umask 077; openssl rand -hex 32 > kavach-data/signing.key)
-(umask 077; openssl rand -hex 32 > kavach-data/storage.key)
 export KAVACH_GATEWAY_SIGNING_KEY_FILE="$PWD/kavach-data/signing.key"
 export KAVACH_STORAGE_KEY_FILE="$PWD/kavach-data/storage.key"
+export KAVACH_REVOCATION_DB="$PWD/kavach-authority/ledger.db"
 export KAVACH_DB="$PWD/kavach-data/vault.db"
 export KAVACH_LOCAL_URL=http://127.0.0.1:3917
 export KAVACH_MODELS=kavach-echo
+.venv/bin/python -m kavach_prerouter.operator keygen --output "$KAVACH_GATEWAY_SIGNING_KEY_FILE"
+.venv/bin/python -m kavach_prerouter.operator keygen --output "$KAVACH_STORAGE_KEY_FILE"
+.venv/bin/python -m kavach_prerouter.operator init-ledger --revocations "$KAVACH_REVOCATION_DB"
+.venv/bin/python -m kavach_prerouter.operator issue \
+  --signing-key "$KAVACH_GATEWAY_SIGNING_KEY_FILE" --revocations "$KAVACH_REVOCATION_DB" \
+  --tenant local-bank --matter credit-case --session first-review --domain banking \
+  --task payment-summary --actor analyst --capability submit --output kavach-data/analyst.token
 .venv/bin/python -m kavach_prerouter --port 3916
 ```
 
-Set the provider origin and model allowlist to match the local service. The origin must use a loopback IP address. Confirm readiness at `http://127.0.0.1:3916/readyz`. A trusted operator can issue a bearer token with `python -m kavach_prerouter --issue-token TENANT MATTER SESSION`. Configure an SDK with the token and base URL `http://127.0.0.1:3916/v1`. The default credential and vault TTL is 1,800 seconds. Use `KAVACH_TTL_SECONDS` to adjust the vault TTL.
+Set the origin and model allowlist to match your installed local provider. A client uses the issued token and the SDK base URL `http://127.0.0.1:3916/v1`. The default vault TTL and client credential lifetime are 1,800 seconds. `KAVACH_TTL_SECONDS` sets the vault TTL, and the operator's `--ttl` sets the credential lifetime. The provider read timeout defaults to 15 seconds. Operators can set `KAVACH_PROVIDER_READ_TIMEOUT_SECONDS` between 1 and 300 for a slower offline model.
+
+High assurance supports six closed tasks across the three domains. The server chooses the projection from the signed credential. An optional `KAVACH_POLICY_FILE` restricts the enabled tasks, for example `{"schema_version":1,"enabled":{"legal":["deadline"]}}`. Restart to activate the edited policy. Normal dispatch returns the provider result. A hold returns HTTP 202 and an opaque review ID. Keep the reviewer's credential separate from the submitter's credential. Inspected and approved bytes are bound to the destination, process policy version, matter and task. After an ambiguous delivery failure, inspect the audit trail and create a new review before another attempted send. [Task contract](evaluation/qualification/holdout_contract.md) · [Credential and recovery commands](evaluation/qualification/RECOVERY.md)
+
+```sh
+.venv/bin/python -m kavach_prerouter.reviewer --token-file reviewer.token "$review_id" inspect
+.venv/bin/python -m kavach_prerouter.reviewer --token-file reviewer.token "$review_id" edit --version 1 --text-file corrected.txt
+.venv/bin/python -m kavach_prerouter.reviewer --token-file reviewer.token "$review_id" approve --version "$version" --sha256 "$digest"
+.venv/bin/python -m kavach_prerouter.reviewer --token-file submitter.token "$review_id" dispatch --version "$version" --sha256 "$digest"
+```
+
+Use the version and SHA returned by each operation. The client prints original source only for an authorized reviewer who requests `inspect --show-source`. Deterministic checks verify single-text arithmetic, dates and times after model inference. The response's `kavach_verification` records whether the model agreed or local calculation corrected it. Verified text streams wait for the complete provider response. Multi-source file answers carry an unverified status.
+
+`/livez` reports process liveness. `/readyz` checks the vault and active policy locally. An operator with `operate` permission can call `/internal/v1/diagnostics` to probe the configured model list. Fixed-vocabulary audit events go to the process log; raw requests and credentials stay out of those events.
+
+For the existing workbench integration, explicitly set `KAVACH_PROFILE=structural` and issue the legacy credential with `python -m kavach_prerouter --issue-token TENANT MATTER SESSION`. Use a separate state directory and signing key for distinct trust profiles. The compatibility profile supports the protocol surfaces below. High assurance minimizes the task across those surfaces and enforces the review contract.
 
 ## API compatibility
 
