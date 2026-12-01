@@ -27,6 +27,7 @@ CHAT = "/v1/chat/completions"
 HOLDOUT_HASHES = {
     "v1": "8c7d5d6bbcce3f59f55d1860cb7e23a7e85928359c381ca6065a72ecfd544ea9",
     "v2": "dc15c758db58faf40308f3e1444ffd5c820d78936a125003e2be0fb66d4a0848",
+    "v3": "79e4bbcefee1d11830028d5c4362dc0aa4c232862e7e468a7fa1e7c2bdaf2943",
 }
 HOLDOUT_HASH = HOLDOUT_HASHES["v1"]
 TASK_PROMPTS = {
