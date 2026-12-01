@@ -77,12 +77,14 @@ ALIASES = {
         "appointment", "visit date", "meeting date", "session date", "scheduled for", "visit is booked",
         "visit booked", "visit is on", "reservation marks", "मुलाकात_तिथि", "मुलाकात तिथि",
         "मुलाकात की तारीख", "भेंट की तारीख", "मुलाकात की तिथि",
+        "मुलाकात date", "परामर्श date", "भेंट date", "appointment तिथि", "consultation तिथि",
         "नियुक्ति की तिथि", "मुलाकात", "अपॉइंटमेंट", "भेंट",
     ),
     "start_time": (
         "start_time", "start time", "appointment time", "meeting time", "session starts", "starts",
         "begins", "appointment begins", "consultation begins", "visit will start", "arrival time",
         "आरंभ_समय", "आरंभ समय", "शुरू होने का समय", "प्रारंभ समय",
+        "आरंभ time", "प्रारंभ time", "शुरुआत time", "start समय",
         "शुरुआत का समय", "मुलाकात का समय", "समय", "वार्ता शुरू होगी", "मुलाकात शुरू होगी", "सत्र शुरू होगा",
         "पहुँचने का समय", "पहुंचने का समय", "शुरुआत के लिए", "शुरू होगी",
     ),
@@ -982,6 +984,7 @@ class Policy:
         clause_number = last_event_clause = 0
         event_anchors: dict[int, set[str]] = {}
         ambiguous_event_sections: set[int] = set()
+        current_event_sections: set[int] = set()
         dependent_facts: list[tuple[int, str, re.Match, tuple[int, int]]] = []
         for start, end in ranges:
             new_section = bool(start and SCOPE_SPACE.search(source, end_of_clause, start))
@@ -1027,9 +1030,14 @@ class Policy:
                 raise ReviewRequired
             if domain == "personal" and (
                 PERSONAL_METADATA.search(segment) or event_facts.EVENT_METADATA.search(segment)
+                or event_facts.age_annotation(segment)
             ):
                 # A timestamp for recording a visit is outside the actual
                 # appointment event even when its literal type is identical.
+                continue
+            if domain == "personal" and event_facts.current_record_statement(segment):
+                current_event_sections.add(event_section)
+                last_event_clause = clause_number
                 continue
             clues = _role_cues(segment, domain)
             event = {}
@@ -1039,6 +1047,7 @@ class Policy:
                 referred = event_facts.referred_role(segment)
                 event = event_facts.literals_in_event(
                     segment, DATE_VALUE, TIME_VALUE, DURATION, referred=referred,
+                    current_record=event_section in current_event_sections,
                 )
                 if event and not any(field in required for field in event):
                     last_event_clause = clause_number

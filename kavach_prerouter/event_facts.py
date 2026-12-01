@@ -6,7 +6,7 @@ import re
 # These tokens are generated locally after typed literal matching. They are
 # forbidden as input characters by the policy's control-character check.
 DAY, CLOCK, LENGTH = "\x02", "\x03", "\x04"
-EVENT_NAME = r"(?:appointment|consultation|visit|reservation|session|meeting|slot|मुलाकात|अपॉइंटमेंट|भेंट|सत्र|वार्ता|बैठक|कार्यक्रम)"
+EVENT_NAME = r"(?:appointment|consultation|visit|reservation|session|meeting|slot|मुलाकात|अपॉइंटमेंट|भेंट|परामर्श|सत्र|वार्ता|बैठक|कार्यक्रम)"
 _CONFIRMED = r"(?:confirmed|agreed|scheduled|fixed|assigned|current)"
 SUBJECT = rf"(?:(?:the|my|our|your|this|actual|{_CONFIRMED}|यह|इस|मेरी|मेरा|हमारी|तय)\s+){{0,3}}{EVENT_NAME}"
 _SOURCE_EN = (
@@ -29,6 +29,7 @@ _AT_CLOCK = rf"(?:(?:at|from|को|पर)\s+)?{CLOCK}(?:\s+(?:local time|ब�
 _ON_DAY = rf"(?:(?:on|for)\s+)?{DAY}(?:\s+को)?"
 _DATE_AND_TIME = rf"{_ON_DAY}(?:\s*,\s*|\s+|(?<={DAY})[Tt](?={CLOCK})){_AT_CLOCK}"
 _TIME_AND_DATE = rf"{_AT_CLOCK}\s+(?:on|को)\s+{DAY}(?:\s+को)?"
+_DATE_INTRO = rf"(?:on\s+{DAY}\s*,?|{DAY}\s+को)"
 _LENGTH = (
     rf"(?:\s*,?\s+(?:(?:and\s+)?(?:(?:the\s+)?session\s+)?(?:lasts?|runs?)\s+(?:for\s+)?"
     rf"|for\s+(?:a\s+duration\s+of\s+)?|की\s+अवधि\s+){LENGTH}(?:\s+है)?"
@@ -45,6 +46,7 @@ _AFFIRMED_SOURCE = re.compile(
 _AUTHENTICATED_EVENT = re.compile(
     rf"(?:"
     rf"{_ENCOUNTER}\s+{_EN_STATE}\s+(?:{_DATE_AND_TIME}|{_TIME_AND_DATE})"
+    rf"|{_DATE_INTRO}\s+{SUBJECT}\s+(?:{_STARTS_EN}\s+{_AT_CLOCK}|{_AT_CLOCK}\s+{_STARTS_HI})"
     rf"|{_TIME_AND_DATE}\s*,?\s+{SUBJECT}\s+(?:{_EN_STATE}|{_HI_STATE})"
     rf"|{_DATE_AND_TIME}\s*,?\s+{SUBJECT}\s+(?:{_EN_STATE}|{_HI_STATE})"
     rf"|{_DATE_AND_TIME}\s+is\s+{SUBJECT}(?:\s+slot)?"
@@ -73,6 +75,18 @@ _EVENT_LENGTH = re.compile(
     rf"|{LENGTH}\s+(?:is|was)\s+(?:the\s+)?(?:duration|length)\s+(?:of|for)\s+{SUBJECT})",
     re.IGNORECASE,
 )
+_CURRENT_RECORD = re.compile(
+    r"(?:the\s+)?(?:clerk|coordinator|organis[ez]er|record\s+(?:owner|keeper))\s+"
+    r"(?:has\s+)?(?:marked|confirmed|approved|verified)\s+(?:this|the)\s+"
+    r"(?:appointment\s+)?(?:entry|record|booking|reservation)\s+(?:as\s+)?(?:current|confirmed|final|operative)"
+    r"|(?:लिपिक|आयोजक|अभिलेख\s+के\s+स्वामी)\s+ने\s+(?:इस|यह)\s+"
+    r"(?:प्रविष्टि|अभिलेख|बुकिंग)\s+को\s+(?:वर्तमान|पुष्ट|स्वीकृत)\s+(?:बताया|चिह्नित\s+किया|माना)(?:\s+है)?",
+    re.IGNORECASE,
+)
+_ALLOCATION_DIRECTIVE = re.compile(
+    rf"(?:allow|reserve|allocate|set\s+aside)\s+{LENGTH}\s+for\s+{SUBJECT}", re.IGNORECASE,
+)
+_ALLOCATION_CUE = re.compile(r"^(?:allow|reserve|allocate|set\s+aside)\s+(?=[0-9])", re.IGNORECASE)
 _DURATION_LABEL = re.compile(
     r"^(?:(?:the\s+)?(?:(?:total|confirmed|planned|scheduled|allocated)\s+)?duration(?:\s+minutes)?"
     r"|(?:कुल|निर्धारित|तय)\s+(?:समय|अवधि)|अवधि|समयावधि)(?=[\s:=])",
@@ -138,7 +152,8 @@ _BARE_ROLE = re.compile(
 )
 _TYPED_ROLE = re.compile(
     r"(?:(?:starting|start|arrival) time|(?:(?:scheduled|allocated|reserved|expected|planned)\s+)?"
-    r"(?:duration(?: minutes)?|length)|कुल अवधि|अवधि|समयावधि|कुल समय|समय)",
+    r"(?:duration(?: minutes)?|length)|(?:आरंभ|प्रारंभ|शुरुआत)\s+time|start\s+समय"
+    r"|कुल अवधि|अवधि|समयावधि|कुल समय|समय)",
     re.IGNORECASE,
 )
 _EVENT_SUBJECT = re.compile(SUBJECT, re.IGNORECASE)
@@ -154,6 +169,12 @@ EVENT_METADATA = re.compile(
     rf"|(?:record|entry|request|form|confirmation)\s+(?:for|of|about)\s+{SUBJECT}\s+"
     rf"(?:(?:was|is)\s+)?(?:entered|created|logged|recorded|updated|sent|received)\s+(?:on|at)\b"
     rf"|जन्म(?:\s+(?:की|का))?\s+(?:तिथि|तारीख|समय))",
+    re.IGNORECASE,
+)
+_AGE_ANNOTATION = re.compile(
+    r"(?:(?:the\s+)?(?:record\s+(?:owner|holder)|attendee|participant|patient)(?:['’]s)?\s+)?"
+    r"(?:age|उम्र|आयु)\s*(?:[:=]\s*|is\s+)?[0-9]{1,3}\s*"
+    r"(?:years?(?:\s+old)?|वर्ष|साल)?(?:\s+है)?",
     re.IGNORECASE,
 )
 TENTATIVE_EVENT = re.compile(
@@ -176,7 +197,7 @@ _ISO_WITH_CLOCK = re.compile(r"(?<![\w/-])([0-9]{4}-[0-9]{2}-[0-9]{2})[Tt]([0-9]
 
 def literals_in_event(
     segment: str, date_pattern: re.Pattern, time_pattern: re.Pattern, duration_pattern: re.Pattern,
-    *, referred: str | None,
+    *, referred: str | None, current_record: bool = False,
 ) -> dict[str, re.Match]:
     """Find values in a clause with a complete affirmative event or duration structure."""
     if (referred is None and not EVENT_MENTION.search(segment) and not _DURATION_LABEL.match(segment)
@@ -213,6 +234,8 @@ def literals_in_event(
         _AUTHENTICATED_EVENT, _EVENT_DATE, _EVENT_TIME, _EVENT_LENGTH, _STANDALONE_LENGTH,
     )):
         return facts
+    if current_record and _ALLOCATION_DIRECTIVE.fullmatch(shape):
+        return facts
     if referred == "duration_minutes" and _ANAPHOR_LENGTH.fullmatch(shape):
         return facts
     if referred == "start_time" and _ANAPHOR_TIME.fullmatch(shape):
@@ -222,7 +245,7 @@ def literals_in_event(
 
 def referred_role(segment: str) -> str | None:
     """Identify a timing clause whose event must be established independently."""
-    if _DURATION_REFERENCE.search(segment):
+    if _DURATION_REFERENCE.search(segment) or _ALLOCATION_CUE.match(segment):
         return "duration_minutes"
     if _TIME_REFERENCE.search(segment):
         return "start_time"
@@ -231,6 +254,14 @@ def referred_role(segment: str) -> str | None:
 
 def affirmed_heading(heading: str) -> bool:
     return _AFFIRMED_SOURCE.fullmatch(heading + ": ") is not None
+
+
+def current_record_statement(segment: str) -> bool:
+    return _CURRENT_RECORD.fullmatch(segment) is not None
+
+
+def age_annotation(segment: str) -> bool:
+    return _AGE_ANNOTATION.fullmatch(segment) is not None
 
 
 def unbound_role(role: str, prefix: str, *, continued: bool) -> bool:
