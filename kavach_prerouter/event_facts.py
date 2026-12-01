@@ -25,13 +25,14 @@ _STARTS_EN = r"(?:(?:will\s+)?(?:get(?:s)?\s+under\s?way|take(?:s)?\s+place)|(?:
 _EN_STATE = rf"(?:is(?:\s+(?:confirmed|booked|scheduled|set|fixed|arranged|agreed))?|confirmed|booked|scheduled|set|{_STARTS_EN})"
 _STARTS_HI = r"(?:शुरू|आरंभ|प्रारंभ)\s+(?:होगी|होगा|है|होती है|होता है|करेंगे)"
 _HI_STATE = rf"(?:(?:तय|निश्चित|निर्धारित|पक्की|पक्का)\s+(?:है|हुई|हुआ)|{_STARTS_HI}|(?:होगी|होगा|है))"
-_AT_CLOCK = rf"(?:(?:at|from|को|पर)\s+)?{CLOCK}(?:\s+(?:local time|बजे))?"
+_MIXED_START = r"(?:start|begin|commence)\s+(?:होगी|होगा|है|होती है|होता है)"
+_AT_CLOCK = rf"(?:(?:at|from|को|पर)\s+)?{CLOCK}(?:\s+(?:local time|बजे|को|पर))?"
 _ON_DAY = rf"(?:(?:on|for)\s+)?{DAY}(?:\s+को)?"
 _DATE_AND_TIME = rf"{_ON_DAY}(?:\s*,\s*|\s+|(?<={DAY})[Tt](?={CLOCK})){_AT_CLOCK}"
 _TIME_AND_DATE = rf"{_AT_CLOCK}\s+(?:on|को)\s+{DAY}(?:\s+को)?"
 _DATE_INTRO = rf"(?:on\s+{DAY}\s*,?|{DAY}\s+को)"
-_AFFIRMED_STATE = rf"(?:{_EN_STATE}|{_HI_STATE})"
-_START_VERB = rf"(?:{_STARTS_EN}|{_STARTS_HI})"
+_AFFIRMED_STATE = rf"(?:{_EN_STATE}|{_HI_STATE}|{_MIXED_START})"
+_START_VERB = rf"(?:{_STARTS_EN}|{_STARTS_HI}|{_MIXED_START})"
 _START_CLOCK = rf"(?:{_START_VERB}\s+{_AT_CLOCK}|{_AT_CLOCK}\s+{_START_VERB})"
 _LENGTH = (
     rf"(?:\s*,?\s+(?:(?:and\s+)?(?:(?:the\s+)?session\s+)?(?:lasts?|runs?)\s+(?:for\s+)?"
@@ -106,13 +107,15 @@ _EVENT_DATE = re.compile(
     rf"(?:(?:{SUBJECT}\s+(?:(?:{_CONFIRMED}\s+)?date|{_DATE_ROLE})|नियुक्ति\s+{_DATE_ROLE})\s*"
     rf"(?:(?::|=)\s*|(?:(?:has been|is|was)\s+)?(?:(?:set|fixed|confirmed)\s+(?:to|as|for)\s+)?)"
     rf"{DAY}(?:\s+(?:दर्ज\s+)?है)?"
+    rf"|{SUBJECT}\s+(?:on\s+{DAY}|{DAY}\s+को)\s+"
+    rf"(?:{_HI_STATE}|(?:is\s+)?(?:confirmed|booked|scheduled|fixed|set))"
     rf"|(?:the\s+)?(?:date|day)\s+(?:of|for)\s+{SUBJECT}\s+(?:is|has been set to)\s+{DAY}"
     rf"|{DAY}\s+(?:is|was)\s+{SUBJECT}\s+date)",
     re.IGNORECASE,
 )
 _EVENT_TIME = re.compile(
-    rf"(?:{_ENCOUNTER}\s+(?:{_EN_STATE}|{_HI_STATE})\s+{_AT_CLOCK}"
-    rf"|(?:{_AT_CLOCK}\s+{SUBJECT}|{SUBJECT}\s+{_AT_CLOCK})\s+(?:{_STARTS_EN}|{_HI_STATE})"
+    rf"(?:{_ENCOUNTER}\s+{_AFFIRMED_STATE}\s+{_AT_CLOCK}"
+    rf"|(?:{_AT_CLOCK}\s+{SUBJECT}|{SUBJECT}\s+{_AT_CLOCK})\s+(?:{_START_VERB}|{_HI_STATE})"
     rf"|अंदर\s+बुलाकर\s+{SUBJECT}\s+{_AT_CLOCK}\s+{_STARTS_HI}"
     rf"|(?:the\s+)?(?:start|beginning)\s+of\s+{SUBJECT}\s+{_AT_CLOCK}"
     rf"|{SUBJECT}\s+की\s+(?:शुरुआत|आरंभ)\s+{_AT_CLOCK}\s+है)",
@@ -184,7 +187,8 @@ _AGE_ANNOTATION = re.compile(
 TENTATIVE_EVENT = re.compile(
     r"\b(?:potential|possible|proposed|recommended|likely|await(?:ing|s)?|"
     r"consider(?:ed|ing)?|unbooked|on hold|reported|suggested|requested)\b"
-    r"|(?:प्रस्तावित|संभावित|विचाराधीन|स्वीकृति\s+बाकी)",
+    r"|(?:प्रस्तावित|संभावित|विचाराधीन)"
+    r"|(?:पुष्टि|स्वीकृति|confirm(?:ation)?)\s+(?:होना\s+)?(?:अभी\s+)?(?:बाकी|लंबित)",
     re.IGNORECASE,
 )
 PLANNED_EVENT = re.compile(r"\bplan(?:ned|ning)?\b", re.IGNORECASE)

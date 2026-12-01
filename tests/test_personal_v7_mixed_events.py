@@ -19,6 +19,9 @@ SOURCES = (
     "At 16:20, the appointment on 2042-06-15 begins. The appointment lasts 1 hour and 25 minutes.",
     "मुलाकात 2042-06-15 को 16:20 बजे begins. मुलाकात 1 hour 25 मिनट चलेगी।",
     "सत्र begins on 2042-06-15 at 16:20. सत्र के लिए 1 घंटा और 25 minutes तय है।",
+    "परामर्श 16:20 बजे commence होगा। Consultation 2042-06-15 को तय है। इस परामर्श की अवधि 85 मिनट है।",
+    "The visit from 16:20 begin होगी। यह भेंट on 15 June 2042 is confirmed. The visit will last 85 minutes.",
+    "मुलाकात 4:20 pm पर start होगी। The visit 2042-06-15 को है। Duration: 85 minutes.",
 )
 
 
@@ -42,6 +45,9 @@ HELD = (
     ("reminder", "2042-06-15 को दूसरी meeting starts at 16:20।"),
     ("reminder", "The consultation होगी on 2042-06-15 at 16:20 or 17:20."),
     ("reminder", "At 16:20, this copied entry states the appointment on 2042-06-15 begins."),
+    ("reminder", "The consultation 16:20 बजे समाप्त होगी। The appointment 2042-06-15 को है।"),
+    ("reminder", "The appointment 2042-06-15 को confirm होना बाकी है। The consultation 16:20 बजे start होगी।"),
+    ("reminder", "Flight 16:20 बजे commence होगी। The consultation 2042-06-15 को है।"),
     ("schedule", EVENT + " It lasts 1 hour and 60 minutes."),
     ("schedule", EVENT + " It lasts 1 minute and 25 minutes."),
     ("schedule", EVENT + " It lasts 1 hour or 25 minutes."),
