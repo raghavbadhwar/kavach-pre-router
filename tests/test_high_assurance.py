@@ -145,10 +145,12 @@ def test_old_review_snapshot_cannot_repeat_after_storage_rotation(tmp_path):
     new_key = tmp_path / "new.key"
     live_vault = tmp_path / "vault.db"
     reviews = tmp_path / "vault.reviews.sqlite"
-    vault_snapshot = tmp_path / "old-vault.sqlite"
-    review_snapshot = tmp_path / "old-review.sqlite"
-    recovered_vault = tmp_path / "recovered.db"
-    recovered_reviews = tmp_path / "recovered.reviews.sqlite"
+    backup_dir = tmp_path / "paired-backup"
+    vault_snapshot = backup_dir / "vault.sqlite"
+    review_snapshot = backup_dir / "review.sqlite"
+    restored_dir = tmp_path / "paired-restore"
+    recovered_vault = restored_dir / "vault.sqlite"
+    recovered_reviews = restored_dir / "review.sqlite"
     with fixture_provider() as local:
         with gateway(tmp_path, local, extra_env=config(ledger)) as (url, key, _), httpx.Client(
             base_url=url, trust_env=False
@@ -158,13 +160,18 @@ def test_old_review_snapshot_cannot_repeat_after_storage_rotation(tmp_path):
             withdrawn = headers(key, ledger, "withdrawn", "review", "reveal")
             base = "/internal/v1/reviews/" + chat(api, submitter, UNKNOWN).json()["review_id"]
             held = "/internal/v1/reviews/" + chat(api, submitter, UNKNOWN).json()["review_id"]
+            superseded = "/internal/v1/reviews/" + chat(api, submitter, UNKNOWN).json()["review_id"]
             confirmation, wire = stage_and_approve(api, base, reviewer)
+            stale_confirmation, _ = stage_and_approve(api, superseded, reviewer)
             backup = operator(
                 "vault-backup", "--db", live_vault, "--storage-key", old_key,
                 "--revocations", ledger.path, "--backup", vault_snapshot, "--reviews", reviews,
                 "--review-backup", review_snapshot,
             )
-            assert backup["review_rows"] == 2
+            assert backup["review_rows"] == 3
+            edited = api.put(superseded, headers=reviewer,
+                             json={"version": stale_confirmation["version"], "text": "Proposed payment: INR 1500."})
+            assert edited.status_code == 200 and edited.json()["version"] > stale_confirmation["version"]
             assert api.post(base + "/dispatch", headers=submitter, json=confirmation).status_code == 200
             assert local.requests[-1]["body"] == wire
 
@@ -174,13 +181,13 @@ def test_old_review_snapshot_cannot_repeat_after_storage_rotation(tmp_path):
         operator("vault-rotate", "--db", live_vault, "--storage-key", old_key,
                  "--revocations", ledger.path, "--new-key", new_key)
         assert operator("vault-verify", "--db", live_vault, "--storage-key", new_key,
-                        "--revocations", ledger.path, "--reviews", reviews)["review_rows"] == 2
+                        "--revocations", ledger.path, "--reviews", reviews)["review_rows"] == 3
         restored = operator(
             "vault-restore", "--db", recovered_vault, "--storage-key", new_key,
             "--revocations", ledger.path, "--backup", vault_snapshot, "--backup-key", old_key,
             "--reviews", recovered_reviews, "--review-backup", review_snapshot,
         )
-        assert restored["review_rows"] == 2
+        assert restored["review_rows"] == 3
         restored_config = config(ledger, KAVACH_DB=str(recovered_vault),
                                  KAVACH_REVIEW_DB=str(recovered_reviews),
                                  KAVACH_STORAGE_KEY_FILE=str(new_key))
@@ -193,6 +200,9 @@ def test_old_review_snapshot_cannot_repeat_after_storage_rotation(tmp_path):
             assert api.get(base, headers=reviewer).json()["state"] == "approved"
             spent = api.post(base + "/dispatch", headers=submitter, json=confirmation)
             assert spent.status_code == 409 and spent.json()["error"]["code"] == "approval_spent"
+            assert api.get(superseded, headers=reviewer).json()["state"] == "approved"
+            stale = api.post(superseded + "/dispatch", headers=submitter, json=stale_confirmation)
+            assert stale.status_code == 409 and stale.json()["error"]["code"] == "approval_stale"
             assert len(local.requests) == 1
 
 

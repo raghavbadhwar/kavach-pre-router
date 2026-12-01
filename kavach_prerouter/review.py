@@ -18,7 +18,9 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 from .errors import GatewayError
 from .observability import audit_event
-from .security import assert_claim_active, require_capability, reserve_review_dispatch
+from .security import (
+    advance_review_version, assert_review_version, require_capability, reserve_review_dispatch,
+)
 
 
 _REVIEW_ID = re.compile(r"review_[0-9a-f]{32}")
@@ -235,7 +237,8 @@ class ReviewQueue:
             self._validate(record, version, policy_version)
             if record["state"] not in ("held", "staged", "approved"):
                 raise GatewayError(409, "review_not_editable")
-            record.update(version=version + 1, state="staged", wire=wire.pack(), approval=None)
+            next_version = advance_review_version(scope, identifier, version)
+            record.update(version=next_version, state="staged", wire=wire.pack(), approval=None)
             self._save(db, identifier, owner, expires, record)
         audit_event("review", "staged", route=record["operation"]["path"])
         return self._view(identifier, record, expires, reveal="reveal" in scope.capabilities)
@@ -262,6 +265,7 @@ class ReviewQueue:
             if record["state"] != "staged":
                 raise GatewayError(409, "review_not_staged")
             self._wire(record, sha256)
+            assert_review_version(scope, identifier, version)
             record.update(state="approved", approval={
                 "actor": scope.actor, "jti": scope.jti, "exp": scope.exp,
                 "version": version, "sha256": sha256,
@@ -287,8 +291,9 @@ class ReviewQueue:
                 raise GatewayError(409, "review_approval_mismatch")
             if record["destination"] != destination:
                 raise GatewayError(409, "review_destination_mismatch")
-            assert_claim_active(scope, approved["jti"], approved["exp"])
-            reserve_review_dispatch(scope, identifier)
+            reserve_review_dispatch(
+                scope, identifier, version, reviewer_jti=approved["jti"], reviewer_exp=approved["exp"],
+            )
             record["state"] = "consumed"
             self._save(db, identifier, owner, expires, record)
         # Consumption is committed before I/O. A failed or interrupted send
