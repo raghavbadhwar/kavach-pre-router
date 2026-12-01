@@ -18,7 +18,8 @@ DEBT = frozenset(("loan", "mortgage", "debt", "installment", "instalment", "inst
 OUTFLOW = frozenset(("pay", "pays", "paid", "repay", "repays", "debit", "debited", "debits", "toward",
                      "amortize", "remit", "outflow", "कटते", "कटता", "कटती", "चुकाने", "चुकाता", "देना"))
 CURRENT = frozenset(("present", "current", "currently", "existing", "outstanding", "old", "already", "standing",
-                     "active", "ongoing", "continuing", "चल", "मौजूदा", "चालू", "वर्तमान", "पुराना", "पुराने", "पुरानी"))
+                     "active", "ongoing", "continuing", "अभी", "चल", "मौजूदा", "चालू", "वर्तमान",
+                     "पुराना", "पुराने", "पुरानी"))
 PROPOSAL = frozenset(("offer", "offered", "quote", "quoted", "refinancing", "proposed", "requested", "request",
                       "new", "additional", "प्रस्ताव", "प्रस्तावित", "नई", "नयी", "नया", "नये", "नए", "अतिरिक्त"))
 DECLARED = frozenset(("is", "are", "was", "were", "totals", "equals", "comes", "added", "figure", "amount",
