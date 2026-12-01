@@ -113,7 +113,11 @@ def test_conflicting_or_non_evidentiary_facts_hold_without_provider_contact(tmp_
         ("banking", "payment-summary", "Private note: Proposed payment: INR 7419."),
         ("banking", "payment-summary", BANK_FACT + "\nInternal note: The proposed payment is under revision."),
         ("legal", "deadline", "Filing date: 2026-02-07. Deadline date: 03/04/2026."),
+        ("legal", "deadline", "Planned filing date: 2026-02-07. Deadline date: 2026-02-28."),
         ("personal", "schedule", "Appointment date: 2026-08-23. Start time: 07:45 or 08:45. Duration: 35 minutes."),
+        ("personal", "schedule", "Appointment record timestamp: 2026-08-23 at 07:45. Duration minutes: 35."),
+        ("personal", "schedule",
+         "The appointment record was entered on 2026-08-23 at 07:45. Duration minutes: 35."),
     ]
     with qualified(tmp_path) as (api, key, ledger, local, external):
         for case, (domain, task, source) in enumerate(cases):
