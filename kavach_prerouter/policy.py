@@ -10,7 +10,7 @@ from datetime import date
 from decimal import Decimal
 from pathlib import Path
 
-from . import concept_facts, event_facts, evidence as source_evidence, field_labels, source_layout
+from . import concept_facts, event_facts, evidence as source_evidence, field_labels, record_subjects, source_layout
 
 
 TASKS = {
@@ -160,7 +160,7 @@ MARKER = re.compile(r"<KAVACH_[0-9a-f]{32}>")
 EMAIL = re.compile(r"(?<![\w@])[\w.+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,63}(?![\w@])")
 REFERENCE = re.compile(r"(?:reference|संदर्भ)\s*[:=]\s*(.*)", re.IGNORECASE)
 SENTENCE = re.compile(
-    r"[\n;।!|•]+|\.(?<!\bRs\.)(?<!\b[aApP]\.[mM]\.)(?=\s|$)"
+    r"[\n;।!|•]+|\.(?<!\bRs\.)(?<!\bno\.)(?<!\b[aApP]\.[mM]\.)(?=\s|$)"
     r"|,\s+(?=(?:and|but|while|whereas|also|और|लेकिन)\s+)", re.IGNORECASE,
 )
 DIGITS = str.maketrans("०१२३४५६७८९", "0123456789")
@@ -986,6 +986,7 @@ class Policy:
             "event_facts_sha256": hashlib.sha256(Path(event_facts.__file__).read_bytes()).hexdigest(),
             "concept_facts_sha256": hashlib.sha256(Path(concept_facts.__file__).read_bytes()).hexdigest(),
             "source_evidence_sha256": hashlib.sha256(Path(source_evidence.__file__).read_bytes()).hexdigest(),
+            "record_subjects_sha256": hashlib.sha256(Path(record_subjects.__file__).read_bytes()).hexdigest(),
             "field_labels_sha256": hashlib.sha256(Path(field_labels.__file__).read_bytes()).hexdigest(),
             "source_layout_sha256": hashlib.sha256(Path(source_layout.__file__).read_bytes()).hexdigest(),
             "tasks": [(domain, task, TASKS[domain, task]) for domain, task in sorted(enabled)],
@@ -1034,6 +1035,7 @@ class Policy:
         event_anchors: dict[int, set[str]] = {}
         ambiguous_event_sections: set[int] = set()
         current_event_sections: set[int] = set()
+        record_identifiers = {}
         dependent_facts: list[tuple[int, str, re.Match, tuple[int, int]]] = []
         for start, end in ranges:
             new_section = bool(start and SCOPE_SPACE.search(source, end_of_clause, start))
@@ -1069,8 +1071,17 @@ class Policy:
             if annotation and not segment[annotation.end():].strip():
                 private_block = True
                 continue
-            if (private_block or annotation or IDENTITY_LABEL.match(segment) or ATTACHMENT.match(segment)
+            if (private_block or annotation or ATTACHMENT.match(segment)
                     or PRIVATE_NARRATIVE.search(segment)):
+                if _private_conflict(segment, domain, required):
+                    raise ReviewRequired
+                continue
+            # An authenticated request selects one case or borrower. Local
+            # source text may still contain two distinct operative subjects.
+            for category, identity in record_subjects.identities(segment, domain):
+                if record_identifiers.setdefault(category, identity) != identity:
+                    raise ReviewRequired
+            if IDENTITY_LABEL.match(segment):
                 if _private_conflict(segment, domain, required):
                     raise ReviewRequired
                 continue
