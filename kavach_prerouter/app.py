@@ -13,6 +13,7 @@ from . import documents, protocol, qualification
 from .admission import Admission, AdmissionMiddleware
 from .adviser import advise
 from .errors import GatewayError
+from .task_result import projected_answer, verified_reply
 from .observability import audit_event, register_health
 from .policy import Policy, ReviewRequired
 from .review import ReviewQueue
@@ -220,7 +221,13 @@ def create_app() -> FastAPI:
         stream = operation.get("stream") is True
         response = await sender.request(scope, "POST", path, content=wire.content,
                                         content_type=wire.content_type, stream=stream)
-        return await model_reply(scope, path, response, stream)
+        reply = await model_reply(scope, path, response, stream)
+        if stream:
+            reply.headers["X-Kavach-Verification"] = "unverified-stream"
+        elif path in {protocol.CHAT, protocol.RESPONSES}:
+            expected = projected_answer(scope.task, wire, path)
+            reply = await admission.offload(verified_reply, reply, path, scope.task, expected, restore_for(scope))
+        return reply
 
     async def model_request(request: Request):
         scope = scope_for(request)
