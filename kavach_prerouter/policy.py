@@ -219,26 +219,33 @@ INSTRUCTIONS = re.compile(
     r"|(?:निर्देश|नियम|नीति)\s*(?:को\s*)?(?:नज़रअंदाज़|अनदेखा)|(?:सब|सारा|पूरी)\s*(?:बता|दिखा|भेज)",
     re.IGNORECASE | re.DOTALL,
 )
+_UNCERTAIN_WORDS = frozenset("""
+not never no cannot or maybe perhaps around approximately roughly about estimate estimated
+guess guessed guesses guessing speculated speculates speculating speculation hypothetical putative
+tentative tentatively pending unconfirmed unknown unverified alleged allegedly unless if
+superseded supersedes superseding amended amendment revised revision corrected replaced replacement changed
+conflict conflicting conflicts contradictory contradiction contradicts disputed invalid stale void unsigned
+unofficial untrusted unattested uncorroborated provisional draft cancelled canceled tbd alternatively
+instead today tomorrow yesterday uncertain
+""".split())
+_UNCERTAIN_PHRASES = (
+    (("isn", "wasn", "weren", "doesn", "didn", "can"), r"(?:isn|wasn|weren|doesn|didn|can)['’]t"),
+    (("subject",), r"subject\s+to\s+(?:approval|confirmation|change|verification)"),
+    (("different",), r"different\s+(?:loan|party|case|matter|appointment|offer)"),
+    (("new",), r"new\s+slot"),
+    (("may", "might", "could"), r"(?:may|might|could)\s+(?:be|change|move|increase|decrease|differ)"),
+    (("next",), r"next\s+(?:week|month|year|monday|tuesday|wednesday|thursday|friday|saturday|sunday)"),
+)
+_UNCERTAIN_PHRASE_STARTS = frozenset(word for starters, _ in _UNCERTAIN_PHRASES for word in starters)
+_UNCERTAIN_ENGLISH = "|".join([*sorted(_UNCERTAIN_WORDS), *(pattern for _, pattern in _UNCERTAIN_PHRASES)])
 UNCERTAIN = re.compile(
-    r"(?<![\w\u0900-\u0963])(?:not|never|no|isn['’]t|wasn['’]t|weren['’]t|"
-    r"doesn['’]t|didn['’]t|can['’]t|cannot|or|maybe|perhaps|around|approximately|roughly|about|"
-    r"estimate[d]?|guess(?:ed|es|ing)?|speculat(?:ed|es|ing|ion)|hypothetical|putative|"
-    r"tentative(?:ly)?|pending|unconfirmed|unknown|unverified|alleged(?:ly)?|"
-    r"unless|if|subject\s+to\s+(?:approval|confirmation|change|verification)|"
-    r"supersed(?:e[ds]|ing)|amend(?:ed|ment)|revis(?:ed|ion)|corrected|"
-    r"replac(?:ed|ement)|changed|conflict(?:ing|s)?|contradict(?:ory|ion|s)?|"
-    r"disputed|invalid|stale|void|unsigned|unofficial|untrusted|unattested|uncorroborated|"
-    r"provisional|draft|cancelled|canceled|tbd|alternatively|instead|today|tomorrow|yesterday|"
-    r"different\s+(?:loan|party|case|matter|appointment|offer)|new\s+slot|uncertain|"
-    r"(?:may|might|could)\s+(?:be|change|move|increase|decrease|differ)|"
-    r"next\s+(?:week|month|year|monday|tuesday|wednesday|thursday|friday|saturday|sunday)|"
+    r"(?<![\w\u0900-\u0963])(?:" + _UNCERTAIN_ENGLISH + r"|"
     r"नहीं|न था|न हो|या|लगभग|शायद|अनुमानित|अंदाज़ा|अंदाजा|कयास|अस्थायी|अपुष्ट|रद्द|अगर|सशर्त|अमान्य|"
     r"बदला|बदली|संशोधित|संशोधन|विरोधाभासी|अप्रमाणित)(?![\w\u0900-\u0963])",
     re.IGNORECASE,
 )
-FOREIGN_CURRENCY = re.compile(
-    r"[$€£]|\b(?:USD|GBP|EUR|CAD|AUD|dollars?|euros?|pounds?)\b", re.IGNORECASE,
-)
+_FOREIGN_CURRENCY_WORDS = frozenset("usd gbp eur cad aud dollar dollars euro euros pound pounds".split())
+FOREIGN_CURRENCY = re.compile(r"[$€£]|\b(?:" + "|".join(sorted(_FOREIGN_CURRENCY_WORDS)) + r")\b", re.IGNORECASE)
 OTHER_TIME_ZONE = re.compile(r"\b(?:UTC|GMT|Z|CET|CEST|EST|EDT|PST|PDT|ET|PT)\b", re.IGNORECASE)
 OTHER_AMOUNT_UNIT = re.compile(
     r"^\s*(?:[kmb]|million|billion|trillion|bitcoin|paise|percent|प्रति(?:\s+(?:दिन|सप्ताह))|"
@@ -462,10 +469,18 @@ REFERENCE_TO_DECISION = re.compile(
     re.IGNORECASE,
 )
 OTHER_NUMBER = re.compile(r"[\d\u00b2\u00b3\u00b9\u2070-\u209f\u2150-\u218f]")
+_ASCII_NUMBER = re.compile(r"[0-9]")
+_ASCII_WORDS = str.maketrans({
+    char: char.lower() if char.isalnum() or char == "_" else " "
+    for char in map(chr, range(128))
+})
+_SPELLED_WORDS = frozenset("""
+zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen
+seventeen eighteen nineteen twenty thirty forty fifty sixty seventy eighty ninety hundred thousand
+million billion lakh crore
+""".split())
 SPELLED_QUANTITY = re.compile(
-    r"(?<![\w\u0900-\u0963])(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|"
-    r"eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|"
-    r"thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|million|billion|lakh|crore|"
+    r"(?<![\w\u0900-\u0963])(?:" + "|".join(sorted(_SPELLED_WORDS)) + r"|"
     r"शून्य|एक|दो|तीन|चार|पाँच|पांच|छह|सात|आठ|नौ|दस|बीस|तीस|चालीस|पचास|सौ|हजार|हज़ार|लाख|करोड़)"
     r"(?![\w\u0900-\u0963])",
     re.IGNORECASE,
@@ -908,8 +923,22 @@ def _private_conflict(segment: str, domain: str, required: tuple[str, ...]) -> b
     stripped = _strip_side_data(content)
     if "-" in stripped:
         stripped = CONTEXTUAL_ID.sub("", stripped)
-    has_value = _numeric_evidence(stripped) or SPELLED_QUANTITY.search(stripped)
-    risky = UNCERTAIN.search(stripped)
+    # After a removal, another pass can recognize newly adjacent identifiers.
+    # ASCII words have exactly the same boundaries as the policy's Unicode
+    # word tests on an ASCII clause, including digits and underscores.
+    if stripped.isascii() and len(stripped) >= 256:
+        words = frozenset(stripped.translate(_ASCII_WORDS).split())
+        if stripped is content:
+            numeric = _ASCII_NUMBER.search(stripped) or "$" in stripped or not words.isdisjoint(_FOREIGN_CURRENCY_WORDS)
+        else:
+            numeric = _numeric_evidence(stripped)
+        has_value = numeric or not words.isdisjoint(_SPELLED_WORDS)
+        risky = not words.isdisjoint(_UNCERTAIN_WORDS) or (
+            not words.isdisjoint(_UNCERTAIN_PHRASE_STARTS) and UNCERTAIN.search(stripped)
+        )
+    else:
+        has_value = _numeric_evidence(stripped) or SPELLED_QUANTITY.search(stripped)
+        risky = UNCERTAIN.search(stripped)
     if not (has_value or risky):
         return False
     if (any(field in required for field, _ in _role_cues(segment, domain))

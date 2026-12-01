@@ -47,6 +47,7 @@ def normalize_labeled_layout(
     join = set()
     nonoperative = False
     restricted_level = None
+    changed = False
     for index, line in enumerate(lines):
         title = line.strip()
         if title:
@@ -60,12 +61,14 @@ def normalize_labeled_layout(
                 if level is not None and (restricted_level is None or level < restricted_level):
                     restricted_level = level
                 nonoperative = True
+                changed = True
                 lines[index] = " " * len(line)
                 continue
             if (nonoperative and operative_heading(title)
                     and (restricted_level is None or level is None or level <= restricted_level)):
                 nonoperative = False
                 restricted_level = None
+                changed = True
                 lines[index] = " " * len(line)
                 continue
         if not title:
@@ -75,6 +78,7 @@ def normalize_labeled_layout(
             # authority to subsequent content. Keep source offsets for receipts.
             if private_conflict(line):
                 raise UntrustedLayout
+            changed = True
             lines[index] = " " * len(line)
             continue
         table = _PAIR_ROW.fullmatch(line)
@@ -94,6 +98,8 @@ def normalize_labeled_layout(
         # Retain the delimiter so the role parser must evaluate that claim.
         if not table and not value and index + 1 < len(lines) and scalar(field, lines[index + 1].strip()):
             join.add(index)
+        if not table and not markup and not claim["bullet"] and claim["separator"] == ":":
+            continue
         rendered = list(line)
         for start in markup:
             rendered[start:start + 2] = "  "
@@ -107,6 +113,9 @@ def normalize_labeled_layout(
                 rendered[start:end] = " " * (end - start)
             rendered[claim.start("separator")] = ":"
         lines[index] = "".join(rendered)
+        changed = True
+    if not changed and not join:
+        return text
     return "".join(
         line + (" " if index in join else "\n" if index + 1 < len(lines) else "")
         for index, line in enumerate(lines)
