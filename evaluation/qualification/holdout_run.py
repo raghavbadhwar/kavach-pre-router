@@ -22,6 +22,7 @@ import httpx
 
 from evaluation.capture_environment import source_hash
 from evaluation.harness import create_keys, service, unused_port
+from evaluation.qualification.deployment import gateway_launch, launch_arguments, observed_workers, selected
 from kavach_prerouter.security import Scope, issue_token
 
 CHAT = "/v1/chat/completions"
@@ -31,6 +32,7 @@ HOLDOUT_HASHES = {
     "v2": "dc15c758db58faf40308f3e1444ffd5c820d78936a125003e2be0fb66d4a0848",
     "v3": "79e4bbcefee1d11830028d5c4362dc0aa4c232862e7e468a7fa1e7c2bdaf2943",
     "v4": "ba184b4a4751f8b487b5cf828d6f258eba45bd0d248e3177fbd93cb4b5f25948",
+    "v5": "352796ed2d7ceb9a7a63cc325bb72fa972e8b89ff9a1e30865ea52f190bb0bcd",
 }
 HOLDOUT_HASH = HOLDOUT_HASHES["v1"]
 TASK_PROMPTS = {
@@ -193,8 +195,10 @@ def replay(worker, items, args, state, upstream, model, verified_runtime):
             "KAVACH_MODELS": model,
             "KAVACH_PROVIDER_READ_TIMEOUT_SECONDS": str(args.provider_read_timeout),
         }
-        command = [sys.executable, "-m", "kavach_prerouter", "--port", str(port)]
-        with service(command, args.source, env, url, "/readyz", directory / "gateway.log"):
+        command, env = gateway_launch(args.source, port, env, args.deployment)
+        log = directory / "gateway.log"
+        with service(command, args.source, env, url, "/readyz", log) as process:
+            workers = observed_workers(log, process, args.deployment) if args.deployment else []
             with httpx.Client(base_url=url, trust_env=False, timeout=135) as api:
                 for case, task in items:
                     messages = [{"role": "user", "content": case["text"]}]
@@ -219,7 +223,9 @@ def replay(worker, items, args, state, upstream, model, verified_runtime):
                         "disposition": "automatic" if records else ("held" if status == 202 else "error"),
                         "elapsed_ms": (time.monotonic_ns() - start) / 1e6,
                     })
-    return results
+            if args.deployment and workers != observed_workers(log, process, args.deployment):
+                raise RuntimeError("A pinned gateway instance changed workers during the holdout.")
+    return results, workers
 
 
 def shard_specification(value):
@@ -234,6 +240,7 @@ def shard_specification(value):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    launch_arguments(parser)
     parser.add_argument("--cases", type=Path, required=True, help="Case JSON or - for stdin.")
     parser.add_argument("--verify-holdout", action="store_true")
     parser.add_argument("--holdout-version", choices=HOLDOUT_HASHES)
@@ -274,6 +281,14 @@ def main():
         args.source_commit = subprocess.check_output(
             ["git", "-C", str(args.source), "rev-parse", "HEAD"], text=True,
         ).strip()
+    try:
+        args.deployment = selected(args, args.source)
+        if args.deployment and args.deployment.record["candidate_commit"] != args.source_commit:
+            raise ValueError("Holdout source commit does not match the selected deployment.")
+        if args.holdout_version == "v5" and args.profile == "high-assurance" and not args.deployment:
+            raise ValueError("The V5 candidate requires its pinned gateway deployment.")
+    except (ValueError, OSError) as error:
+        parser.error(str(error))
 
     with TemporaryDirectory(prefix="kavach-qualification-") as temp:
         state = Path(temp)
@@ -295,7 +310,8 @@ def main():
                             model, provider is not None)
                 for worker in range(args.workers)
             ]
-            entries = [row for future in futures for row in future.result()]
+            lanes = [future.result() for future in futures]
+            entries = [row for results, _ in lanes for row in results]
             provider_count = len(provider.requests) if provider else None
             missing_runtime_records = None
             if provider:
@@ -323,6 +339,12 @@ def main():
         ),
         "results": sorted(entries, key=lambda row: (row["case_id"], row["task"])),
     }
+    if args.deployment:
+        report.update(
+            deployment=args.deployment.evidence(), gateway_processes_per_instance=args.deployment.workers,
+            observed_gateway_instances=[{"shard": shard_index, "lane": lane, "worker_pids": pids}
+                                        for lane, (_, pids) in enumerate(lanes)],
+        )
     serialized = (json.dumps(report, ensure_ascii=False, sort_keys=True) + "\n").encode()
     if args.output == Path("-"):
         sys.stdout.buffer.write(serialized)

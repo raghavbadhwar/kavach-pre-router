@@ -14,6 +14,7 @@ from tempfile import TemporaryDirectory
 import httpx
 
 from evaluation.harness import ROOT, TENDER, create_keys, service, unused_port
+from evaluation.qualification.deployment import from_environment, gateway_launch, observed_workers
 from evaluation.qualification.qualified_gateway import qualified_gateway
 from evaluation.synthetic_provider import fixture_provider
 from kavach_prerouter.security import Scope, Revocations, authenticate, issue_token
@@ -28,8 +29,13 @@ def server(source, state, provider):
            "KAVACH_STORAGE_KEY_FILE": str(state / "storage.key"), "KAVACH_MODELS": "kavach-echo",
            "KAVACH_LOCAL_URL": provider.url}
     env.pop("PYTHONPATH", None)
-    with service([sys.executable, "-m", "kavach_prerouter", "--port", str(port)], source, env, url,
-                 "/readyz", state / "migration-service.log"):
+    deployment = from_environment(source) if source == ROOT else None
+    command, env = gateway_launch(source, port, env, deployment)
+    log = state / "migration-service.log"
+    offset = log.stat().st_size if log.exists() else 0
+    with service(command, source, env, url, "/readyz", log) as process:
+        if deployment:
+            observed_workers(log, process, deployment, offset=offset)
         yield url
 
 

@@ -13,6 +13,7 @@ import httpx
 from openai import OpenAI
 
 from evaluation.maskflow_smoke import synthetic_identifiers
+from evaluation.qualification.deployment import from_environment, gateway_launch, observed_workers
 
 ROOT = Path(__file__).resolve().parents[1]
 EMAIL = "bidder.8412@example.invalid"
@@ -88,8 +89,13 @@ def gateway(directory, provider, external=None, *, ttl=1800, extra_env=None):
         env["KAVACH_SYNTHETIC_EXTERNAL_URL"] = external.url
     if extra_env:
         env.update(extra_env)
-    with service([sys.executable, "-m", "kavach_prerouter", "--port", str(port)],
-                 ROOT, env, url, "/readyz", directory / "gateway.log") as process:
+    deployment = from_environment(ROOT)
+    argv, env = gateway_launch(ROOT, port, env, deployment)
+    log = directory / "gateway.log"
+    offset = log.stat().st_size if log.exists() else 0
+    with service(argv, ROOT, env, url, "/readyz", log) as process:
+        if deployment is not None:
+            observed_workers(log, process, deployment, offset=offset)
         yield url, key, process.pid
 
 

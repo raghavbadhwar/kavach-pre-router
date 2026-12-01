@@ -7,7 +7,6 @@ import json
 import math
 import os
 import re
-import sys
 import threading
 import time
 from collections import Counter
@@ -20,6 +19,7 @@ import httpx
 
 from evaluation.capture_environment import capture, sha256, source_hash
 from evaluation.harness import ROOT, create_keys, service, unused_port
+from evaluation.qualification.deployment import gateway_launch, launch_arguments, selected
 from evaluation.synthetic_provider import fixture_provider
 from kavach_prerouter.security import TOKEN, Scope, issue_token
 
@@ -63,7 +63,7 @@ def server_pids(log):
 
 
 @contextlib.contextmanager
-def candidate(directory, profile, local, external, worker_count=1, blocking_workers=4):
+def candidate(directory, profile, local, external, worker_count=1, blocking_workers=4, *, deployment=None):
     key = create_keys(directory)
     revocations = None
     try:
@@ -88,9 +88,7 @@ def candidate(directory, profile, local, external, worker_count=1, blocking_work
         "KAVACH_BLOCKING_WORKERS": str(blocking_workers),
         "PYTHONPATH": str(ROOT),
     }
-    command = [sys.executable, "-m", "kavach_prerouter", "--port", str(port)]
-    if worker_count != 1:
-        command.extend(["--workers", str(worker_count)])
+    command, env = gateway_launch(ROOT, port, env, deployment, workers=worker_count)
     log = directory / "gateway.log"
     with service(command, ROOT, env, url, "/readyz", log) as process:
         deadline = time.monotonic() + 30
@@ -381,15 +379,27 @@ async def run_soak(url, key, ledger, local, external, clients, seconds, profile,
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    launch_arguments(parser)
     parser.add_argument("--profile", choices=(STRUCTURAL, HIGH_ASSURANCE), default=HIGH_ASSURANCE)
-    parser.add_argument("--gateway-workers", type=int, choices=(1, 2, 4), default=1)
-    parser.add_argument("--blocking-workers", type=int, choices=(1, 2, 4), default=4,
+    parser.add_argument("--gateway-workers", type=int, choices=(1, 2, 4))
+    parser.add_argument("--blocking-workers", type=int, choices=(1, 2, 4),
                         help="maximum simultaneous blocking operations per gateway process")
     parser.add_argument("--seconds", type=int, default=SOAK_SECONDS, help="Use 1800 or more for scored evidence.")
     parser.add_argument("--output", type=Path, required=True, help="New directory for separate measurement artifacts.")
     arguments = parser.parse_args()
     if arguments.seconds < 1:
         parser.error("Expected a positive duration.")
+    try:
+        deployment = selected(arguments, ROOT)
+        if deployment and (
+            arguments.gateway_workers not in (None, deployment.workers)
+            or arguments.blocking_workers not in (None, deployment.blocking_workers)
+        ):
+            raise ValueError("Worker flags conflict with the selected deployment.")
+    except (ValueError, OSError) as error:
+        parser.error(str(error))
+    arguments.gateway_workers = deployment.workers if deployment else (arguments.gateway_workers or 1)
+    arguments.blocking_workers = deployment.blocking_workers if deployment else (arguments.blocking_workers or 4)
     output = arguments.output.resolve()
     output.mkdir(parents=True, exist_ok=False)
     clients = cases_for_clients()
@@ -400,12 +410,16 @@ def main():
            "invoke_arguments": ["--profile", arguments.profile, "--seconds", str(arguments.seconds),
                                 "--gateway-workers", str(arguments.gateway_workers),
                                 "--blocking-workers", str(arguments.blocking_workers)]}
+    if deployment:
+        run["deployment"] = deployment.evidence()
+        run["soak_sources_sha256"]["deployment.py"] = sha256(Path(__file__).with_name("deployment.py"))
     write_json(output / "environment.json", run)
     started = utc()
+    candidate_options = {"deployment": deployment} if deployment else {}
     with TemporaryDirectory(prefix="kavach-soak-") as directory, \
             provider(arguments.profile, clients) as local, fixture_provider() as external, \
             candidate(Path(directory), arguments.profile, local, external, arguments.gateway_workers,
-                      arguments.blocking_workers) as (url, key, ledger, pid):
+                      arguments.blocking_workers, **candidate_options) as (url, key, ledger, pid):
         worker_log = Path(directory) / "gateway.log"
         original_workers = server_pids(worker_log)
         write_json(output / "progress.json", {
@@ -424,6 +438,8 @@ def main():
             result["unexpected_outcomes"]["candidate_source_changed"] += 1
         result["gateway_workers"] = arguments.gateway_workers
         result["blocking_workers_per_process"] = arguments.blocking_workers
+        if deployment:
+            result["deployment"] = deployment.evidence()
         result["server_worker_pids"] = original_workers
         result["server_workers_unchanged"] = (server_pids(worker_log) == original_workers
                                               and all(Path(f"/proc/{worker}").is_dir() for worker in original_workers))

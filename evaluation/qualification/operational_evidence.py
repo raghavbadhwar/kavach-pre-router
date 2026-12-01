@@ -11,6 +11,7 @@ import subprocess
 import xml.etree.ElementTree as ET
 
 from evaluation.capture_environment import capture_fingerprint, sha256, source_hash
+from evaluation.qualification.deployment import launch_arguments, selected, verify_packaged_deployment
 from evaluation.qualification.model import asset_records
 from evaluation.qualification.pack import verify_archive
 from evaluation.qualification.pack_delivery import ARCHIVE
@@ -121,7 +122,7 @@ class Evidence:
         return {"checks": self.checks, "blockers": self.blockers, "latency": self.latency}
 
 
-def bind_replay(directory, checkout, candidate, fingerprint, workbench):
+def bind_replay(directory, checkout, candidate, fingerprint, workbench, deployment=None):
     journal_path = directory / "replay.json"
     journal = read(journal_path)
     inputs = journal["inputs"]
@@ -131,6 +132,8 @@ def bind_replay(directory, checkout, candidate, fingerprint, workbench):
            and inputs["runtime"]["release_base_commit"] == candidate
            and inputs["runtime"]["requirements_lock_sha256"] == sha256(checkout / "requirements.lock"),
            "Release replay was collected at a different revision or source fingerprint.")
+    ensure(inputs.get("deployment") == (deployment.evidence() if deployment else None),
+           "Release replay used a different selected gateway deployment.")
     phases = {"maskflow": [], "regression": ["regression.xml"]}
     for phase in ("routing", "workbench", "recovery", "upgrade", "review"):
         phases[phase] = [phase + (".xml" if phase == "recovery" else ".json"), phase + "-egress.json"]
@@ -281,7 +284,7 @@ def verify_drill(directory, test_source, candidate, fingerprint, phase, test_nam
     return {test_name: path}
 
 
-def delivery_checks(evidence, directory, trusted, candidate, inputs, checkout):
+def delivery_checks(evidence, directory, trusted, candidate, inputs, checkout, deployment=None):
     delivery_path = directory / "delivery.json"
     delivery = read(delivery_path)
     ensure(delivery["candidate_commit"] == candidate and delivery["baseline_commit"] == BASELINE
@@ -306,6 +309,8 @@ def delivery_checks(evidence, directory, trusted, candidate, inputs, checkout):
         "evidence/review-observed.json", "evidence/recovery-test.txt", "evidence/upgrade-observed.json",
         "evidence/openssl-verification.txt", *(f"evidence/{phase}-egress.json" for phase in phase_data),
     }
+    if deployment:
+        files.add("evidence/deployment-observed.json")
     ensure(files <= declared.keys(), "Delivery checksum inventory omitted a required artifact.")
     verify_files(directory, declared, declared.keys())
     ensure(declared[ARCHIVE] == delivery["archive_sha256"], "Delivery archive digest mismatch.")
@@ -325,6 +330,20 @@ def delivery_checks(evidence, directory, trusted, candidate, inputs, checkout):
            and all(artifacts.get("assets/" + name) == checksum for name, checksum in models.items())
            and artifacts.get("source/requirements.lock") == inputs["runtime"]["requirements_lock_sha256"],
            "Signed source, assets, dependencies, or runtime differ from what was tested.")
+    if deployment:
+        verify_packaged_deployment(artifacts, deployment)
+        record = read(directory / "evidence/deployment-observed.json")
+        ensure(record["deployment"] == deployment.evidence(),
+               "Signed offline lifecycle used a different selected gateway deployment.")
+        phase_files = {
+            "install-egress.json", "fixture-egress.json", "review-egress.json", "recovery-egress.json",
+            "upgrade-egress.json", "fixture-observed.json", "review-observed.json", "recovery-test.txt",
+            "upgrade-observed.json",
+        }
+        verify_files(directory / "evidence", record["files"], phase_files)
+    else:
+        ensure("assets/deployment.json" not in artifacts,
+               "Use the independently pinned description to grade this signed deployment.")
     evidence.check("pinned_assets", True, directory / "manifest.json")
     evidence.check("verified_bundle_signature", True, delivery_path, directory / "manifest.sig",
                    directory / "kavach-qualification-public.pem")
@@ -381,8 +400,9 @@ def native_load_record(runtime, live_workers, delivery, environment, report, che
            "Live native module receipt does not cover all four measured workers.")
 
 
-def load_checks(evidence, directory, checkout, namespace_file, *, native=None, live_workers=None, delivery=None):
-    result = verify_load(directory, checkout)
+def load_checks(evidence, directory, checkout, namespace_file, *, native=None, live_workers=None, delivery=None,
+                deployment=None):
+    result = verify_load(directory, checkout, **({"deployment": deployment} if deployment else {}))
     with namespace_file.open(encoding="utf-8") as recorded_namespace:
         # The disconnected wrapper writes its receipt before the placement
         # launcher appends process-affinity observations to the same stream.
@@ -475,10 +495,36 @@ def v4_deployment(path, digest, candidate, variant):
     }
 
 
-def same_deployment(primary, historical):
+def same_deployment(primary, historical, *, differing_gateway_architecture=False):
+    keys = tuple(field for field in DEPLOYMENT_FIELDS if not (
+        differing_gateway_architecture and field == "gateway_processes_per_instance"
+    ))
     return (all(type(primary.get(key)) is int and type(historical.get(key)) is int
-                and primary[key] == historical[key] for key in DEPLOYMENT_FIELDS)
+                and primary[key] == historical[key] for key in keys)
             and all(primary[key] == historical[key] for key in ("model", "model_provenance")))
+
+
+def v5_deployment(path, checksum, digest, candidate, variant, deployment):
+    ensure(deployment is not None and sha256(path) == checksum,
+           "V5 requires independently pinned deployment and run settings.")
+    settings = read(path)
+    ensure(settings["holdout_sha256"] == digest and settings["candidate_commit"] == candidate
+           and settings["historical_commit"] == BASELINE and settings["model_variant"] == variant
+           and settings["candidate_deployment_sha256"] == deployment.fingerprint,
+           "V5 run settings do not belong to this candidate, corpus, model and deployment.")
+    return {
+        kind: {
+            "workers": settings["evaluator_lanes"],
+            "evaluator_lanes": settings["evaluator_lanes"],
+            "gateway_instances": settings["evaluator_lanes"],
+            "gateway_processes_per_instance": deployment.workers if kind == "candidate" else 1,
+            "runtime_parallel_slots": settings["model_parallel_slots"],
+            "runtime_threads": settings["model_runtime_threads"],
+            "requested_gateway_provider_read_timeout_seconds": settings["requested_provider_read_deadline_seconds"][kind],
+            "effective_gateway_provider_read_timeout_seconds": settings["effective_provider_read_deadline_seconds"][kind],
+        }
+        for kind in ("candidate", "historical")
+    }
 
 
 def verify_review(path, candidate, fingerprint, digest, grade_path, pairs_path):
@@ -525,10 +571,17 @@ def holdout_checks(evidence, args, candidate, fingerprint, variant, development)
         "shared_case_ids", "shared_family_labels", "identical_source_texts",
     )), args.holdout, commitment_path)
 
-    deployments = v4_deployment(args.run_settings, digest, candidate, variant) if args.run_settings else {}
+    deployments = {}
+    if args.holdout_version == "v4":
+        deployments = v4_deployment(args.run_settings, digest, candidate, variant)
+    elif args.holdout_version == "v5":
+        deployments = v5_deployment(args.run_settings, args.run_settings_sha256, digest, candidate, variant,
+                                    args.deployment)
     paths = args.candidate_capture
     capture = matching_capture(paths, cases, digest, candidate, "high-assurance", variant, source=fingerprint,
                                deployment=deployments.get("candidate"))
+    ensure(capture.get("deployment") == (args.deployment.evidence() if args.deployment else None),
+           "Held corpus was exercised against a different selected deployment.")
     metadata = proved_metadata(read(args.metadata_counterfactuals), fingerprint) if args.metadata_counterfactuals else ()
     judgments = read(args.judgments) if args.judgments else ()
     grade = grade_holdout(cases, capture, judgments, metadata)
@@ -540,6 +593,8 @@ def holdout_checks(evidence, args, candidate, fingerprint, variant, development)
         reported = read(args.grade)
         expected_binding = {"case_sha256": digest, "source_commit": candidate,
                             "capture_fingerprint": capture_fingerprint(capture)}
+        if args.deployment:
+            expected_binding["deployment_sha256"] = args.deployment.fingerprint
         if args.judgments:
             expected_binding["judgments_sha256"] = sha256(args.judgments)
         if args.metadata_counterfactuals:
@@ -563,8 +618,10 @@ def holdout_checks(evidence, args, candidate, fingerprint, variant, development)
         sources = [args.holdout, *paths, *args.baseline_capture]
         if args.run_settings:
             sources.append(args.run_settings)
+        # Both process layouts already matched the predeclared settings.
+        comparability = same_deployment(capture, baseline, differing_gateway_architecture=args.holdout_version == "v5")
         evidence.check("comparable_holdout_baseline",
-                       same_deployment(capture, baseline) and grade["complete_capture"]
+                       comparability and grade["complete_capture"]
                        and baseline_grade["complete_capture"] and baseline_grade["counts"]["model_evaluable"] > 0,
                        *sources)
 
@@ -573,7 +630,8 @@ def gather(args):
     candidate = revision(args.checkout)
     fingerprint = source_hash(args.checkout)
     evidence = Evidence()
-    inputs, complete = bind_replay(args.replay, args.checkout, candidate, fingerprint, args.workbench)
+    args.deployment = selected(args, args.checkout)
+    inputs, complete = bind_replay(args.replay, args.checkout, candidate, fingerprint, args.workbench, args.deployment)
     restored_tests = {}
     for argument, phase, test_name in (
         ("restored_tenants", "restored-tenants", RESTORED_OUTSIDER),
@@ -586,7 +644,7 @@ def gather(args):
     phases = release_checks(evidence, args.replay, inputs, complete, restored_tests)
     if args.runtime_delivery:
         delivery = delivery_checks(evidence, args.runtime_delivery, args.public_key_sha256, candidate, inputs,
-                                   args.checkout)
+                                   args.checkout, args.deployment)
         phases.update({f"bundle_{phase}": result for phase, result in delivery.items()})
     required = {
         "routing", "workbench", "recovery", "upgrade", "review", "routing_destinations",
@@ -601,7 +659,7 @@ def gather(args):
                        args.runtime_delivery / "delivery.json", args.runtime_delivery / "SHA256SUMS")
     if args.soak:
         load_checks(evidence, args.soak, args.checkout, args.soak_namespace, native=args.soak_native,
-                    live_workers=args.soak_live_workers, delivery=args.runtime_delivery)
+                    live_workers=args.soak_live_workers, delivery=args.runtime_delivery, deployment=args.deployment)
     docs = [args.checkout / "README.md", args.checkout / "evaluation/qualification/offline-operator.md",
             args.checkout / "evaluation/qualification/RECOVERY.md"]
     if all(path.is_file() for path in docs):
@@ -622,11 +680,14 @@ def gather(args):
     }
     if args.holdout:
         result["holdout_sha256"] = sha256(args.holdout)
+    if args.deployment:
+        result["deployment"] = args.deployment.evidence()
     return result
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    launch_arguments(parser)
     for name in ("checkout", "workbench", "replay", "output"):
         parser.add_argument("--" + name, type=Path, required=True)
     for name in ("runtime-delivery", "restored-tenants", "restored-tenants-test", "file-expiry", "file-expiry-test",
@@ -635,6 +696,7 @@ def main():
                  "run-settings", "baseline-checkout", "independent-review"):
         parser.add_argument("--" + name, type=Path)
     parser.add_argument("--public-key-sha256")
+    parser.add_argument("--run-settings-sha256")
     parser.add_argument("--holdout-version", choices=HOLDOUT_HASHES)
     parser.add_argument("--candidate-capture", type=Path, nargs="+")
     parser.add_argument("--baseline-capture", type=Path, nargs="+")
@@ -647,8 +709,10 @@ def main():
         ("baseline_capture", "baseline_checkout"),
     )):
         parser.error("Supply each evidence source with its corresponding trust, namespace, or capture input.")
-    if bool(args.run_settings) != (args.holdout_version == "v4"):
-        parser.error("V4 holdout grading requires the preregistered run settings.")
+    if bool(args.run_settings) != (args.holdout_version in {"v4", "v5"}):
+        parser.error("V4 and V5 holdout grading require the preregistered run settings.")
+    if bool(args.run_settings_sha256) != (args.holdout_version == "v5"):
+        parser.error("V5 requires a separately pinned run settings SHA-256.")
     if args.independent_review and not (args.holdout and args.grade and args.soak):
         parser.error("A final independent review needs the holdout grade and formal load artifacts.")
     if args.soak_native and not (args.soak and args.runtime_delivery):

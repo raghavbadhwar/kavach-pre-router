@@ -8,6 +8,7 @@ import math
 from pathlib import Path
 
 from evaluation.capture_environment import release_commit, sha256, source_hash
+from evaluation.qualification.deployment import launch_arguments, selected
 
 
 WORKLOAD_SHA256 = "dc6f9b3a5de930abc51ff6f156d57d01c377a7a9dcfe122738cea60dc05df33a"
@@ -18,7 +19,7 @@ def ensure(check, message):
         raise ValueError(message)
 
 
-def verify(directory, checkout):
+def verify(directory, checkout, deployment=None):
     def read(name):
         return json.loads((directory / name).read_text())
 
@@ -29,6 +30,11 @@ def verify(directory, checkout):
     for module in ("load.py", "load_cases.py", "load_provider.py"):
         ensure(sha256(checkout / "evaluation/qualification" / module) == env["soak_sources_sha256"][module],
                f"Different measurement implementation in {module}.")
+    if deployment is not None or "deployment" in env or "deployment" in report:
+        ensure(deployment is not None and env.get("deployment") == report.get("deployment") == deployment.evidence(),
+               "Timing deployment does not match the pinned launch profile.")
+        ensure(sha256(checkout / "evaluation/qualification/deployment.py") == env["soak_sources_sha256"]["deployment.py"],
+               "Timing deployment helper differed from the frozen launcher.")
     ensure(release_commit(checkout, "HEAD") == env["release_base_commit"], "Different checkout revision.")
     ensure(env["workload_sha256"] == report["workload_sha256"] == WORKLOAD_SHA256, "Different workload fingerprints.")
     ensure(report["profile"] == "high-assurance" and report["clients"] == 16 and report["tenants"] == 4
@@ -74,6 +80,9 @@ def verify(directory, checkout):
         ensure(report["gateway_workers"] == workers and len(set(report["server_worker_pids"])) == workers
                and report["server_workers_unchanged"]
                and report.get("blocking_workers_per_process", 4) == blocking, "Gateway worker configuration mismatch.")
+    if deployment is not None:
+        ensure(workers == deployment.workers and blocking == deployment.blocking_workers
+               and "server_worker_pids" in report, "Timing process count differs from the pinned deployment.")
     scope, capacity, outage = (report[key] for key in ("scope_probe", "capacity_probe", "outage_probe"))
     ensure(scope["verified"] and scope["owner_restored"] and scope["outsider_status"] == 422
            and scope["same_labels"], "Cross-tenant probe failed.")
@@ -101,11 +110,12 @@ def verify(directory, checkout):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
+    launch_arguments(parser)
     parser.add_argument("directory", type=Path)
     parser.add_argument("--checkout", type=Path, default=Path.cwd())
     args = parser.parse_args()
     try:
-        verdict = verify(args.directory, args.checkout)
+        verdict = verify(args.directory, args.checkout, selected(args, args.checkout))
     except (KeyError, OSError, ValueError) as error:
         parser.exit(1, str(error) + "\n")
     print(json.dumps(verdict, indent=2))

@@ -11,6 +11,7 @@ import sys
 import unicodedata
 
 from evaluation.capture_environment import capture_fingerprint, source_hash
+from evaluation.qualification.deployment import launch_arguments, selected, verify_instance_observations
 from evaluation.qualification.holdout_run import ARCHIVED_GATEWAY, HOLDOUT_HASHES
 
 HINDI_MONTHS = ("जनवरी", "फ़रवरी", "मार्च", "अप्रैल", "मई", "जून",
@@ -548,6 +549,8 @@ def scorecard(holdout, evidence):
 
 def merge_captures(captures, verified_legacy_source_hash=None):
     first = captures[0]
+    for capture in captures:
+        verify_instance_observations(capture)
     if len(captures) == 1:
         recorded = first.get("gateway_source_sha256")
         if recorded and verified_legacy_source_hash and recorded != verified_legacy_source_hash:
@@ -592,13 +595,14 @@ def merge_captures(captures, verified_legacy_source_hash=None):
                 or (recorded or verified_legacy_source_hash) != fingerprint
                 or (verified_legacy_source_hash is not None and verified_legacy_source_hash != fingerprint)
                 or any(capture.get(key, deployment_defaults[key]) != value for key, value in deployment.items())
+                or capture.get("deployment") != first.get("deployment")
                 or capture.get(timeout_key, timeout_default) != effective_timeout
                 or shard["count"] != shard_count or shard["index"] in indices):
             raise ValueError("Replay shards have incompatible commitments, settings or overlapping indices.")
         indices.add(shard["index"])
     attempts = [capture["model_requests"] for capture in captures]
     missing = [capture.get("missing_runtime_records") for capture in captures]
-    return {
+    merged = {
         **first, "results": [row for capture in captures for row in capture["results"]],
         **deployment, "gateway_source_sha256": fingerprint,
         timeout_key: effective_timeout,
@@ -609,10 +613,18 @@ def merge_captures(captures, verified_legacy_source_hash=None):
         "started_at_utc": min(capture["started_at_utc"] for capture in captures),
         "finished_at_utc": max(capture["finished_at_utc"] for capture in captures),
     }
+    if "deployment" in first:
+        merged["observed_gateway_instances"] = [
+            row for shard in sorted(captures, key=lambda item: item["shard"]["index"])
+            for row in shard["observed_gateway_instances"]
+        ]
+        verify_instance_observations(merged)
+    return merged
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    launch_arguments(parser)
     parser.add_argument("--cases", type=Path, required=True)
     parser.add_argument("--replay", type=Path, nargs="+", required=True)
     parser.add_argument("--verify-holdout", action="store_true")
@@ -635,6 +647,17 @@ def main():
         parser.error("Provide the frozen gateway source checkout for legacy attestation.")
     verified_source_hash = source_hash(args.gateway_source) if args.gateway_source else None
     capture = merge_captures(captures, verified_source_hash)
+    if args.holdout_version == "v5" and capture["profile"] == "high-assurance":
+        try:
+            if not args.gateway_source:
+                raise ValueError("V5 grading requires the frozen gateway source.")
+            deploy = selected(args, args.gateway_source)
+            if deploy is None or capture.get("deployment") != deploy.evidence():
+                raise ValueError("V5 capture does not match the independently pinned deployment.")
+            if capture.get("gateway_source_sha256") != verified_source_hash:
+                raise ValueError("V5 capture does not match the frozen gateway bytes.")
+        except (OSError, ValueError) as error:
+            parser.error(str(error))
     sha = sha256(source).hexdigest()
     allowed = [HOLDOUT_HASHES[args.holdout_version]] if args.holdout_version else HOLDOUT_HASHES.values()
     verify = args.verify_holdout or args.holdout_version
@@ -653,6 +676,8 @@ def main():
         "case_sha256": sha, "source_commit": capture["source_commit"],
         "capture_fingerprint": capture_fingerprint(capture),
     }
+    if "deployment" in capture:
+        result["scored_inputs"]["deployment_sha256"] = capture["deployment"]["deployment_sha256"]
     if args.judgments:
         result["scored_inputs"]["judgments_sha256"] = sha256(args.judgments.read_bytes()).hexdigest()
     if args.operational_evidence:
@@ -665,6 +690,8 @@ def main():
                                                                  or verified_source_hash)
                     or evidence.get("holdout_sha256", sha) != sha):
                 parser.error("Operational evidence belongs to a different gateway build or holdout.")
+        if args.holdout_version == "v5" and evidence.get("deployment") != capture.get("deployment"):
+            parser.error("V5 operational evidence used a different gateway deployment.")
         result["scorecard"] = scorecard(result, evidence)
     serial = json.dumps(result, indent=2, ensure_ascii=False, sort_keys=True) + "\n"
     if args.output == Path("-"):

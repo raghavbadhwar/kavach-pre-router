@@ -24,6 +24,9 @@ env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin HOME="$private_home" \
   XDG_CONFIG_HOME="$private_home" XDG_CACHE_HOME="$private_home" TMPDIR="$private_home/tmp" \
   PYTHONNOUSERSITE=1 PYTHONDONTWRITEBYTECODE=1 PYTHONUTF8=1 \
   KAVACH_LAB_PYTHON="$python" KAVACH_HOST_NETNS="$host_netns" \
+  KAVACH_EVALUATION_DEPLOYMENT="${KAVACH_EVALUATION_DEPLOYMENT:-}" \
+  KAVACH_EVALUATION_DEPLOYMENT_SHA256="${KAVACH_EVALUATION_DEPLOYMENT_SHA256:-}" \
+  KAVACH_EVALUATION_PROXY_ROOT="${KAVACH_EVALUATION_PROXY_ROOT:-}" \
   unshare --user --map-root-user --net -- bash -c '
     set -euo pipefail
     ip link set dev lo up

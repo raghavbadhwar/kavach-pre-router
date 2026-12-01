@@ -13,6 +13,7 @@ import sys
 from tempfile import NamedTemporaryFile
 
 from evaluation.capture_environment import capture, sha256
+from evaluation.qualification.deployment import launch_arguments, selected
 from evaluation.qualification.model import verify_assets
 
 BASELINE = "20cda8f979d8c93cfa42552ccd51187bd6ba2fb4"
@@ -47,12 +48,15 @@ def replay(args):
     if not (workbench / ".next/BUILD_ID").is_file():
         raise ValueError("Build the checked-out workbench before the disconnected replay.")
     assets = verify_assets(args.assets)
+    deployment = selected(args, gateway)
     bundle = {"commits": commits, "runtime": capture(gateway, commits["gateway"]),
               "node_version": subprocess.check_output([args.node, "--version"], text=True).strip(),
               "model_variant": assets["variant"],
               "asset_sha256": {name: item["sha256"] for name, item in assets["files"].items()},
               "workbench_build_id": (workbench / ".next/BUILD_ID").read_text().strip(),
               "runner_sha256": sha256(Path(__file__))}
+    if deployment:
+        bundle["deployment"] = deployment.evidence()
     out.mkdir(mode=0o700, parents=True, exist_ok=True)
     with (out / ".lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -104,9 +108,12 @@ def replay(args):
             save(journal_path, journal)
             print(f"Running {name}", flush=True)
             log = out / (name + ".log")
+            env = {**os.environ, "KAVACH_LAB_PYTHON": sys.executable}
+            if deployment:
+                env.update(deployment.verifier_environment())
             with log.open("w") as handle:
                 result = subprocess.run(invocation, cwd=gateway, stdout=handle, stderr=subprocess.STDOUT,
-                                        env={**os.environ, "KAVACH_LAB_PYTHON": sys.executable})
+                                        env=env)
             entry.update(status="failed" if result.returncode else "passed", returncode=result.returncode,
                          finished=datetime.now(timezone.utc).isoformat())
             if not result.returncode:
@@ -122,13 +129,15 @@ def replay(args):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    launch_arguments(parser)
     parser.add_argument("--gateway", type=Path, default=Path.cwd())
     for flag in ("baseline", "workbench", "assets", "output"):
         parser.add_argument("--" + flag, type=Path, required=True)
     parser.add_argument("--node", type=Path, default=shutil.which("node"), required=not shutil.which("node"))
     args = parser.parse_args()
-    for key, value in vars(args).items():
-        setattr(args, key, Path(value).resolve())
+    for key in ("gateway", "baseline", "workbench", "assets", "output", "node", "deployment_file", "proxy_root"):
+        if (value := getattr(args, key)) is not None:
+            setattr(args, key, Path(value).resolve())
     try:
         replay(args)
     except (OSError, ValueError, RuntimeError, subprocess.CalledProcessError) as error:

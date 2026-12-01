@@ -26,6 +26,21 @@ openssl pkeyutl -verify -rawin -pubin -inkey "$qualification_public_key" \
   -in "$qualification_stage/extracted/manifest.json" -sigfile "$qualification_stage/extracted/manifest.sig" \
   > "$qualification_stage/openssl-verification.txt"
 
+qualification_deployment="$qualification_stage/extracted/assets/deployment.json"
+if [[ -f $qualification_deployment ]]; then
+  : "${KAVACH_EVALUATION_DEPLOYMENT_SHA256:?Provide the independently pinned deployment SHA-256}"
+  qualification_actual_deployment=$(sha256sum -- "$qualification_deployment")
+  if [[ ${qualification_actual_deployment%% *} != "$KAVACH_EVALUATION_DEPLOYMENT_SHA256" ]]; then
+    printf '%s\n' "The installed archive and frozen deployment descriptions differ." >&2
+    exit 2
+  fi
+  export KAVACH_EVALUATION_DEPLOYMENT="$qualification_deployment"
+  "$qualification_python" -m evaluation.qualification.deployment verify-packaged --stage "$qualification_stage"
+elif [[ -n ${KAVACH_EVALUATION_DEPLOYMENT:-}${KAVACH_EVALUATION_DEPLOYMENT_SHA256:-}${KAVACH_EVALUATION_PROXY_ROOT:-} ]]; then
+  printf '%s\n' "The signed archive does not contain the selected deployment." >&2
+  exit 2
+fi
+
 cd "$qualification_stage/extracted/source"
 export KAVACH_LAB_PYTHON=$qualification_python
 evaluation/disconnected.sh -m evaluation.qualification.egress \
@@ -54,5 +69,10 @@ evaluation/disconnected.sh -m evaluation.qualification.egress \
   --phase historical-migration-and-rollback --output "$qualification_stage/upgrade-egress.json" -- \
   -m evaluation.qualification.upgrade --baseline "$qualification_stage/extracted/baseline" \
   --output "$qualification_stage/upgrade-observed.json"
+
+if [[ -f $qualification_deployment ]]; then
+  "$KAVACH_LAB_PYTHON" -m evaluation.qualification.deployment record-lifecycle --stage "$qualification_stage" \
+    > "$qualification_stage/deployment-observed.json"
+fi
 
 printf 'Verified archive and lifecycle observations in %s\n' "$qualification_stage"
