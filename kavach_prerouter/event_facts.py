@@ -74,13 +74,24 @@ _BARE_ROLE = re.compile(
     r"|(?:आरंभ|प्रारंभ)\s+(?:होगी|होगा|होती है|होता है|है)|इसके लिए|समय लगेगा|minute slot|slot is reserved)",
     re.IGNORECASE,
 )
+_TYPED_ROLE = re.compile(
+    r"(?:(?:starting|start) time|(?:(?:scheduled|allocated|reserved|expected|planned)\s+)?"
+    r"(?:duration(?: minutes)?|length)|कुल अवधि|अवधि|समयावधि|कुल समय)",
+    re.IGNORECASE,
+)
 _EVENT_SUBJECT = re.compile(SUBJECT, re.IGNORECASE)
+_ROLE_PREFIX = re.compile(
+    rf"(?:the|(?:the\s+)?(?:confirmed|agreed|current|total)|"
+    rf"(?:इसके\s+लिए\s+)?(?:तय|निर्धारित)|{SUBJECT}(?:\s+(?:की|का|के))?)",
+    re.IGNORECASE,
+)
 EVENT_METADATA = re.compile(
-    rf"\b(?:birthday|date of birth|birth date|dob|timestamp|booking date|booking time)\b"
+    rf"^(?:(?:the|my|our|your|this|personal)\s+){{0,3}}(?:"
+    rf"(?:birthday|date of birth|birth date|dob|timestamp|booking date|booking time)\b"
     rf"|(?:{EVENT_NAME})\s+(?:reminder\s+(?:text|message)|form|invitation|record)\b"
-    rf"|\b(?:record|entry|request|form|confirmation)\s+(?:for|of|about)\s+{SUBJECT}\s+"
+    rf"|(?:record|entry|request|form|confirmation)\s+(?:for|of|about)\s+{SUBJECT}\s+"
     rf"(?:(?:was|is)\s+)?(?:entered|created|logged|recorded|updated|sent|received)\s+(?:on|at)\b"
-    rf"|जन्म(?:\s+(?:की|का))?\s+(?:तिथि|तारीख|समय)",
+    rf"|जन्म(?:\s+(?:की|का))?\s+(?:तिथि|तारीख|समय))",
     re.IGNORECASE,
 )
 TENTATIVE_EVENT = re.compile(
@@ -134,7 +145,9 @@ def literals_in_event(
 
 def unbound_role(role: str, prefix: str, *, continued: bool) -> bool:
     """Generic predicates require an event subject or its adjacent context."""
-    if not _BARE_ROLE.fullmatch(role):
-        return False
     actor = prefix.strip()
-    return not (_EVENT_SUBJECT.fullmatch(actor) or (not actor and continued))
+    if _TYPED_ROLE.fullmatch(role):
+        return bool(actor and not _ROLE_PREFIX.fullmatch(actor))
+    return bool(_BARE_ROLE.fullmatch(role)) and not (
+        _EVENT_SUBJECT.fullmatch(actor) or (not actor and continued)
+    )

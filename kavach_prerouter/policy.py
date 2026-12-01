@@ -878,7 +878,8 @@ class Policy:
                 if field not in required or field in event:
                     continue
                 if domain == "personal" and event_facts.unbound_role(
-                    name, segment[:clue.start()], continued=adjacent_event or "appointment_date" in values,
+                    name, segment[:clue.start()],
+                    continued=adjacent_event or (field == "start_time" and "appointment_date" in values),
                 ):
                     raise ReviewRequired
                 guard = ROLE_REQUIREMENTS.get(name)

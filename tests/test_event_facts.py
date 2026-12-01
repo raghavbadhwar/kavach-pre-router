@@ -95,10 +95,12 @@ def test_separate_date_role_accepts_active_and_reverse_linkage(text):
 
 @pytest.mark.parametrize(("task", "text"), (
     ("reminder", "Appointment date: 2030-01-08. The ferry starts at 09:10."),
+    ("reminder", "Appointment date: 2030-01-08. My ferry start time: 09:10."),
     ("reminder", "Appointment date: 2030-01-08. फिल्म ०९:१० बजे शुरू होगी।"),
     ("schedule", "My visit is set for 2030-01-08 at 14:10. The film lasts 40 minutes."),
     ("schedule", "My visit is set for 2030-01-08 at 14:10. The ferry trip will run for 40 minutes."),
     ("schedule", "My visit is set for 2030-01-08 at 14:10. Another consultation lasts 40 minutes."),
+    ("schedule", "My visit is set for 2030-01-08 at 14:10. Film duration: 40 minutes."),
 ))
 def test_unrelated_activity_cannot_fill_a_missing_role(task, text):
     with pytest.raises(ReviewRequired):
@@ -110,3 +112,12 @@ def test_unrelated_pronoun_without_scheduling_roles_preserves_confirmed_event():
     assert json.loads(Policy.from_env().project(text, "personal", "schedule")) == {
         "appointment_date": "2030-01-08", "start_time": "14:10", "duration_minutes": 35,
     }
+
+
+def test_inline_identity_metadata_cannot_hide_a_conflicting_event():
+    text = (
+        "The consultation starts at 08:20 on 2030-01-02 with a birth date on 2001-01-01. "
+        "The consultation starts at 14:10 on 2030-01-08."
+    )
+    with pytest.raises(ReviewRequired):
+        Policy.from_env().project(text, "personal", "reminder")
