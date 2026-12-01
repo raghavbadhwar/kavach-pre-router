@@ -1,0 +1,485 @@
+{
+  "gateway_source_sha256": "eefe5eb8cc234e73e3486c66943ebeec5cad8902fc3937d5dd80ee2720f643eb",
+  "observations": [
+    {
+      "domain": "banking",
+      "task": "payment-summary",
+      "varied_field": "monthly_income",
+      "source_values": [
+        52491,
+        89614
+      ],
+      "identical_request": true,
+      "provider_requests": [
+        {
+          "path": "/v1/chat/completions",
+          "headers": [
+            [
+              "Host",
+              "127.0.0.1:43985"
+            ],
+            [
+              "Accept",
+              "*/*"
+            ],
+            [
+              "Accept-Encoding",
+              "gzip, deflate"
+            ],
+            [
+              "Connection",
+              "keep-alive"
+            ],
+            [
+              "User-Agent",
+              "python-httpx/0.29.0"
+            ],
+            [
+              "Content-Type",
+              "application/json"
+            ],
+            [
+              "Content-Length",
+              "340"
+            ]
+          ],
+          "body_utf8": "{\"max_tokens\":128,\"messages\":[{\"content\":\"Use only the supplied JSON facts. Return one JSON object without markdown. Return currency and proposed_payment unchanged.\",\"role\":\"system\"},{\"content\":\"{\\\"currency\\\":\\\"INR\\\",\\\"proposed_payment\\\":7321}\",\"role\":\"user\"}],\"model\":\"kavach-echo\",\"response_format\":{\"type\":\"json_object\"},\"temperature\":0}"
+        },
+        {
+          "path": "/v1/chat/completions",
+          "headers": [
+            [
+              "Host",
+              "127.0.0.1:43985"
+            ],
+            [
+              "Accept",
+              "*/*"
+            ],
+            [
+              "Accept-Encoding",
+              "gzip, deflate"
+            ],
+            [
+              "Connection",
+              "keep-alive"
+            ],
+            [
+              "User-Agent",
+              "python-httpx/0.29.0"
+            ],
+            [
+              "Content-Type",
+              "application/json"
+            ],
+            [
+              "Content-Length",
+              "340"
+            ]
+          ],
+          "body_utf8": "{\"max_tokens\":128,\"messages\":[{\"content\":\"Use only the supplied JSON facts. Return one JSON object without markdown. Return currency and proposed_payment unchanged.\",\"role\":\"system\"},{\"content\":\"{\\\"currency\\\":\\\"INR\\\",\\\"proposed_payment\\\":7321}\",\"role\":\"user\"}],\"model\":\"kavach-echo\",\"response_format\":{\"type\":\"json_object\"},\"temperature\":0}"
+        }
+      ]
+    },
+    {
+      "domain": "banking",
+      "task": "affordability",
+      "varied_field": "monthly_income",
+      "source_values": [
+        52491,
+        89614
+      ],
+      "identical_request": false,
+      "provider_requests": [
+        {
+          "path": "/v1/chat/completions",
+          "headers": [
+            [
+              "Host",
+              "127.0.0.1:43985"
+            ],
+            [
+              "Accept",
+              "*/*"
+            ],
+            [
+              "Accept-Encoding",
+              "gzip, deflate"
+            ],
+            [
+              "Connection",
+              "keep-alive"
+            ],
+            [
+              "User-Agent",
+              "python-httpx/0.29.0"
+            ],
+            [
+              "Content-Type",
+              "application/json"
+            ],
+            [
+              "Content-Length",
+              "529"
+            ]
+          ],
+          "body_utf8": "{\"max_tokens\":128,\"messages\":[{\"content\":\"Use only the supplied JSON facts. Return one JSON object without markdown. Return currency unchanged, total_payment equal to existing_payment plus proposed_payment, and remaining_income equal to monthly_income minus total_payment. Use JSON numbers for amounts.\",\"role\":\"system\"},{\"content\":\"{\\\"currency\\\":\\\"INR\\\",\\\"existing_payment\\\":5370,\\\"monthly_income\\\":52491,\\\"proposed_payment\\\":7321}\",\"role\":\"user\"}],\"model\":\"kavach-echo\",\"response_format\":{\"type\":\"json_object\"},\"temperature\":0}"
+        },
+        {
+          "path": "/v1/chat/completions",
+          "headers": [
+            [
+              "Host",
+              "127.0.0.1:43985"
+            ],
+            [
+              "Accept",
+              "*/*"
+            ],
+            [
+              "Accept-Encoding",
+              "gzip, deflate"
+            ],
+            [
+              "Connection",
+              "keep-alive"
+            ],
+            [
+              "User-Agent",
+              "python-httpx/0.29.0"
+            ],
+            [
+              "Content-Type",
+              "application/json"
+            ],
+            [
+              "Content-Length",
+              "529"
+            ]
+          ],
+          "body_utf8": "{\"max_tokens\":128,\"messages\":[{\"content\":\"Use only the supplied JSON facts. Return one JSON object without markdown. Return currency unchanged, total_payment equal to existing_payment plus proposed_payment, and remaining_income equal to monthly_income minus total_payment. Use JSON numbers for amounts.\",\"role\":\"system\"},{\"content\":\"{\\\"currency\\\":\\\"INR\\\",\\\"existing_payment\\\":5370,\\\"monthly_income\\\":89614,\\\"proposed_payment\\\":7321}\",\"role\":\"user\"}],\"model\":\"kavach-echo\",\"response_format\":{\"type\":\"json_object\"},\"temperature\":0}"
+        }
+      ]
+    },
+    {
+      "domain": "legal",
+      "task": "filing-status",
+      "varied_field": "deadline_date",
+      "source_values": [
+        "2029-08-17",
+        "2029-09-25"
+      ],
+      "identical_request": true,
+      "provider_requests": [
+        {
+          "path": "/v1/chat/completions",
+          "headers": [
+            [
+              "Host",
+              "127.0.0.1:43985"
+            ],
+            [
+              "Accept",
+              "*/*"
+            ],
+            [
+              "Accept-Encoding",
+              "gzip, deflate"
+            ],
+            [
+              "Connection",
+              "keep-alive"
+            ],
+            [
+              "User-Agent",
+              "python-httpx/0.29.0"
+            ],
+            [
+              "Content-Type",
+              "application/json"
+            ],
+            [
+              "Content-Length",
+              "306"
+            ]
+          ],
+          "body_utf8": "{\"max_tokens\":128,\"messages\":[{\"content\":\"Use only the supplied JSON facts. Return one JSON object without markdown. Return filing_date unchanged.\",\"role\":\"system\"},{\"content\":\"{\\\"filing_date\\\":\\\"2029-08-12\\\"}\",\"role\":\"user\"}],\"model\":\"kavach-echo\",\"response_format\":{\"type\":\"json_object\"},\"temperature\":0}"
+        },
+        {
+          "path": "/v1/chat/completions",
+          "headers": [
+            [
+              "Host",
+              "127.0.0.1:43985"
+            ],
+            [
+              "Accept",
+              "*/*"
+            ],
+            [
+              "Accept-Encoding",
+              "gzip, deflate"
+            ],
+            [
+              "Connection",
+              "keep-alive"
+            ],
+            [
+              "User-Agent",
+              "python-httpx/0.29.0"
+            ],
+            [
+              "Content-Type",
+              "application/json"
+            ],
+            [
+              "Content-Length",
+              "306"
+            ]
+          ],
+          "body_utf8": "{\"max_tokens\":128,\"messages\":[{\"content\":\"Use only the supplied JSON facts. Return one JSON object without markdown. Return filing_date unchanged.\",\"role\":\"system\"},{\"content\":\"{\\\"filing_date\\\":\\\"2029-08-12\\\"}\",\"role\":\"user\"}],\"model\":\"kavach-echo\",\"response_format\":{\"type\":\"json_object\"},\"temperature\":0}"
+        }
+      ]
+    },
+    {
+      "domain": "legal",
+      "task": "deadline",
+      "varied_field": "deadline_date",
+      "source_values": [
+        "2029-08-17",
+        "2029-09-25"
+      ],
+      "identical_request": false,
+      "provider_requests": [
+        {
+          "path": "/v1/chat/completions",
+          "headers": [
+            [
+              "Host",
+              "127.0.0.1:43985"
+            ],
+            [
+              "Accept",
+              "*/*"
+            ],
+            [
+              "Accept-Encoding",
+              "gzip, deflate"
+            ],
+            [
+              "Connection",
+              "keep-alive"
+            ],
+            [
+              "User-Agent",
+              "python-httpx/0.29.0"
+            ],
+            [
+              "Content-Type",
+              "application/json"
+            ],
+            [
+              "Content-Length",
+              "447"
+            ]
+          ],
+          "body_utf8": "{\"max_tokens\":128,\"messages\":[{\"content\":\"Use only the supplied JSON facts. Return one JSON object without markdown. Return days_until_deadline as the number of calendar days from filing_date to deadline_date. When the dates are equal the answer is zero.\",\"role\":\"system\"},{\"content\":\"{\\\"deadline_date\\\":\\\"2029-08-17\\\",\\\"filing_date\\\":\\\"2029-08-12\\\"}\",\"role\":\"user\"}],\"model\":\"kavach-echo\",\"response_format\":{\"type\":\"json_object\"},\"temperature\":0}"
+        },
+        {
+          "path": "/v1/chat/completions",
+          "headers": [
+            [
+              "Host",
+              "127.0.0.1:43985"
+            ],
+            [
+              "Accept",
+              "*/*"
+            ],
+            [
+              "Accept-Encoding",
+              "gzip, deflate"
+            ],
+            [
+              "Connection",
+              "keep-alive"
+            ],
+            [
+              "User-Agent",
+              "python-httpx/0.29.0"
+            ],
+            [
+              "Content-Type",
+              "application/json"
+            ],
+            [
+              "Content-Length",
+              "447"
+            ]
+          ],
+          "body_utf8": "{\"max_tokens\":128,\"messages\":[{\"content\":\"Use only the supplied JSON facts. Return one JSON object without markdown. Return days_until_deadline as the number of calendar days from filing_date to deadline_date. When the dates are equal the answer is zero.\",\"role\":\"system\"},{\"content\":\"{\\\"deadline_date\\\":\\\"2029-09-25\\\",\\\"filing_date\\\":\\\"2029-08-12\\\"}\",\"role\":\"user\"}],\"model\":\"kavach-echo\",\"response_format\":{\"type\":\"json_object\"},\"temperature\":0}"
+        }
+      ]
+    },
+    {
+      "domain": "personal",
+      "task": "reminder",
+      "varied_field": "duration_minutes",
+      "source_values": [
+        29,
+        59
+      ],
+      "identical_request": true,
+      "provider_requests": [
+        {
+          "path": "/v1/chat/completions",
+          "headers": [
+            [
+              "Host",
+              "127.0.0.1:43985"
+            ],
+            [
+              "Accept",
+              "*/*"
+            ],
+            [
+              "Accept-Encoding",
+              "gzip, deflate"
+            ],
+            [
+              "Connection",
+              "keep-alive"
+            ],
+            [
+              "User-Agent",
+              "python-httpx/0.29.0"
+            ],
+            [
+              "Content-Type",
+              "application/json"
+            ],
+            [
+              "Content-Length",
+              "356"
+            ]
+          ],
+          "body_utf8": "{\"max_tokens\":128,\"messages\":[{\"content\":\"Use only the supplied JSON facts. Return one JSON object without markdown. Return appointment_date and start_time unchanged.\",\"role\":\"system\"},{\"content\":\"{\\\"appointment_date\\\":\\\"2029-07-21\\\",\\\"start_time\\\":\\\"17:09\\\"}\",\"role\":\"user\"}],\"model\":\"kavach-echo\",\"response_format\":{\"type\":\"json_object\"},\"temperature\":0}"
+        },
+        {
+          "path": "/v1/chat/completions",
+          "headers": [
+            [
+              "Host",
+              "127.0.0.1:43985"
+            ],
+            [
+              "Accept",
+              "*/*"
+            ],
+            [
+              "Accept-Encoding",
+              "gzip, deflate"
+            ],
+            [
+              "Connection",
+              "keep-alive"
+            ],
+            [
+              "User-Agent",
+              "python-httpx/0.29.0"
+            ],
+            [
+              "Content-Type",
+              "application/json"
+            ],
+            [
+              "Content-Length",
+              "356"
+            ]
+          ],
+          "body_utf8": "{\"max_tokens\":128,\"messages\":[{\"content\":\"Use only the supplied JSON facts. Return one JSON object without markdown. Return appointment_date and start_time unchanged.\",\"role\":\"system\"},{\"content\":\"{\\\"appointment_date\\\":\\\"2029-07-21\\\",\\\"start_time\\\":\\\"17:09\\\"}\",\"role\":\"user\"}],\"model\":\"kavach-echo\",\"response_format\":{\"type\":\"json_object\"},\"temperature\":0}"
+        }
+      ]
+    },
+    {
+      "domain": "personal",
+      "task": "schedule",
+      "varied_field": "duration_minutes",
+      "source_values": [
+        29,
+        59
+      ],
+      "identical_request": false,
+      "provider_requests": [
+        {
+          "path": "/v1/chat/completions",
+          "headers": [
+            [
+              "Host",
+              "127.0.0.1:43985"
+            ],
+            [
+              "Accept",
+              "*/*"
+            ],
+            [
+              "Accept-Encoding",
+              "gzip, deflate"
+            ],
+            [
+              "Connection",
+              "keep-alive"
+            ],
+            [
+              "User-Agent",
+              "python-httpx/0.29.0"
+            ],
+            [
+              "Content-Type",
+              "application/json"
+            ],
+            [
+              "Content-Length",
+              "478"
+            ]
+          ],
+          "body_utf8": "{\"max_tokens\":128,\"messages\":[{\"content\":\"Use only the supplied JSON facts. Return one JSON object without markdown. Return appointment_date unchanged and end_time as start_time plus duration_minutes. Use 24-hour HH:MM format for end_time on the same calendar day.\",\"role\":\"system\"},{\"content\":\"{\\\"appointment_date\\\":\\\"2029-07-21\\\",\\\"duration_minutes\\\":29,\\\"start_time\\\":\\\"17:09\\\"}\",\"role\":\"user\"}],\"model\":\"kavach-echo\",\"response_format\":{\"type\":\"json_object\"},\"temperature\":0}"
+        },
+        {
+          "path": "/v1/chat/completions",
+          "headers": [
+            [
+              "Host",
+              "127.0.0.1:43985"
+            ],
+            [
+              "Accept",
+              "*/*"
+            ],
+            [
+              "Accept-Encoding",
+              "gzip, deflate"
+            ],
+            [
+              "Connection",
+              "keep-alive"
+            ],
+            [
+              "User-Agent",
+              "python-httpx/0.29.0"
+            ],
+            [
+              "Content-Type",
+              "application/json"
+            ],
+            [
+              "Content-Length",
+              "478"
+            ]
+          ],
+          "body_utf8": "{\"max_tokens\":128,\"messages\":[{\"content\":\"Use only the supplied JSON facts. Return one JSON object without markdown. Return appointment_date unchanged and end_time as start_time plus duration_minutes. Use 24-hour HH:MM format for end_time on the same calendar day.\",\"role\":\"system\"},{\"content\":\"{\\\"appointment_date\\\":\\\"2029-07-21\\\",\\\"duration_minutes\\\":59,\\\"start_time\\\":\\\"17:09\\\"}\",\"role\":\"user\"}],\"model\":\"kavach-echo\",\"response_format\":{\"type\":\"json_object\"},\"temperature\":0}"
+        }
+      ]
+    }
+  ]
+}

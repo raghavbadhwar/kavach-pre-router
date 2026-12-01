@@ -100,3 +100,5 @@ outputs together to `--replay` in the scoring command. The scorer rejects
 incompatible settings and duplicate shard indices. Any missing cases remain
 unverified. Use `--holdout-version v2` to require the current commitment
 explicitly. V1 is retired and released for regression work.
+
+For a public check of the relationship between a source fact and the actual wire, run `python -m evaluation.qualification.paired_fields --output paired-fields.json`. The program changes one fact at a time in two otherwise identical source documents, including reminder durations of 29 and 59 minutes, and captures the full request headers, path and body. It repeats each pair under the wider policy that authorizes that fact. See the [frozen gateway observations](paired-fields-v2.json).
