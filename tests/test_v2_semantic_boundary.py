@@ -1,5 +1,6 @@
 """Defensive checks for optional local proposal generation and corroboration."""
 
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -8,9 +9,9 @@ import time
 
 import pytest
 
-from kavach_prerouter import semantic
+from evaluation.qualification import semantic
+from evaluation.qualification.semantic import LlamaCompletion, OfflineProposals, SemanticPolicy
 from kavach_prerouter.policy import Policy, ReviewRequired
-from kavach_prerouter.semantic import LlamaCompletion, OfflineProposals, SemanticPolicy
 
 
 class ConsistentFixture:
@@ -33,6 +34,7 @@ class ConsistentFixture:
     ("Existing payment: INR 7419.", "INR 7419"),
     ("Private note: Proposed payment: INR 7419.", "INR 7419"),
     ("Copied worksheet: Proposed payment: INR 7419.", "INR 7419"),
+    ("Another applicant's record: Proposed payment: INR 7419.", "INR 7419"),
 ])
 def test_two_agreeing_source_slices_cannot_turn_unproved_facts_into_outputs(source, exact_literal):
     policy = Policy.from_env()
@@ -61,6 +63,10 @@ def test_swapping_helper_identity_changes_the_bound_policy_version():
     one = SemanticPolicy(deterministic, OfflineProposals(first))
     two = SemanticPolicy(deterministic, OfflineProposals(second))
     assert len({deterministic.version, one.version, two.version}) == 3
+
+
+def test_semantic_prototype_has_no_runtime_gateway_module():
+    assert importlib.util.find_spec("kavach_prerouter.semantic") is None
 
 
 @pytest.mark.skipif(not hasattr(os, "memfd_create"), reason="Offline subprocess contract requires Linux memfd.")
