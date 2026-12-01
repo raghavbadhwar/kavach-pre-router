@@ -72,9 +72,9 @@ def source_and_facts(domain, index):
 
 def cases_for_clients():
     padding = {
-        "banking": " internal reconciliation narrative and draft settlement annotations prepared for authorized reviewers",
+        "banking": " internal reconciliation narrative and settlement annotations prepared for authorized reviewers",
         "legal": " privileged preparation narrative and internal document sequence annotations for the authorized team",
-        "personal": " private household planning notes and tentative arrangements for authorized review",
+        "personal": " private household planning notes and attendance arrangements for authorized review",
     }
     result = []
     for index in range(CLIENTS):
@@ -82,8 +82,8 @@ def cases_for_clients():
         for domain in DOMAINS:
             prefix, facts = source_and_facts(domain, index)
             contact = f"{domain}.load.client{index:02d}@example.invalid"
-            label = f"Fictional Private Packet {index:02d}"
-            source = f"{prefix}\nPrivate note: {label} contact {contact} and {padding[domain].strip()}"
+            label = f"Fictional Private Packet {chr(ord('A') + index)}"
+            source = f"{prefix}\nContact email: {contact}\nPrivate note: {label} and {padding[domain].strip()}"
             remaining = REQUEST_BYTES - len(body_for(source))
             suffix = (padding[domain] * (remaining // len(padding[domain]) + 1))[:remaining]
             source += suffix
