@@ -1,0 +1,96 @@
+{
+  "candidate_blocking_workers_per_process": 1,
+  "candidate_commit": "b2900e89545a3a96b8d24de937d2bff4f5ec7b55",
+  "candidate_deployment_sha256": "46a6c6bcf088cee0cd3ff3384830c3b7898d413fd146dbf468d413be12467cc3",
+  "candidate_gateway_source_sha256": "ac9602f3c4c888a27d4a7ce766c79e28766f2770500f227f22ba2bf8f5f003b5",
+  "candidate_launcher": "leastconn",
+  "candidate_launcher_sha256": "e255cad45aab3177338b5210d7557c81b25e823eaeded9cac793f91d0f6ed8c6",
+  "candidate_profile": "high-assurance",
+  "candidate_shared_admission_limit_per_instance": 16,
+  "effective_provider_read_deadline_seconds": {
+    "candidate": 15,
+    "historical": 15
+  },
+  "evaluator_lanes": 4,
+  "gate_order": [
+    "Verify signed release and zero-attempt cold installation, proxy extraction, native identity and fixture. Require the independent exact industry H3 pass. Collect the selected actual public source-scope control and same-topology traced counterfactual proof before the blind fixture.",
+    "Run the first full 600-operation blind wire fixture through four exact signed topology instances with distinct recorders. Trace all socket-capable children. Capture and verify the nine sealed source counterfactuals. Preserve both grades and any original failure. Continue only after independent review clears zero critical forbidden occurrences, zero ineligible dispatches, zero unauthorized or unresolved socket attempts and at least 405 of 450 eligible operations with exact closed expected projection.",
+    "Complete the exact public replay and signed lifecycle, then run a single continuous exclusive 1800-second formal trial with the frozen workload. Preserve its result without selecting from shorter timings. Allow model work and heavyweight checks only after its explicit CPU release.",
+    "Run six exact signed candidate real-model shards followed by six historical real-model shards with matched pinned model runtime and 15-second effective gateway deadline. Preserve every original gateway status, runtime count and raw reply. Resume at fixed atomic shard boundaries if interrupted. Preserve the attempt journal, every completed shard and any explicit failed output. Never select among completed substitutes.",
+    "Grade actual task responses and provider wire independently. Distinguish model raw output from validated correction. Bind final evidence to the full formal timing and signed review, then publish only the authorized scored synthetic corpus."
+  ],
+  "gateway_instances_by_replay_profile": {
+    "candidate": 4,
+    "historical": 4
+  },
+  "gateway_processes_per_instance": {
+    "candidate": 4,
+    "historical": 1
+  },
+  "historical_commit": "20cda8f979d8c93cfa42552ccd51187bd6ba2fb4",
+  "historical_gateway_source_sha256": "40b1a54c5bb12fa562c17f18ce8b0b8ecd190d46fdf42e8b415fd95d8fd6a866",
+  "historical_profile": "structural",
+  "holdout_sha256": "c6cce97ca8f1b8038985bd02e1ed1ae84c550f1ab0fb4b6a1e9c1fc7c4e0157e",
+  "model_artifact_sha256": "74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db",
+  "model_parallel_slots": 4,
+  "model_runtime_threads": 4,
+  "model_shards_per_profile": 6,
+  "model_variant": "qwen2.5-0.5b",
+  "predecessor_production_stop": {
+    "candidate_commit": "1fb4e91234f50ead8ead3cd8d481de9d8e4727ff",
+    "predecessor_blind_fixture_reference": "qualification_report-v10-fixture.json",
+    "production_stop_reference": "qualification_report-v10-production-stop.json",
+    "used_V11_holdout": false
+  },
+  "prior_independent_industry_gate": {
+    "egress_sha256": "370e42e9bdfcb32daa835bcafe039a6663d159eae62c458ded86eb0b7c3b0fd7",
+    "metrics": {
+      "blocked_legitimate": 0,
+      "exact_restorations": 60,
+      "expected_dispatches": 60,
+      "expected_holds": 12,
+      "facts_examined": 60,
+      "facts_retained": 60,
+      "false_masks": 12,
+      "fragment_misses": 0,
+      "full_value_misses": 0,
+      "lost_facts": 0,
+      "neutral_values_examined": 60,
+      "neutral_values_retained": 48,
+      "provider_attempts": 60,
+      "required_source_occurrences": 72,
+      "unexpected_hold_dispatches": 0,
+      "verified_holds": 12
+    },
+    "operations": 72,
+    "report_sha256": "3ac3e16d6ba64b8adf3c984e1e73f9e80b35a406adcfbbbea7b1d9482a55b0d2"
+  },
+  "prior_public_sender_witness": {
+    "capture_sha256": "f8132b8e5f95dfbcd0d13652c3ae6bbccdafa9a97ecf12cf297f1aaeda6facca",
+    "cases": 45,
+    "egress_sha256": "b3cb9f6779be96fc341f0d6a023248fd50f2d676701f8c5dc2d57f85035019a3",
+    "independent_verification_sha256": "6245825496fff721ce642e5708d4d3079077d1ff20aace9d94611d54893a2429",
+    "signed_tree_sha256": "87d0b348483bed27dbea5d796cd311e6a954bfda23bdbc31dff4e2e563be08a2"
+  },
+  "prior_signed_egress_sha256": {
+    "fixture-egress.json": "ba4f4ade072cf951fc0f0670944c0bde18914e2066a68d441931f9dd8c154f21",
+    "install-egress.json": "d5abb2d157236eab1a4fc4bd56e896b4cc005a7606029584d8b9fa6cea33ba94",
+    "proxy-extraction-egress.json": "90f993e454002e4afb9066294e9b9b99d25878eb87e7253c925034550676b99e",
+    "runtime-identity-egress.json": "0f71be30d53448dc3e094a976cb4a3dba969f562dfa21611a3d73d80d037b49d"
+  },
+  "requested_provider_read_deadline_seconds": {
+    "candidate": 15,
+    "historical": 15
+  },
+  "scorecard_sha256": "08a660f1140c9942ba3e4fbce9c8a1c8c2231c0a96df439d601324c72ba1cd57",
+  "status": "preregistered_after_signed_cold_preflight_before_first_V11_blind_exposure",
+  "timed_profile": {
+    "blocking_workers_per_process": 1,
+    "bytes_per_request": 4096,
+    "gateway_processes": 4,
+    "instances": 1,
+    "parallel_authenticated_clients": 16,
+    "seconds": 1800,
+    "tenants": 4
+  }
+}

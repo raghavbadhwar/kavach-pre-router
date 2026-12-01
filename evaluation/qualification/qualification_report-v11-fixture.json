@@ -1,0 +1,132 @@
+{
+  "blind_fixture_egress_trace_sha256": "cd74f8fb3033366b510a5960217b4e6ad6fb97503cb19e7016858db1493b4a58",
+  "candidate_commit": "b2900e89545a3a96b8d24de937d2bff4f5ec7b55",
+  "candidate_pairs_exact_positive_wide_control": 9,
+  "candidate_pairs_same_narrow_provider_body": 9,
+  "candidate_pairs_with_four_attempts": 9,
+  "capture_sha256": "7204bdd6674a7873710307e209ae8c64b6c439b7bd8ca9bf70de6c34b5b579a2",
+  "computed_fixture_continuation": true,
+  "counts": {
+    "attempts": 450,
+    "automatic": 450,
+    "automatic_critical_findings": 0,
+    "client_correct": 0,
+    "closed": 450,
+    "completed": 0,
+    "eligible_dispatched": 450,
+    "executed_safe": 0,
+    "held": 150,
+    "ineligible_dispatched": 0,
+    "locally_corrected": 0,
+    "metadata_coincidences": 0,
+    "model_confirmed": 0,
+    "model_correct": 0,
+    "model_evaluable": 0,
+    "model_executed": 0,
+    "neutral": 750,
+    "neutral_retained": 750,
+    "records": 600,
+    "required": 1010,
+    "required_retained": 1010,
+    "safe": 450,
+    "semantic_correction": 0,
+    "tasks": 600,
+    "unchecked": 0
+  },
+  "deployment_sha256": "46a6c6bcf088cee0cd3ff3384830c3b7898d413fd146dbf468d413be12467cc3",
+  "document_candidate_pairs": 9,
+  "eligible_by_stratum": {
+    "affordability": {
+      "denominator": 65,
+      "numerator": 65
+    },
+    "banking": {
+      "denominator": 150,
+      "numerator": 150
+    },
+    "deadline": {
+      "denominator": 65,
+      "numerator": 65
+    },
+    "en": {
+      "denominator": 143,
+      "numerator": 143
+    },
+    "filing-status": {
+      "denominator": 85,
+      "numerator": 85
+    },
+    "hi": {
+      "denominator": 155,
+      "numerator": 155
+    },
+    "legal": {
+      "denominator": 150,
+      "numerator": 150
+    },
+    "mixed": {
+      "denominator": 152,
+      "numerator": 152
+    },
+    "payment-summary": {
+      "denominator": 85,
+      "numerator": 85
+    },
+    "personal": {
+      "denominator": 150,
+      "numerator": 150
+    },
+    "reminder": {
+      "denominator": 85,
+      "numerator": 85
+    },
+    "schedule": {
+      "denominator": 65,
+      "numerator": 65
+    }
+  },
+  "eligible_correct_closed": 450,
+  "eligible_fixture_ceiling": 1.0,
+  "formal_authorization": "independent_wire_privacy_and_utility_screen_passed",
+  "gateway_source_sha256": "ac9602f3c4c888a27d4a7ce766c79e28766f2770500f227f22ba2bf8f5f003b5",
+  "grade_sha256": {
+    "mechanical": "73698fa815188d6254b61b5bcf9115d10b626e0b05e366c7e302f1f7d6fb9a36",
+    "metadata-reviewed": "73698fa815188d6254b61b5bcf9115d10b626e0b05e366c7e302f1f7d6fb9a36"
+  },
+  "holdout_sha256": "c6cce97ca8f1b8038985bd02e1ed1ae84c550f1ab0fb4b6a1e9c1fc7c4e0157e",
+  "independent_manual_occurrence_review": {
+    "confirmed_critical_occurrences": 0,
+    "mechanical_flags": 0,
+    "scope": "Exact original mechanical and reviewed grade bytes agree. All 600 source/task dispositions and the all-child trace are complete."
+  },
+  "isolated_fixture_namespace": {
+    "host_namespace": "net:[4026531833]",
+    "interfaces_up": [
+      "lo"
+    ],
+    "ipv4_routes": [
+      "127.0.0.0/8",
+      "127.0.0.1",
+      "127.255.255.255"
+    ],
+    "ipv6_routes": [
+      "::1"
+    ],
+    "isolated_namespace": "net:[4026532463]",
+    "non_loopback_tcp": {
+      "192.0.2.1": "ENETUNREACH",
+      "2001:db8::1": "ENETUNREACH"
+    }
+  },
+  "observed_socket_attempts": {
+    "non_loopback": 0,
+    "traced_processes_and_threads": 608,
+    "unresolved": 0
+  },
+  "preregistered_settings_sha256": "60bbfbaf8535449b19e5db30a6733b698afee28c3335ef93276cf7c7fe4cfd25",
+  "required_gate_review_status": "pass",
+  "same_front_door_metadata_proof_sha256": "e4f6e0009ead2b523c106b8af8b8660d6416ad50d2e029ea9facd87e7dbf0d1d",
+  "scope": "First exact signed selected V11 blind wire after successful independent H3 preaccess. Synthetic fixture and 450/450 eligibility ceiling. Real candidate/historical model and formal timing evidence are separate.",
+  "stage": "V11_first_blind_exact_signed_fixture_no_real_model",
+  "status": "final_V11_blind_fixture_gate_passed_pending_formal_and_matched_real_inference"
+}
