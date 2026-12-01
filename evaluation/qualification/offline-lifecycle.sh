@@ -35,6 +35,16 @@ if [[ -f $qualification_deployment ]]; then
     exit 2
   fi
   export KAVACH_EVALUATION_DEPLOYMENT="$qualification_deployment"
+  if [[ -d $qualification_stage/extracted/components/haproxy && -z ${KAVACH_EVALUATION_PROXY_ROOT:-} ]]; then
+    KAVACH_LAB_PYTHON="$qualification_python" evaluation/disconnected.sh \
+      -m evaluation.qualification.egress --phase proxy-private-extraction \
+      --output "$qualification_stage/proxy-extraction-egress.json" -- \
+      -m evaluation.qualification.pack extract-proxy --bundle "$qualification_stage/extracted" \
+      --public-key "$qualification_public_key" --public-key-sha256 "$qualification_fingerprint" \
+      --deployment-sha256 "$KAVACH_EVALUATION_DEPLOYMENT_SHA256" \
+      --output "$qualification_stage/proxy-root" > "$qualification_stage/proxy-extracted.json"
+    export KAVACH_EVALUATION_PROXY_ROOT="$qualification_stage/proxy-root"
+  fi
   "$qualification_python" -m evaluation.qualification.deployment verify-packaged --stage "$qualification_stage"
 elif [[ -n ${KAVACH_EVALUATION_DEPLOYMENT:-}${KAVACH_EVALUATION_DEPLOYMENT_SHA256:-}${KAVACH_EVALUATION_PROXY_ROOT:-} ]]; then
   printf '%s\n' "The signed archive does not contain the selected deployment." >&2

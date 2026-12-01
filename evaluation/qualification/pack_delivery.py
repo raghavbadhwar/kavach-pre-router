@@ -9,13 +9,14 @@ from tempfile import TemporaryDirectory
 
 from evaluation.capture_environment import capture_fingerprint
 from evaluation.qualification.model import DEFAULT_VARIANT, asset_records, digest
-from evaluation.qualification.pack import BASELINE_REVISION, verify_archive
+from evaluation.qualification.pack import BASELINE_REVISION, DEPLOYMENT, verify_archive
 from evaluation.qualification.sign import verify_signature
 
 
 ARCHIVE = "kavach-qualification-linux-x86_64-cp312.tar.gz"
 FINGERPRINT = "3f8a39bb0b3dd22965464f277aee87f2e48193206d3862e0f92003bf4505deff"
 PHASES = ("install", "fixture", "review", "recovery", "upgrade")
+OBSERVATIONS = ("fixture-observed.json", "review-observed.json", "recovery-test.txt", "upgrade-observed.json")
 
 
 def read_json(path):
@@ -45,7 +46,25 @@ def checksums(directory):
     return "".join(f"{digest(path)}  {path.relative_to(directory).as_posix()}\n" for path in paths)
 
 
-def runtime(stage, destination, expected_commit, public_key, trusted, classification):
+def bound_deployment(stage, manifest, expected):
+    signed = {entry["path"]: entry["sha256"] for entry in manifest["artifacts"]}.get(DEPLOYMENT)
+    if signed is None and expected is None:
+        return None
+    description = stage / "extracted" / DEPLOYMENT
+    if signed is None or signed != expected or digest(description) != signed:
+        raise ValueError("The runtime archive does not contain the independently selected deployment")
+    selected = read_json(description)
+    if selected["candidate_commit"] != manifest["candidate_commit"]:
+        raise ValueError("The deployment description does not belong to the archived candidate")
+    record = read_json(stage / "deployment-observed.json")
+    receipts = (*[f"{phase}-egress.json" for phase in PHASES], *OBSERVATIONS)
+    if (record.get("deployment") != {**selected, "deployment_sha256": signed}
+            or record.get("files") != {name: digest(stage / name) for name in receipts}):
+        raise ValueError("Lifecycle observations do not attest to the signed deployment and phase receipts")
+    return record["deployment"]
+
+
+def runtime(stage, destination, expected_commit, public_key, trusted, classification, *, deployment_sha256=None):
     archive = stage / ARCHIVE
     manifest = verify_archive(archive, public_key, trusted)
     if manifest["candidate_commit"] != expected_commit or manifest.get("baseline_commit") != BASELINE_REVISION:
@@ -56,6 +75,7 @@ def runtime(stage, destination, expected_commit, public_key, trusted, classifica
     verify_signature(public_key, trusted, extracted / "manifest.json", extracted / "manifest.sig")
     if read_json(extracted / "manifest.json") != manifest:
         raise ValueError("The detached and archive manifests differ")
+    deployment = bound_deployment(stage, manifest, deployment_sha256)
     log = (stage / "install.log").read_text(encoding="utf-8")
     install = json.loads(log[log.rfind("\n{\n") + 1:])
     if install["candidate_commit"] != expected_commit or install["verified_artifacts"] != len(manifest["artifacts"]):
@@ -71,9 +91,14 @@ def runtime(stage, destination, expected_commit, public_key, trusted, classifica
                 "child_status", "traced_processes_and_threads", "non_loopback_attempts", "unresolved_destinations",
             )}
             shutil.copyfile(stage / name, evidence / name)
-        for name in ("fixture-observed.json", "review-observed.json", "recovery-test.txt", "upgrade-observed.json",
-                     "openssl-verification.txt"):
+        for name in (*OBSERVATIONS, "openssl-verification.txt"):
             shutil.copyfile(stage / name, evidence / name)
+        if deployment is not None:
+            shutil.copyfile(stage / "deployment-observed.json", evidence / "deployment-observed.json")
+            shutil.copyfile(extracted / DEPLOYMENT, evidence / "deployment.json")
+            if (stage / "proxy-extraction-egress.json").is_file():
+                for name in ("proxy-extraction-egress.json", "proxy-extracted.json"):
+                    shutil.copyfile(stage / name, evidence / name)
         write_json(evidence / "install-observed.json", install)
         shutil.copyfile(archive, ready / ARCHIVE)
         shutil.copyfile(public_key, ready / "kavach-qualification-public.pem")
@@ -85,6 +110,8 @@ def runtime(stage, destination, expected_commit, public_key, trusted, classifica
             "archive_sha256": digest(ready / ARCHIVE), "signature": manifest["signature"],
             "signed_artifacts": len(manifest["artifacts"]), "install": install, "phases": phase_results,
         }
+        if deployment is not None:
+            summary["deployment"] = deployment
         write_json(ready / "delivery.json", summary)
         (ready / f"{ARCHIVE}.sha256").write_text(f"{summary['archive_sha256']}  {ARCHIVE}\n", encoding="utf-8")
         (ready / "SHA256SUMS").write_text(checksums(ready), encoding="utf-8")
@@ -172,6 +199,7 @@ def main():
     runtime_cli.add_argument("--candidate-commit", required=True)
     runtime_cli.add_argument("--public-key", type=Path, required=True)
     runtime_cli.add_argument("--public-key-sha256", default=FINGERPRINT)
+    runtime_cli.add_argument("--deployment-sha256")
     runtime_cli.add_argument("--classification", choices=("engineering-preview", "qualification-candidate"), required=True)
     blind_cli = commands.add_parser("blind")
     blind_cli.add_argument("--destination", type=Path, required=True)
@@ -187,7 +215,7 @@ def main():
     args = parser.parse_args()
     if args.action == "runtime":
         result = runtime(args.stage, args.destination, args.candidate_commit, args.public_key,
-                         args.public_key_sha256, args.classification)
+                         args.public_key_sha256, args.classification, deployment_sha256=args.deployment_sha256)
     else:
         result = blind(args.destination, args.commitment, args.released_holdout, args.candidate_capture,
                        args.candidate_commit, args.score_report, baseline_real=args.baseline_real_capture,
