@@ -45,8 +45,16 @@ The installer rechecks the extracted signature and artifact inventory and instru
 
 ## Run fixture and real-model checks
 
+For the CPython Linux x86_64 timing profile, confirm readiness and the pinned event loop and parser in the live gateway workers before the timed run. The evidence records path-free SHA-256 values for each mapped native module. Run it from the verified source with the clean environment's Python.
+
 ```sh
 export KAVACH_LAB_PYTHON="$kavach_qual_venv/bin/python"
+evaluation/disconnected.sh -m evaluation.qualification.runtime_identity \
+  --workers 4 --blocking-workers 1 --require-accelerated \
+  --output /path/to/runtime-identity.json
+```
+
+```sh
 evaluation/disconnected.sh -m evaluation.qualification.egress \
   --phase fixture-runtime --output /path/to/fixture-egress.json -- -m evaluation.demo
 evaluation/disconnected.sh -m evaluation.qualification.egress \

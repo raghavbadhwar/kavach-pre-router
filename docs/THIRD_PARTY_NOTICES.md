@@ -7,7 +7,20 @@ The complete package versions and artifact hashes are recorded in [`requirements
 | MaskFlow SDK, core, India pack and international pack | MIT. The repository includes the [upstream notice](../licenses/maskflow.txt) from the [reviewed source revision](https://github.com/maskflow/maskflow/blob/f5e7a624546ec7591fa253436a984599f6203108/LICENSE). |
 | FastAPI and pytest | MIT |
 | HTTPX, pypdf and Uvicorn | BSD-3-Clause |
+| httptools | MIT. Its wheel retains notices for the bundled http-parser and llhttp code. |
+| uvloop | MIT or Apache-2.0. Its wheel retains both notices. The bundled libuv notice is [included separately](../licenses/libuv.txt). |
 | cryptography | Apache-2.0 or BSD-3-Clause |
 | python-multipart and the OpenAI Python SDK | Apache-2.0 |
 
 The release uses MaskFlow's patterns-only mode. Any separately selected model weights or data assets need their own recorded source, version and notice. The AgentCloak image is used through the separately pinned reference launcher for the authorized evaluation.
+
+## Linux x86_64 event loop and HTTP parser
+
+The CPython Linux x86_64 profile pins uvloop 0.23.0 and httptools 0.9.0 alongside Uvicorn 0.55.0. The other platform profiles keep their existing dependencies. The qualification wheelhouse includes the following CPython 3.12 Linux x86_64 wheels.
+
+| Wheel | SHA-256 |
+| --- | --- |
+| `uvloop-0.23.0-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl` | `090865d8ce7a03986755a3ce711b7dd0d4b44eb14ab74368b717f3fad1180208` |
+| `httptools-0.9.0-cp312-cp312-manylinux1_x86_64.manylinux_2_28_x86_64.manylinux_2_5_x86_64.whl` | `3e3201fe4d46e0d15d7ff9fafc94a605da9eb82d2c5b9837f0368acb325481f1` |
+
+The uvloop tag pins libuv at `1cfa32ff59c076ffb6ed735bbc8c18361558661f`. The httptools tag pins http-parser at `2343fd6b5214b2ded2cdcf76de2bf60903bb90cd` and llhttp at `0e815792b167a9bd8ace259b95b7da953776c288`. [uvloop source](https://github.com/MagicStack/uvloop/tree/c5f7debaabe98bba70859aa0120db243775c255c) · [libuv license](https://github.com/libuv/libuv/blob/1cfa32ff59c076ffb6ed735bbc8c18361558661f/LICENSE) · [httptools source](https://github.com/MagicStack/httptools/tree/104198474662752f4f4845c79007100829aff442)
