@@ -38,16 +38,22 @@ _QUOTES = {'"': '"', "'": "'", "`": "`", "“": "”", "‘": "’", "«": "»",
 
 
 _MONTH_FIELD = re.compile(
-    r"(?<![\w-])(?:renewal|billing|reporting|appointment|filing|coverage|statement)[ \t]+month"
-    r"(?:[ \t]+is[ \t]+|[ \t]*[:=：][ \t]*|[ \t]+)"
-    r"(January|February|March|April|May|June|July|August|September|October|November|December)"
+    r"(?:(?:^|[.,;।|])[ \t]*(?P<label>(?:[A-Za-z-]+[ \t]+){0,3}month)"
+    r"(?:[ \t]*[:=：|][ \t]*|[ \t]+is[ \t]+)"
+    r"|(?<![\w-])(?:renewal|billing|reporting|appointment|filing|coverage|statement)[ \t]+month[ \t]+)"
+    r"(?P<month>January|February|March|April|May|June|July|August|September|October|November|December)"
     r"(?=[ \t]*(?:[.,;।|]|$))",
     re.IGNORECASE | re.MULTILINE,
+)
+_PRIVATE_CALENDAR = re.compile(
+    r"\b(?:birth|born|dob|name|person|patient|employee|member|identity|private|confidential)\b",
+    re.IGNORECASE,
 )
 
 
 def calendar_month_spans(text: str) -> set[tuple[int, int]]:
-    return {match.span(1) for match in _MONTH_FIELD.finditer(text)}
+    return {match.span("month") for match in _MONTH_FIELD.finditer(text)
+            if not _PRIVATE_CALENDAR.search(match["label"] or "")}
 
 
 def protected_field(label: str) -> str | None:

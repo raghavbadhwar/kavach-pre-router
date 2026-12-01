@@ -95,3 +95,15 @@ def test_calendar_month_exception_is_local_to_typed_fields(tmp_path):
     assert vault.restore(scope, masked) == source
     assert "November" not in vault.mask(scope, "Renewal month November.", required_values={"November"})
     assert "November" not in vault.mask(scope, "Renewal month\n\nNovember.")
+
+
+
+def test_named_month_assignments_preserve_dates_without_exempting_private_fields(tmp_path):
+    vault = Vault(tmp_path / "vault.db", b"T" * 32)
+    scope = Scope("office", "audit", "calendar")
+    visible = "Review month: October. Archive month is December."
+    source = visible + " Birth month: November. Person name: October Jones."
+    masked = vault.mask(scope, source)
+    assert masked.startswith(visible)
+    assert "November" not in masked and "October Jones" not in masked
+    assert vault.restore(scope, masked) == source

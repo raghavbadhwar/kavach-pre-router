@@ -67,7 +67,7 @@ For the existing workbench integration, explicitly set `KAVACH_PROFILE=structura
 
 ## Industry identifier handling
 
-Structural mode applies the pinned MaskFlow common and Indian recognizers alongside versioned healthcare and employee identifier rules. Use explicit labels or matching structured keys for lab record codes, health plan member IDs, employee IDs, and payroll IDs. The gateway withholds malformed labeled identifiers before dispatch. Unlabelled free-form health facts and payroll details fall outside this pack's field coverage.
+Structural mode applies the pinned MaskFlow common and Indian recognizers alongside versioned healthcare and employee identifier rules. Use explicit labels or matching structured keys for lab record codes, health plan member IDs, employee IDs, and payroll IDs. The gateway withholds malformed labeled identifiers before dispatch. Explicit operational month fields preserve the calendar value without releasing a matching protected identifier. Unlabelled free-form health facts and payroll details fall outside this pack's field coverage.
 
 The operator can set `--application` when issuing a credential. A mapping, file, or review issued within a named application belongs to that authenticated application even when the tenant, matter, and conversation labels match another caller's. Legacy credentials continue to own their existing scope.
 
