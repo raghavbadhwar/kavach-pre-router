@@ -79,7 +79,7 @@ def replay(args):
             ("routing", ["-m", "evaluation.qualification.routing", "--output", str(out / "routing.json")]),
             ("workbench", ["-m", "evaluation.demo", "--workbench", str(workbench), "--node", str(args.node),
                            "--capture", str(out / "workbench.json")]),
-            ("recovery", ["-m", "pytest", "-q", "tests/test_recovery_integrity.py", "tests/test_qualification_vault.py",
+            ("recovery", ["-m", "pytest", "-q", "tests/test_recovery_integrity.py", "tests/test_restored_tenants.py", "tests/test_qualification_vault.py",
                           "--junitxml", str(out / "recovery.xml")]),
             ("upgrade", ["-m", "evaluation.qualification.upgrade", "--baseline", str(benchmark),
                          "--output", str(out / "upgrade.json")]),
