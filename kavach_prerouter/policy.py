@@ -387,13 +387,14 @@ def _disclaimed_source(segment: str) -> bool:
                 and _AUTHORITY_SOURCE.search(segment))
 
 
+# Subject ownership survives code switching within a noun phrase. Keep the
+# modifier adjacent to the subject and check it only for an operative claim.
 OTHER_SUBJECT = re.compile(
-    r"\b(?:another|different|previous|prior|other|unrelated)\s+"
+    r"(?<![\w\u0900-\u0963])(?:another|different|previous|prior|other|unrelated|"
+    r"किसी\s+और|(?:किसी\s+)?दूसर[ाीे]|अन्य|पिछल[ाीे])\s+"
     r"(?:applicant|borrower|client|claimant|customer|person|party|case|matter|loan|patient|"
-    r"account|visit|appointment)(?!\w)"
-    r"|(?:किसी\s+और|किसी\s+दूसरे|अन्य|दूसरे|पिछले)\s+"
-    r"(?:आवेदक|ग्राहक|उधारकर्ता|व्यक्ति|रोगी|पक्ष|मामले|खाते|ऋण)",
-    re.IGNORECASE,
+    r"account|visit|appointment|आवेदक|ग्राहक|उधारकर्ता|व्यक्ति|रोगी|पक्ष|मामल[ाे]|खात[ाे]|"
+    r"ऋण|मुलाकात)(?![\w\u0900-\u0963])", re.IGNORECASE,
 )
 PERSONAL_METADATA = re.compile(
     r"\b(?:created|entry|record|submission|recording|log)\s+(?:date|time|timestamp)\b"
