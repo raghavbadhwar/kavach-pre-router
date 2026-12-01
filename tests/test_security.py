@@ -58,6 +58,78 @@ def test_masked_identifiers_round_trip_without_double_masking(tmp_path):
         vault.mask(ALICE, masked)
 
 
+@pytest.mark.parametrize("separator", [" ", ": "])
+def test_valid_gstin_covers_embedded_pan_with_or_without_label_colon(tmp_path, separator):
+    vault = Vault(tmp_path / "vault.db", KEY)
+    gstin = synthetic_identifiers()["GSTIN"]
+    prefix = f"Fictional reconciliation memo for GSTIN{separator}"
+    raw = f"{prefix}{gstin}. Send questions to reconcile+demo@example.invalid."
+
+    protected = vault.mask(ALICE, raw)
+
+    assert security.TOKEN.sub("<token>", protected) == f"{prefix}<token>. Send questions to <token>."
+    assert len(set(security.TOKEN.findall(protected))) == 2
+    assert vault.restore(ALICE, protected) == raw
+
+
+def test_invalid_gstin_checksum_preserves_valid_embedded_pan_mask(tmp_path):
+    vault = Vault(tmp_path / "vault.db", KEY)
+    gstin = synthetic_identifiers()["GSTIN"]
+    invalid_gstin = gstin[:-1] + ("A" if gstin[-1] != "A" else "B")
+    raw = f"Fictional reconciliation memo for GSTIN {invalid_gstin}."
+
+    protected = vault.mask(ALICE, raw)
+
+    assert security.TOKEN.sub("<token>", protected) == (
+        f"Fictional reconciliation memo for GSTIN {invalid_gstin[:2]}<token>{invalid_gstin[12:]}."
+    )
+    assert vault.restore(ALICE, protected) == raw
+
+
+def trace_vault_queries(monkeypatch, vault):
+    queries = []
+    original_connection = vault._connection
+
+    @contextmanager
+    def traced_connection():
+        with original_connection() as connection:
+            connection.set_trace_callback(queries.append)
+            yield connection
+
+    monkeypatch.setattr(vault, "_connection", traced_connection)
+    return queries
+
+
+@pytest.mark.parametrize("previously_masked, expected_selects", [(False, 2), (True, 4)])
+def test_repeated_mask_looks_up_each_value_once(tmp_path, monkeypatch, previously_masked, expected_selects):
+    vault = Vault(tmp_path / "vault.db", KEY)
+    raw = "Desk: tenders@example.invalid; Backup: bid@example.invalid. " * 4
+    original = vault.mask(ALICE, raw) if previously_masked else None
+    queries = trace_vault_queries(monkeypatch, vault)
+
+    masked = vault.mask(ALICE, raw)
+    assert sum(query.startswith("SELECT") for query in queries) == expected_selects
+    assert masked.count("<KAVACH_") == 8
+    assert len(set(security.TOKEN.findall(masked))) == 2
+    assert vault.restore(ALICE, masked) == raw
+    if previously_masked:
+        assert masked == original
+
+
+def test_repeated_restore_reads_each_unique_token_again_per_call(tmp_path, monkeypatch):
+    vault = Vault(tmp_path / "vault.db", KEY)
+    raw = "Desk: tenders@example.invalid; Backup: bid@example.invalid. " * 4
+    masked = vault.mask(ALICE, raw)
+    queries = trace_vault_queries(monkeypatch, vault)
+
+    for _ in range(2):
+        queries.clear()
+        assert vault.restore(ALICE, masked) == raw
+        assert sum(query.startswith("SELECT") for query in queries) == 2
+    with pytest.raises(GatewayError):
+        vault.restore(BOB, masked)
+
+
 def test_reopening_vault_keeps_scope_matched_mappings_and_encrypts_rows(tmp_path):
     path = tmp_path / "vault.db"
     raw = "contracts@example.invalid"

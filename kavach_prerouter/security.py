@@ -19,6 +19,7 @@ from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from maskflow_core import detect_patterns_only
 from maskflow_pack_india import load_recognizers as load_india_recognizers
+from maskflow_pack_india.patterns import GSTIN_RE, validate_gstin
 from maskflow_pack_intl import load_recognizers as load_intl_recognizers
 
 from .errors import GatewayError
@@ -97,6 +98,26 @@ def _protected_tokens(text: str) -> list[str]:
     if text.count(TOKEN_PREFIX) != len(tokens):
         raise GatewayError(422, "invalid_vault_token")
     return list(dict.fromkeys(tokens))
+
+
+def _protection_ranges(text: str) -> list[tuple[int, int]]:
+    detected = [(span.start, span.end) for span in detect_patterns_only(text)]
+    if len(text) < 15 or "Z" not in text:
+        return detected
+    # MaskFlow's contextual scoring can select the PAN inside a valid GSTIN.
+    validated = [match.span() for match in GSTIN_RE.finditer(text)
+                 if validate_gstin(match.group()) is not None]
+    if not validated:
+        return detected
+
+    merged: list[tuple[int, int]] = []
+    for start, end in sorted(detected + validated):
+        if merged and start < merged[-1][1]:
+            previous_start, previous_end = merged[-1]
+            merged[-1] = (previous_start, max(previous_end, end))
+        else:
+            merged.append((start, end))
+    return merged
 
 
 def _valid_scope(scope: Scope) -> bool:
@@ -276,8 +297,8 @@ class Vault:
         owner = self._scope_key(scope)
         if TOKEN_PREFIX in text:
             raise GatewayError(422, "reserved_placeholder")
-        spans = detect_patterns_only(text)
-        if not spans:
+        ranges = _protection_ranges(text)
+        if not ranges:
             return text
 
         parts, offset = [], 0
@@ -285,21 +306,26 @@ class Vault:
             connection.execute("BEGIN IMMEDIATE")
             now = _now()
             connection.execute("DELETE FROM entries WHERE expires <= ?", (now,))
-            for span in spans:
-                value = text[span.start:span.end].encode("utf-8")
-                lookup = _mac(self._lookup_key, owner + value)
-                row = connection.execute(
-                    "SELECT identifier FROM entries WHERE scope = ? AND kind = 'text' AND lookup = ?",
-                    (owner, lookup),
-                ).fetchone()
-                if row is None:
-                    token = TOKEN_PREFIX + os.urandom(16).hex() + ">"
-                    self._persist(connection, owner, "text", token, value, now + self.ttl, lookup)
-                else:
-                    token, = row
-                    self._retrieve(connection, owner, "text", token, now, renew_until=now + self.ttl)
-                parts.extend((text[offset:span.start], token))
-                offset = span.end
+            tokens: dict[str, str] = {}
+            for start, end in ranges:
+                value = text[start:end]
+                token = tokens.get(value)
+                if token is None:
+                    encoded = value.encode("utf-8")
+                    lookup = _mac(self._lookup_key, owner + encoded)
+                    row = connection.execute(
+                        "SELECT identifier FROM entries WHERE scope = ? AND kind = 'text' AND lookup = ?",
+                        (owner, lookup),
+                    ).fetchone()
+                    if row is None:
+                        token = TOKEN_PREFIX + os.urandom(16).hex() + ">"
+                        self._persist(connection, owner, "text", token, encoded, now + self.ttl, lookup)
+                    else:
+                        token, = row
+                        self._retrieve(connection, owner, "text", token, now, renew_until=now + self.ttl)
+                    tokens[value] = token
+                parts.extend((text[offset:start], token))
+                offset = end
             parts.append(text[offset:])
         return "".join(parts)
 
@@ -307,12 +333,12 @@ class Vault:
         owner = self._scope_key(scope)
         if TOKEN_PREFIX not in text:
             return text
-        _protected_tokens(text)
+        tokens = _protected_tokens(text)
         now = _now()
         with self._connection() as connection:
-            return TOKEN.sub(lambda match: self._retrieve(
-                connection, owner, "text", match.group(), now,
-            ).decode("utf-8"), text)
+            values = {token: self._retrieve(connection, owner, "text", token, now).decode("utf-8")
+                      for token in tokens}
+        return TOKEN.sub(lambda match: values[match.group()], text)
 
     def put_file(self, scope: Scope, record: dict, *, protected_text: str | None = None) -> str:
         owner = self._scope_key(scope)
