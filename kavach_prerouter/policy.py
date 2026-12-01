@@ -155,6 +155,11 @@ PRIVATE = re.compile(
     r"|निजी[ _]नोट|गोपनीय[ _]नोट|गोपनीय|निजी संबंध|निदान|उपनाम|संपर्क|ईमेल|पहचान|नाम|पता)",
     re.IGNORECASE,
 )
+ANNOTATION = re.compile(
+    r"^(?:(?:(?:private|confidential|internal|privileged)[ _]+)?notes?|context|"
+    r"निजी[ _]+नोट|गोपनीय[ _]+नोट)\s*[:=]",
+    re.IGNORECASE,
+)
 BOILERPLATE = re.compile(
     r"^(?:fictional|synthetic|example|काल्पनिक)\s+(?:(?:banking|bank|legal|personal|credit|"
     r"intake|review|case|record|note|memo|file|dossier|only|document|बैंक|कानूनी|निजी|नोट|"
@@ -162,7 +167,7 @@ BOILERPLATE = re.compile(
     re.IGNORECASE,
 )
 OTHER_NUMBER = re.compile(r"\d")
-PARSER_VERSION = 2
+PARSER_VERSION = 3
 
 
 def _cue_pattern(domain: str) -> re.Pattern:
@@ -375,6 +380,10 @@ class Policy:
                 _record(values, "reference", value)
                 continue
             clues = list(CUES[domain].finditer(segment))
+            if ANNOTATION.match(segment):
+                if any(FIELD_BY_ALIAS[clue.group().casefold()] in required for clue in clues):
+                    raise ReviewRequired
+                continue
             if not clues:
                 if PRIVATE.search(segment) or BOILERPLATE.fullmatch(segment):
                     continue
