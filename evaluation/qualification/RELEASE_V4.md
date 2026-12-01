@@ -11,7 +11,7 @@ git clone https://github.com/raghavbadhwar/kavach-pre-router.git kavach-pre-rout
 git clone https://github.com/raghavbadhwar/kavach.git kavach
 git -C kavach-pre-router switch --detach 9a8e1af5ebfa59b6ee1c13edaaa5d9185faf3d64
 git -C kavach switch --detach c188d5b3eb3ac58703379090db95da0cfd6768ed
-(cd kavach && npm ci && npm test && npm run typecheck && NEXT_TELEMETRY_DISABLED=1 npm run build)
+(cd kavach && npm ci && npm run typecheck && NEXT_TELEMETRY_DISABLED=1 npm run build && KAVACH_TEST_BUILT_WORKBENCH=1 npm test)
 cd kavach-pre-router
 python3.12 -m venv .venv
 .venv/bin/python -m pip install --require-hashes -r requirements.lock
@@ -20,7 +20,7 @@ python3.12 -m venv .venv
 .venv/bin/python -m evaluation.demo --workbench ../kavach --capture ../fictional-tender.json
 ```
 
-The tender capture contains the original fictional input, the exact HTTP request seen by the local provider, and the restoration verdict. The workbench section contains the matched source text, pages, lines, certificate digest, and approval sequence. For File #8,412 the rule at `rate-2026`, page 1, line 1 sets 9,420 basis points from 1 August through 31 December 2026 and supersedes `rate-2025`. A ₹100 crore base gives ₹94.2 crore allowed. Against the ₹112 crore bid, the ₹17.8 crore excess yields **HOLD**. [Workbench evidence and calculation](../verification.md) · [First captured request](../first-roundtrip.json)
+The tender capture contains the original fictional input, the exact HTTP request seen by the local provider, and the restoration verdict. The workbench section contains the matched source text, pages, lines, certificate digest, and approval sequence. For File #8,412 the rule at `rate-2026`, page 1, line 1 sets 9,420 basis points from 1 August through 31 December 2026 and supersedes `rate-2025`. A ₹100 crore base gives ₹94.2 crore allowed. Against the ₹112 crore bid, the ₹17.8 crore excess yields **HOLD**. [One-page officer receipt](../tender-8412.md) · [Workbench evidence and calculation](../verification.md) · [First captured request](../first-roundtrip.json)
 
 ## Signed transfer for an offline host
 
