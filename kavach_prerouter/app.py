@@ -209,13 +209,16 @@ def create_app() -> FastAPI:
             return lambda text: text
         return lambda text: vault.restore(scope, text) if TOKEN_PREFIX in text else text
 
-    async def model_reply(scope, path, response, stream):
+    async def model_reply(scope, path, response, stream, *, expected=None):
         restore = restore_for(scope)
         if not stream:
             def restored_response():
                 if qualified:
                     assert_active(scope)
-                return protocol.restore_response(path, safe_json(response), restore)
+                result = protocol.restore_response(path, safe_json(response), restore)
+                if qualified and path in {protocol.CHAT, protocol.RESPONSES}:
+                    return verified_reply(result, path, scope.task, expected, restore)
+                return result
 
             try:
                 return await admission.offload(restored_response)
@@ -260,13 +263,11 @@ def create_app() -> FastAPI:
                 raise GatewayError(409, "review_stream_mode_stale")
         response = await sender.request(scope, "POST", path, content=wire.content,
                                         content_type=wire.content_type, stream=model_stream)
-        reply = await model_reply(scope, path, response, model_stream)
+        reply = await model_reply(scope, path, response, model_stream, expected=expected)
         if model_stream:
             reply.headers["X-Kavach-Verification"] = "unverified-stream"
-        elif path in {protocol.CHAT, protocol.RESPONSES}:
-            reply = await admission.offload(verified_reply, reply, path, scope.task, expected, restore_for(scope))
-            if requested_stream:
-                return await buffered_reply(scope, path, reply)
+        elif requested_stream and path in {protocol.CHAT, protocol.RESPONSES}:
+            return await buffered_reply(scope, path, reply)
         return reply
 
     async def buffered_reply(scope, path, reply):
@@ -288,6 +289,18 @@ def create_app() -> FastAPI:
             "Cache-Control": "no-store", "X-Kavach-Verification": f"buffered-{state}",
         })
 
+    def prepare_qualified_request(scope, path, payload):
+        require_capability(scope, "submit")
+        binding = file_binding(scope)
+        operation, source, files = qualification.model_source(
+            path, payload, lambda file_id: documents.resolve_file(scope, file_id, vault, qualification=binding),
+        )
+        try:
+            wire = qualification.model_wire(operation, source, files, scope, vault, policy)
+        except ReviewRequired:
+            wire = None
+        return operation, source, wire
+
     async def model_request(request: Request):
         scope = scope_for(request)
         path = request.url.path
@@ -296,16 +309,8 @@ def create_app() -> FastAPI:
         if not isinstance(model, str) or model not in models:
             raise GatewayError(400, "unsupported_model")
         if qualified:
-            require_capability(scope, "submit")
-            binding = file_binding(scope)
-            operation, source, files = await admission.offload(
-                qualification.model_source, path, payload,
-                lambda file_id: documents.resolve_file(scope, file_id, vault, qualification=binding),
-            )
-            try:
-                wire = await admission.offload(qualification.model_wire, operation, source, files,
-                                               scope, vault, policy)
-            except ReviewRequired:
+            operation, source, wire = await admission.offload(prepare_qualified_request, scope, path, payload)
+            if wire is None:
                 return await hold(scope, operation, {"text": source})
             return await qualified_send(scope, operation, None, wire)
 

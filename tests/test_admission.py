@@ -7,6 +7,7 @@ import httpx
 def test_qualified_plain_response_does_not_open_vault_for_every_json_string(tmp_path, monkeypatch):
     from evaluation.harness import create_keys
     from evaluation.synthetic_provider import fixture_provider
+    from kavach_prerouter.admission import Admission
     from kavach_prerouter.app import create_app
     from kavach_prerouter.revocations import Revocations
     from kavach_prerouter.security import Scope, Vault, issue_token
@@ -14,13 +15,20 @@ def test_qualified_plain_response_does_not_open_vault_for_every_json_string(tmp_
     key = create_keys(tmp_path)
     ledger = Revocations.initialize(tmp_path / "revocations.db")
     vault_strings = []
+    blocking_phases = []
     restore = Vault.restore
+    offload = Admission.offload
 
     def observe(self, scope, text):
         vault_strings.append(text)
         return restore(self, scope, text)
 
+    async def observe_offload(self, function, /, *args, **kwargs):
+        blocking_phases.append(function.__name__)
+        return await offload(self, function, *args, **kwargs)
+
     monkeypatch.setattr(Vault, "restore", observe)
+    monkeypatch.setattr(Admission, "offload", observe_offload)
     token = issue_token(key, Scope("tenant", "matter", "session", domain="banking", task="payment-summary",
                                   actor="receiver", capabilities=frozenset({"submit", "reveal"})), revocations=ledger)
 
@@ -48,6 +56,7 @@ def test_qualified_plain_response_does_not_open_vault_for_every_json_string(tmp_
         asyncio.run(run(create_app()))
 
     assert vault_strings == []
+    assert len(blocking_phases) == 2
 
 
 def test_request_limit_holds_during_streaming_without_blocking_readiness():
