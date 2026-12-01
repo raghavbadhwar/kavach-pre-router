@@ -1,0 +1,58 @@
+# Signed offline qualification bundle
+
+Use a trusted checkout of the verifier, CPython 3.12 on Linux x86_64, and OpenSSL with Ed25519 support. The disconnected runner also uses Bash, `ip`, `unshare`, procfs and `strace`. The archive supplies the pinned wheels, publisher model and native CPU runtime. Reproduce qualification on a compatible host before relying on its results.
+
+## Build with staged public artifacts
+
+The [asset manifest](model-assets.json) names the upstream revisions, licenses, URLs and approved SHA-256 values. Staging verifies the GGUF and llama.cpp binaries against the corresponding Hugging Face LFS and GitHub Release digests and retains their licenses. The optional staging command transfers public files only. It is the networked step.
+
+```sh
+python -m evaluation.qualification.model stage --asset-dir /path/to/staging
+python -m evaluation.qualification.sign \
+  --private-key /private/kavach-ed25519.pem --public-key /path/to/kavach-public.pem
+python -m evaluation.qualification.pack build --revision COMMIT \
+  --asset-dir /path/to/staging --wheelhouse /path/to/wheelhouse \
+  --private-key /private/kavach-ed25519.pem --public-key /path/to/kavach-public.pem \
+  --archive /path/to/kavach-qualification-linux-x86_64-cp312.tar.gz
+```
+
+The archive writes a signed, canonical file manifest plus the committed source, wheels and verified model assets. Signatures authenticate the artifacts with the operator's Ed25519 key. The key-generation command prints the SHA-256 fingerprint of the DER public key. Distribute the fingerprint through a trusted channel and the public key separately. The archive contains neither signing key. The same source, assets, wheels and signing key produce the same archive bytes.
+
+## Verify and install with networking disconnected
+
+From an independent trusted checkout, pin the expected public-key fingerprint before verifying. Make the extraction directory new.
+
+```sh
+kavach_qual_archive=/path/to/kavach-qualification-linux-x86_64-cp312.tar.gz
+kavach_qual_root=/path/to/fresh-bundle
+kavach_qual_pub=/path/to/kavach-public.pem
+kavach_qual_fingerprint=REPLACE_WITH_TRUSTED_KEY_FINGERPRINT
+kavach_qual_venv=/path/to/fresh-venv
+
+python -m evaluation.qualification.pack verify --archive "$kavach_qual_archive" \
+  --public-key "$kavach_qual_pub" --public-key-sha256 "$kavach_qual_fingerprint" \
+  --extract "$kavach_qual_root"
+cd "$kavach_qual_root/source"
+KAVACH_LAB_PYTHON=$(command -v python3.12) evaluation/disconnected.sh \
+  -m evaluation.qualification.egress --phase clean-install --output /path/to/install-egress.json -- \
+  -m evaluation.qualification.offline install --bundle "$kavach_qual_root" --venv "$kavach_qual_venv" \
+  --public-key "$kavach_qual_pub" --public-key-sha256 "$kavach_qual_fingerprint"
+```
+
+The installer rechecks the extracted signature and artifact inventory and instructs pip to use hash-locked local wheels exclusively. Keep the virtual environment, private keys, SQLite state, and new evidence outside the verified bundle tree.
+
+## Run fixture and real-model checks
+
+```sh
+export KAVACH_LAB_PYTHON="$kavach_qual_venv/bin/python"
+evaluation/disconnected.sh -m evaluation.qualification.egress \
+  --phase fixture-runtime --output /path/to/fixture-egress.json -- -m evaluation.demo
+evaluation/disconnected.sh -m evaluation.qualification.egress \
+  --phase real-model-utility --output /path/to/model-egress.json -- \
+  -m evaluation.qualification.offline model-smoke --asset-dir "$kavach_qual_root/assets" \
+  --output /path/to/model-utility.json
+```
+
+The fixture runtime exercises the gateway through code that returns scripted synthetic responses. The real-model smoke runs live CPU inference on three fictional tasks and records the actual model outputs before marking answers correct or incorrect. Use the frozen qualification scorer for the larger task-disposition and utility claims.
+
+The runner creates a separate network namespace with only loopback and no default route. Reviewer-generated IPv4 and IPv6 isolation probes run before the trace and are recorded separately. `strace -ff` follows child executions and socket operations, including failed non-loopback attempts. Reports include operation and destination counts and executable basenames. Payload strings and command lines are omitted. The tracer treats non-loopback attempts and unresolved destination families as failed evidence.

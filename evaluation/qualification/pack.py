@@ -1,0 +1,212 @@
+"""Create or independently verify a deterministic signed qualification archive."""
+
+import argparse
+import gzip
+import hashlib
+import io
+import json
+import shutil
+import subprocess
+import tarfile
+from pathlib import Path, PurePosixPath
+from tempfile import TemporaryDirectory
+
+from evaluation.qualification.model import asset_records, digest, verify_assets
+from evaluation.qualification.sign import fingerprint, sign_file, verify_signature
+
+
+MANIFEST = "manifest.json"
+SIGNATURE = "manifest.sig"
+
+
+def git_archive(repo, revision, archive):
+    commit = subprocess.check_output(
+        ["git", "rev-parse", "--verify", "--end-of-options", f"{revision}^{{commit}}"],
+        cwd=repo, text=True,
+    ).strip()
+    subprocess.run(["git", "archive", "--format=tar", "--output", str(archive), commit], cwd=repo, check=True)
+    return commit
+
+
+def add_archive_member(archive, name, data, size, mode=0o644):
+    member = tarfile.TarInfo(name)
+    member.size = size
+    member.mode = mode
+    archive.addfile(member, data)
+
+
+def build(repo, revision, assets, wheelhouse, private_key, public_key, target):
+    verify_assets(assets)
+    trusted = fingerprint(public_key)
+    wheels = sorted(wheelhouse.glob("*.whl"))
+    if not wheels:
+        raise ValueError("No locked wheels were found in the supplied wheelhouse")
+    with TemporaryDirectory(prefix="kavach-package-") as temporary:
+        work = Path(temporary)
+        source = work / "source"
+        source_archive = work / "source.tar"
+        candidate = git_archive(repo, revision, source_archive)
+        with tarfile.open(source_archive) as archive:
+            archive.extractall(source, filter="data")
+        files = [
+            (path.relative_to(work).as_posix(), path)
+            for path in source.rglob("*") if path.is_file()
+        ]
+        files.extend((f"assets/{name}", assets / name) for name in asset_records()["files"])
+        files.extend((f"wheelhouse/{path.name}", path) for path in wheels)
+        files.sort()
+        artifacts = []
+        for name, path in files:
+            if path.is_symlink():
+                raise ValueError(f"Bundle input {name} must be a regular file")
+            with path.open("rb") as stream:
+                marker = stream.read(128)
+            if marker.startswith(b"-----BEGIN ") and b"PRIVATE KEY-----" in marker:
+                raise ValueError(f"Bundle input {name} contains a private key")
+            artifacts.append({
+                "path": name, "size": path.stat().st_size, "sha256": digest(path),
+                "executable": bool(path.stat().st_mode & 0o111),
+            })
+        manifest = {
+            "schema_version": 1, "candidate_commit": candidate,
+            "signature": {"algorithm": "Ed25519", "public_key_sha256": trusted},
+            "artifacts": artifacts,
+        }
+        manifest_bytes = (json.dumps(manifest, sort_keys=True, indent=2) + "\n").encode()
+        manifest_file = work / MANIFEST
+        signature_file = work / SIGNATURE
+        manifest_file.write_bytes(manifest_bytes)
+        sign_file(private_key, manifest_file, signature_file)
+        verify_signature(public_key, trusted, manifest_file, signature_file)
+        signature_bytes = signature_file.read_bytes()
+        with target.open("xb") as outfile:
+            with gzip.GzipFile(filename="", mode="wb", fileobj=outfile, mtime=0, compresslevel=1) as compressed:
+                with tarfile.open(mode="w|", fileobj=compressed) as archive:
+                    add_archive_member(archive, MANIFEST, io.BytesIO(manifest_bytes), len(manifest_bytes))
+                    add_archive_member(archive, SIGNATURE, io.BytesIO(signature_bytes), len(signature_bytes))
+                    for (name, path), entry in zip(files, artifacts, strict=True):
+                        with path.open("rb") as stream:
+                            add_archive_member(archive, name, stream, entry["size"],
+                                               0o755 if entry["executable"] else 0o644)
+    return manifest
+
+
+def safe_artifact_name(name):
+    path = PurePosixPath(name)
+    if (path.is_absolute() or len(path.parts) < 2 or ".git" in path.parts or ".." in path.parts
+            or path.as_posix() != name or path.parts[0] not in {"source", "assets", "wheelhouse"}):
+        raise ValueError("Manifest contains an unsafe artifact name")
+    return name
+
+
+def checked_manifest(path, signature, public_key, trusted):
+    verify_signature(public_key, trusted, path, signature)
+    manifest = json.loads(path.read_bytes())
+    if manifest["schema_version"] != 1 or manifest["signature"] != {
+        "algorithm": "Ed25519", "public_key_sha256": trusted,
+    }:
+        raise ValueError("Signature metadata differs from the configured trust root")
+    files = {safe_artifact_name(entry["path"]): entry for entry in manifest["artifacts"]}
+    if len(files) != len(manifest["artifacts"]):
+        raise ValueError("Manifest contains duplicate paths")
+    return manifest, files
+
+
+def check_stream(stream, entry, output=None):
+    checksum = hashlib.sha256()
+    total = 0
+    while block := stream.read(1 << 20):
+        checksum.update(block)
+        total += len(block)
+        if output is not None:
+            output.write(block)
+    if total != entry["size"] or checksum.hexdigest() != entry["sha256"]:
+        raise ValueError(f"Artifact hash or size mismatch for {entry['path']}")
+
+
+def verify_archive(archive_path, public_key, trusted, extract=None):
+    if extract is not None and extract.exists():
+        raise ValueError("Extraction destination must be new")
+    parent = None if extract is None else extract.parent
+    with TemporaryDirectory(prefix="kavach-verify-", dir=parent) as temporary:
+        work = Path(temporary)
+        with tarfile.open(archive_path, mode="r|gz") as archive:
+            for name, limit in ((MANIFEST, 1 << 22), (SIGNATURE, 64)):
+                part = archive.next()
+                if part is None or part.name != name or not part.isfile() or part.size > limit:
+                    raise ValueError(f"Expected signed archive member {name}")
+                (work / name).write_bytes(archive.extractfile(part).read())
+            manifest, files = checked_manifest(work / MANIFEST, work / SIGNATURE, public_key, trusted)
+            while (part := archive.next()) is not None:
+                if part.name not in files or not part.isfile():
+                    raise ValueError("Archive has an unsigned, duplicate or non-file member")
+                entry = files.pop(part.name)
+                mode = 0o755 if entry["executable"] else 0o644
+                if part.mode != mode or part.size != entry["size"]:
+                    raise ValueError(f"Archive header does not match {part.name}")
+                with archive.extractfile(part) as stream:
+                    if extract is None:
+                        check_stream(stream, entry)
+                    else:
+                        target = work / part.name
+                        target.parent.mkdir(parents=True, exist_ok=True)
+                        with target.open("xb") as output:
+                            check_stream(stream, entry, output)
+                        target.chmod(mode)
+            if files:
+                raise ValueError("Archive omitted one or more signed artifacts")
+        if extract is not None:
+            extract.mkdir(mode=0o700)
+            for child in work.iterdir():
+                shutil.move(child, extract / child.name)
+    return manifest
+
+
+def verify_tree(root, public_key, trusted):
+    manifest, files = checked_manifest(root / MANIFEST, root / SIGNATURE, public_key, trusted)
+    for path in root.rglob("*"):
+        name = path.relative_to(root).as_posix()
+        if path.is_symlink():
+            raise ValueError("Extracted bundle contains a symbolic link")
+        if not path.is_file() or name in {MANIFEST, SIGNATURE}:
+            continue
+        if name not in files:
+            raise ValueError("Extracted bundle contains an unsigned file")
+        entry = files.pop(name)
+        if bool(path.stat().st_mode & 0o111) != entry["executable"]:
+            raise ValueError(f"Executable mode mismatch for {name}")
+        with path.open("rb") as stream:
+            check_stream(stream, entry)
+    if files:
+        raise ValueError("Extracted bundle omitted one or more signed artifacts")
+    return manifest
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="action", required=True)
+    create = commands.add_parser("build")
+    create.add_argument("--repo", type=Path, default=Path.cwd())
+    create.add_argument("--revision", default="HEAD")
+    create.add_argument("--asset-dir", type=Path, required=True)
+    create.add_argument("--wheelhouse", type=Path, required=True)
+    create.add_argument("--private-key", type=Path, required=True)
+    create.add_argument("--public-key", type=Path, required=True)
+    create.add_argument("--archive", type=Path, required=True)
+    verify = commands.add_parser("verify")
+    verify.add_argument("--archive", type=Path, required=True)
+    verify.add_argument("--public-key", type=Path, required=True)
+    verify.add_argument("--public-key-sha256", required=True)
+    verify.add_argument("--extract", type=Path)
+    args = parser.parse_args()
+    if args.action == "build":
+        result = build(args.repo, args.revision, args.asset_dir, args.wheelhouse,
+                       args.private_key, args.public_key, args.archive)
+    else:
+        result = verify_archive(args.archive, args.public_key, args.public_key_sha256, args.extract)
+    print(json.dumps({"candidate_commit": result["candidate_commit"], "artifacts": len(result["artifacts"]),
+                      "signature": result["signature"]}, indent=2))
+
+
+if __name__ == "__main__":
+    main()
