@@ -10,7 +10,7 @@ MONTHLY = frozenset(("monthly", "मासिक", "प्रतिमाह"))
 REPEAT = frozenset(("per", "each", "every", "a", "प्रति", "हर", "की", "का"))
 STANDARD_PERIOD = frozenset(("ordinary", "typical", "normal", "standard", "सामान्य", "औसत"))
 EARNINGS = frozenset(("income", "salary", "pay", "payroll", "wage", "wages", "earnings", "compensation",
-                       "वेतन", "आय", "आमदनी", "कमाई", "पगार"))
+                       "वेतन", "आय", "आमदनी", "कमाई", "पगार", "तनख्वाह", "तनख़्वाह", "मजदूरी", "मज़दूरी"))
 INFLOW = frozenset(("gets", "receives", "earns", "earned", "credits", "credited", "takes", "nets",
                     "paid", "hits", "lands", "deposited", "posted", "मिलता", "मिलती", "आता", "आते", "पाता", "जमा"))
 DEBT = frozenset(("loan", "mortgage", "debt", "installment", "instalment", "installments", "instalments",
@@ -38,7 +38,7 @@ JUDICIAL = frozenset(("registry", "docket", "court", "tribunal", "रजिस�
 PLEADING = frozenset(("petition", "filing", "appeal", "pleading", "submission", "motion", "application",
                       "याचिका", "प्रार्थनापत्र", "दाखिला", "अपील", "अर्जी"))
 ENTERED = frozenset(("added", "received", "accepted", "lodged", "filed", "entered", "recorded", "registered",
-                     "acknowledged", "stamped", "दाखिल", "दायर", "स्वीकार", "प्राप्त", "दर्ज"))
+                     "acknowledged", "stamped", "docketed", "दाखिल", "दायर", "स्वीकार", "प्राप्त", "दर्ज"))
 PAST_HINDI = frozenset(("किया", "की", "गया", "गई", "हुआ", "हुई", "लिया", "थी", "था", "दी", "दिया",
                         "चढ़ाई", "चढ़ाया", "पहुंची", "पहुँची"))
 FUTURE = frozenset(("will", "shall", "would", "expected", "planned", "targeted", "करेंगे", "करेगी", "करेगा",
@@ -66,7 +66,9 @@ DEONTIC_CHANGE = frozenset(("extend", "extension", "extended", "stay", "stayed",
 ASCII_WORD = re.compile(r"[a-z]", re.IGNORECASE)
 OTHER_INCOME_MEASURE = re.compile(
     r"\b(?:income|salary|wages?|payroll)\s+(?:tax(?:es)?|fees?|deductions?|levy|refund|arrears)\b"
-    r"|(?:आय|वेतन)\s+(?:पर\s+)?(?:कर|शुल्क|कटौती)", re.IGNORECASE,
+    r"|(?:income|salary|payroll|आय|वेतन|तनख़?्वाह|मज़?दूरी)\s+(?:पर\s+)?(?:कर|शुल्क|कटौती)(?![\w\u0900-\u0963])"
+    r"|(?:आय|वेतन|तनख़?्वाह|मज़?दूरी)\s+(?:पर\s+)?(?:tax(?:es)?|fees?|deductions?)\b",
+    re.IGNORECASE,
 )
 _FILING_SUBJECT = r"(?:(?:the|इसका|यह)\s+)?(?:filing|दाखिला|प्रस्तुति)"
 _FILING_PAST_EN = r"(?:occurred|was (?:completed|registered)|took place)"
@@ -104,7 +106,7 @@ def _banking_role(
 
 def _legal_role(terms: set[str]) -> str | None:
     entered = terms & ENTERED
-    complete = any(ASCII_WORD.match(term) for term in entered) or bool(terms & PAST_HINDI)
+    complete = bool(entered) and (any(ASCII_WORD.match(term) for term in entered) or bool(terms & PAST_HINDI))
     filing = bool(complete and terms & JUDICIAL and terms & PLEADING and not terms & FUTURE)
     limits = bool(terms & LIMIT or terms & FINAL and terms & DATE_NOUN)
     authority = bool(terms & JUDICIAL or terms & OPERATIVE_STATE and terms & INSTRUMENT)
