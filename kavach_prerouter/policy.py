@@ -107,11 +107,12 @@ ROLE_PATTERNS = {
     "proposed_payment": (
         r"(?:proposed|offered|requested|new|additional|incremental|prospective)\s+"
         r"(?:(?:monthly|loan|installment|instalment)\s+){0,2}(?:instal+ments?|repayments?|payments?|charges?|emi)",
-        r"(?:नई|नया|नए|आगामी|प्रस्तावित|अतिरिक्त)\s+(?:मासिक\s+)?(?:किस्त|भुगतान|ईएमआई)",
+        r"(?:नई|नया|नए|आगामी|प्रस्तावित|अतिरिक्त)\s+(?:(?:मासिक|monthly)\s+)?"
+        r"(?:किस्त|भुगतान|ईएमआई|instal+ments?|payments?|repayments?|emi)",
     ),
     "filing_date": (
         r"(?:received|accepted|registered|recorded)\s+(?:the\s+)?(?:filing|petition|submission|application)",
-        r"दाखिल\s+(?:की\s+गई|हो\s+चुकी|हुई|हुआ|किया(?:\s+गया)?)",
+        r"(?:दाखिल|दायर)\s+(?:की\s+गई|हो\s+चुकी|हुई|हुआ|किया(?:\s+गया)?)",
     ),
     "deadline_date": (
         r"(?:reply|answer|response|documents?)\s+(?:must|shall)\s+"
@@ -228,6 +229,25 @@ ANNOTATION = re.compile(
     r"निजी[ _]+नोट|गोपनीय[ _]+नोट|केवल निजी अभिलेख)\s*[:=]",
     re.IGNORECASE,
 )
+NONOPERATIVE_HEADING = re.compile(
+    r"^(?:(?:(?:copied|sample|illustrative|example|archived|historical|obsolete|superseded|withdrawn)"
+    r"[ \t_-]+){1,3}(?:sample|example|form|record|worksheet|extract|draft|text|entry|order|quote|document)"
+    r"|(?:नक़ल|नकल)\s+किया\s+हुआ\s+(?:नमूना|उदाहरण))"
+    r"(?:\s*,\s*(?:unused|for illustration only|not applicable|लागू नहीं))?\s*[:=：–—]",
+    re.IGNORECASE,
+)
+PRIVATE_HEADING = re.compile(
+    r"^(?:(?:private|confidential|privileged|incidental)[ \t_-]+(?:(?:sidebar|margin|personal)[ \t_-]+)?"
+    r"(?:note|annotation|comment|aside|context|background)|(?:निजी|गोपनीय)\s+(?:हाशिया\s+)?(?:टिप्पणी|नोट))"
+    r"(?:\s*,\s*निजी टिप्पणी)?\s*[:=：–—]",
+    re.IGNORECASE,
+)
+QUOTE = re.compile(
+    r'(?m:^[ \t]*>[^\n]*(?:\n[ \t]*>[^\n]*)*)|```[\s\S]*?```|“[^”]*”|‘[^’]*’|«[^»]*»|「[^」]*」'
+    r'|『[^』]*』|"[^"]*"|＂[^＂]*＂|(?<!`)`[^`\n]*`(?!`)|(?<!\w)\'[^\'\n]*\'(?!\w)'
+)
+QUOTE_MARK = re.compile(r'''[“”‘«»「」『』"＂`]|(?<![\w'])'(?=\w)|(?m:^[ \t]*>)''')
+SCOPE_SPACE = re.compile(r"\n(?:[ \t\r]*\n)+")
 IDENTITY_LABEL = re.compile(
     r"^(?:contact(?:[ _]+(?:email|e-mail|phone|number|channel|details))?|email|e-mail|telephone|phone|"
     r"mobile|address|date of birth|dob|pan|aadhaar|gstin|account number|client id|"
@@ -344,7 +364,7 @@ TARGET_LIKE = {
         re.IGNORECASE,
     ),
 }
-PARSER_VERSION = 7
+PARSER_VERSION = 8
 INVALID_CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\u202a-\u202e\u2066-\u2069]")
 
 
@@ -593,6 +613,51 @@ def _clause_ranges(text: str):
     yield start, len(text)
 
 
+def _operative_source(text: str, domain: str, required: tuple[str, ...]) -> str:
+    """Keep source offsets while preventing quoted material from grounding facts."""
+    if not QUOTE_MARK.search(text):
+        return text
+    parts = []
+    previous_end = 0
+    for quote in QUOTE.finditer(text):
+        start, end = quote.span()
+        prefix = text[previous_end:start]
+        if QUOTE_MARK.search(prefix):
+            raise ReviewRequired
+        heading_end = len(prefix.rstrip())
+        if prefix[heading_end:].count("\n") > 1:
+            heading_end = len(prefix)
+        heading_start = 0
+        for delimiter in SENTENCE.finditer(prefix, 0, heading_end):
+            heading_start = delimiter.end()
+        heading = _normalize(prefix[heading_start:heading_end]).strip()
+        private = PRIVATE_HEADING.fullmatch(heading) or ANNOTATION.fullmatch(heading)
+        detached = private or NONOPERATIVE_HEADING.fullmatch(heading)
+        quoted = _normalize(quote.group())
+        if detached:
+            if private and UNCERTAIN.search(quoted) and _private_conflict(
+                quoted, [clue for field, clue in _role_cues(quoted, domain) if field in required], domain,
+            ):
+                raise ReviewRequired
+            # Explicit one-quote annotations terminate at the closing quote.
+            # Their body and label do not qualify as claims or evidence.
+            parts.extend((prefix[:heading_start], " " * (end - start + len(prefix) - heading_start - 1), ";"))
+        else:
+            roles = _role_cues(quoted, domain) + _role_cues(heading, domain)
+            # An unattributed quotation may be disputed or informally reported.
+            # It may not supply or silently contradict a decision-relevant fact.
+            if any(field in required for field, _ in roles) and (
+                _numeric_evidence(quoted) or SPELLED_QUANTITY.search(quoted) or UNCERTAIN.search(quoted)
+            ):
+                raise ReviewRequired
+            parts.extend((prefix, " " * (end - start)))
+        previous_end = end
+    trailing = text[previous_end:]
+    if QUOTE_MARK.search(trailing):
+        raise ReviewRequired
+    return "".join((*parts, trailing))
+
+
 def _event_pair(segment: str, date_order: str | None) -> tuple[str, str] | None:
     if not EVENT.search(segment):
         return None
@@ -676,7 +741,7 @@ class Policy:
         return cls(enabled, version, date_order)
 
     def project(self, text: str, domain: str, task: str) -> str:
-        values, _ = self._ground(text, domain, task)
+        values, _, _ = self._ground(text, domain, task)
         return _canonical_json(values)
 
     def _ground(self, text: str, domain: str, task: str):
@@ -691,15 +756,26 @@ class Policy:
         required = TASKS[domain, task]
         values: dict[str, str | int] = {}
         evidence: dict[str, list[tuple[int, int]]] = {}
-        ranges = list(_clause_ranges(text))
+        source = _operative_source(text, domain, required)
+        ranges = list(_clause_ranges(source))
         if len(ranges) > 256:
             raise ReviewRequired
         private_block = False
+        nonoperative_block = False
+        end_of_clause = 0
         for start, end in ranges:
-            if start and re.search(r"\n[ \t\r]*\n$", text[max(0, start - 20):start]):
+            if start and SCOPE_SPACE.search(source, end_of_clause, start):
                 private_block = False
-            segment = _normalize(text[start:end]).strip(" \t\r,")
+                nonoperative_block = False
+            segment = _normalize(source[start:end]).strip(" \t\r,")
             if not segment:
+                continue
+            end_of_clause = end
+            nonoperative = NONOPERATIVE_HEADING.match(segment)
+            if nonoperative:
+                nonoperative_block = True
+                continue
+            if nonoperative_block:
                 continue
             reference = REFERENCE.fullmatch(segment)
             if reference:
@@ -711,7 +787,7 @@ class Policy:
             segment = EMAIL.sub(lambda match: " " * len(match.group()), segment)
             clues = _role_cues(segment, domain)
             selected = [clue for field, clue in clues if field in required]
-            annotation = ANNOTATION.match(segment)
+            annotation = ANNOTATION.match(segment) or PRIVATE_HEADING.match(segment)
             if annotation and not segment[annotation.end():].strip():
                 private_block = True
                 continue
@@ -772,11 +848,11 @@ class Policy:
             hour, minute = map(int, str(values["start_time"]).split(":"))
             if 60 * hour + minute + int(values["duration_minutes"]) >= 1440:
                 raise ReviewRequired
-        return values, evidence
+        return values, evidence, source
 
     def corroborate_hints(self, text: str, domain: str, task: str, spans) -> str:
         """Validate local suggestions against all independently grounded evidence."""
-        values, evidence = self._ground(text, domain, task)
+        values, evidence, source = self._ground(text, domain, task)
         expected = set(TASKS[domain, task]) - {"currency"}
         seen = set()
         for proposal in spans:
@@ -785,6 +861,7 @@ class Policy:
                 type(field) is not str or field not in expected or field in seen
                 or type(start) is not int or type(end) is not int
                 or not 0 <= start < end <= len(text)
+                or source[start:end] != text[start:end]
                 or not any(first <= start and end <= last for first, last in evidence.get(field, ()))
             ):
                 raise ReviewRequired

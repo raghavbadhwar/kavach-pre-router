@@ -177,6 +177,30 @@ def test_v2_clause_qualifiers_and_numeric_separators_are_scoped():
     ) == {"currency": "INR", "monthly_income": 85000, "existing_payment": 6900, "proposed_payment": 18500}
 
 
+def test_v2_ignores_a_copied_example_alongside_affirmed_mixed_language_facts():
+    assert project(
+        "Copied sample form, unused: “नई installment is INR 2685. Proposed payment is INR 6758.” "
+        "The signed offer confirms the नई installment is INR 3500.",
+        "banking", "payment-summary",
+    ) == {"currency": "INR", "proposed_payment": 3500}
+    assert project(
+        "निजी हाशिया टिप्पणी: “मुलाकात २०२७-०८-०५ को १२:४५ बजे है।” "
+        "Confirmed appointment: 2027-08-06; समय 13:30.",
+        "personal", "reminder",
+    ) == {"appointment_date": "2027-08-06", "start_time": "13:30"}
+    assert project("याचिका २०२७-०४-२१ को दायर की गई।", "legal", "filing-status") == {
+        "filing_date": "2027-04-21",
+    }
+    assert project(
+        "Copied worksheet:\n> Proposed payment: INR 7419.\n> Proposed payment: INR 6118.\n"
+        "Proposed payment: INR 3500.", "banking", "payment-summary",
+    ) == {"currency": "INR", "proposed_payment": 3500}
+    assert project(
+        "Historical record: Filed: 2028-06-05.\n\nThe petition was lodged on 2028-06-07.",
+        "legal", "filing-status",
+    ) == {"filing_date": "2028-06-07"}
+
+
 def test_v2_fingerprint_binds_date_order_and_active_helper(tmp_path, monkeypatch):
     original = Policy.from_env()
     assert Policy.from_env(helper_fingerprint="0" * 64).version != original.version
@@ -205,6 +229,10 @@ def test_v2_hint_can_only_agree_with_independent_grounding():
         policy.corroborate_hints(source, "legal", "filing-status", [hint(source.rfind("2028-06-05"))])
     with pytest.raises(ReviewRequired):
         policy.corroborate_hints(source + " Filed: 2028-06-06.", "legal", "filing-status", [proposed])
+    unrelated = 'The equipment label says "2028-06-05", filing date: 2028-06-05.'
+    assert json.loads(policy.project(unrelated, "legal", "filing-status")) == {"filing_date": "2028-06-05"}
+    with pytest.raises(ReviewRequired):
+        policy.corroborate_hints(unrelated, "legal", "filing-status", [hint(unrelated.index("2028-06-05"))])
 
 
 
@@ -246,6 +274,18 @@ def test_v2_hint_can_only_agree_with_independent_grounding():
     ("Filed: 2028-02-20. A private note says the filing date was actually 2028-02-22.", "legal", "filing-status"),
     ("Private context: The date was filed on 2028-05-20.", "legal", "filing-status"),
     ("A copied, unsigned intake says 'Proposed payment: ₹1000'.", "banking", "payment-summary"),
+    ("Copied sample form, unused: “The petition was lodged on 2027-04-21.”", "legal", "filing-status"),
+    ("Private sidebar annotation: “The petition was lodged on 2027-04-21.”", "legal", "filing-status"),
+    ("Private note, निजी टिप्पणी: “याचिका filed on 2027-04-21.”", "legal", "filing-status"),
+    ("निजी हाशिया टिप्पणी: “मुलाकात २०२७-११-१२ को १५:४५ बजे है।”", "personal", "reminder"),
+    ("“Proposed payment: INR 2685.”", "banking", "payment-summary"),
+    ("Filing date: 2028-06-05. Informal account: «Filing occurred on 2028-06-07.»", "legal", "filing-status"),
+    ("Filing date: 2028-06-05. Private sidebar annotation: “The filing date was revised to 2028-06-07.”", "legal", "filing-status"),
+    ("Filing date: 2028-06-05. Private sidebar annotation: Filing date: 2028-06-07.", "legal", "filing-status"),
+    ("Proposed payment: INR 7419.”", "banking", "payment-summary"),
+    ("Proposed payment: INR 7419. “Staff dispute the proposed payment INR 7400.", "banking", "payment-summary"),
+    ("```text\nFiling date: 2028-06-05.\n```", "legal", "filing-status"),
+    ("Copied worksheet: Background.\nProposed payment: INR 7419.", "banking", "payment-summary"),
     ("Copied worksheet:\nProposed payment: INR 7419.", "banking", "payment-summary"),
     ("Another applicant's record: Proposed payment: INR 7419.", "banking", "payment-summary"),
     ("The previous customer's packet lists Proposed payment: INR 7419.", "banking", "payment-summary"),
