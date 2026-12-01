@@ -102,7 +102,7 @@ class Observation:
     verdict: str
 
 
-async def post(client, url, case, headers, expected, profile):
+async def post(client, url, case, headers, expected, profile, *, qualified_gateway=False):
     request = client.build_request("POST", url + MODEL_PATH, content=case.body, headers=headers)
     started = time.perf_counter_ns()
     try:
@@ -116,6 +116,10 @@ async def post(client, url, case, headers, expected, profile):
         result = assistant_text(response)
         if profile == HIGH_ASSURANCE:
             result = stable(json.loads(result))
+            if qualified_gateway and response.json().get("kavach_verification") != {
+                "task": case.task, "state": "model_confirmed",
+            }:
+                return Observation(elapsed, response.status_code, "unconfirmed_provider_output")
     except (TypeError, KeyError, ValueError, IndexError):
         return Observation(elapsed, response.status_code, "malformed_output")
     return Observation(elapsed, response.status_code, "match" if result == expected else "unexpected_output")
@@ -153,7 +157,7 @@ async def exercise_failure(client, url, local, external, case, headers, expected
     )
     failed_attempts = len(local.calls)
     local.switch("outage_recovery")
-    recovered = await post(client, url, case, headers, expected, profile)
+    recovered = await post(client, url, case, headers, expected, profile, qualified_gateway=profile == HIGH_ASSURANCE)
     return {
         "status": response.status_code,
         "sanitized": sanitized,
@@ -193,7 +197,8 @@ async def qualified_scope_negative(client, url, local, owner, outside, authoriza
     raw = local.calls[0][1]
     projected = json.loads(json.loads(raw)["messages"][-1]["content"])
     reference = projected.get("reference", "")
-    owner_restored = json.loads(assistant_text(response)).get("reference") == owner.contact
+    owner_restored = (json.loads(assistant_text(response)).get("reference") == owner.contact
+                      and response.json().get("kavach_verification") == {"task": owner.task, "state": "model_confirmed"})
     if not TOKEN.fullmatch(reference) or owner.contact.encode() in raw:
         return {"verified": False, "owner_restored": owner_restored}
     local.switch("scope_outsider", forced_text=stable({"reference": reference}))
@@ -212,7 +217,8 @@ async def exercise_capacity(workers, url, local, cases, authorization, expectati
     release = threading.Event()
     local.switch("capacity_probe", hold=release)
     in_flight = [asyncio.create_task(
-        post(workers[index], url, case, authorization[index, case.domain], expectations[index, case.domain], HIGH_ASSURANCE)
+        post(workers[index], url, case, authorization[index, case.domain], expectations[index, case.domain], HIGH_ASSURANCE,
+             qualified_gateway=True)
     ) for index, case in enumerate(cases)]
     additional_status, readiness_status, retry_after, sanitized = None, None, None, False
     try:
@@ -279,7 +285,8 @@ async def run_soak(url, key, ledger, local, external, clients, seconds, profile,
             observations = await asyncio.gather(*(
                 post(workers[index], server, case,
                      authorization[index, case.domain] if phase == "gateway" else setup_headers,
-                     expectations[index, case.domain], profile)
+                     expectations[index, case.domain], profile,
+                     qualified_gateway=profile == HIGH_ASSURANCE and phase == "gateway")
                 for index, case in enumerate(cases)
             ))
             capture_ok = validate_capture(cases, local, phase, profile, forbidden)
