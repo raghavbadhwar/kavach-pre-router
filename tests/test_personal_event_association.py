@@ -21,12 +21,16 @@ HELD = (
     f"{NAMED_START} {GENERIC_DATE}",
     f"{NAMED_START} The appointment with Sen on {DATE} is confirmed.",
     f"{NAMED_START}\n\nThe appointment with Mira on {DATE} is confirmed.",
-    f"Appointment date: {DATE}.\n\nStart time: {CLOCK}.",
+    f"The consultation begins at {CLOCK}.\n\n{GENERIC_DATE}",
     f"The consultation begins at {CLOCK}. {GENERIC_DATE} The consultation and visit are unrelated.",
     "मुलाकात ९:१० बजे start होगी। Appointment २०४४-११-२६ को तय है। ये दो अलग-अलग मुलाकातें हैं।",
     f"These lines concern distinct sessions. {TYPED}",
     f"{NAMED_START} {GENERIC_DATE} Both entries describe the same appointment. These are separate activities.",
     "मीरा के साथ परामर्श starts at 09:10। सिया के साथ भेंट 2044-11-26 को तय है।",
+    "Confirmed agenda: मीरा के साथ परामर्श starts at 09:10। "
+    "Verified schedule: सिया के साथ भेंट 2044-11-26 को तय है।",
+    f"The consultation begins at {CLOCK}. {GENERIC_DATE} The consultation is distinct from the visit.",
+    f"The consultation begins at {CLOCK}. {GENERIC_DATE} Both belong to different records.",
 )
 
 
@@ -43,6 +47,11 @@ AFFIRMED = (
     f"{TYPED} Private note: An old diary concerns separate events.",
     "मुलाकात ९:१० बजे start होगी। Appointment २०४४-११-२६ को तय है। दोनों प्रविष्टियाँ इसी भेंट के लिए हैं।",
     "मीरा के साथ परामर्श starts at 09:10। मीरा के साथ भेंट 2044-11-26 को तय है।",
+    "Confirmed agenda: मीरा के साथ परामर्श starts at 09:10। "
+    "Verified schedule: मीरा के साथ भेंट 2044-11-26 को तय है।",
+    f"Appointment date: {DATE}.\n\nStart time: {CLOCK}.",
+    f"The appointment date is {DATE}.\n\nThe session begins at {CLOCK}.",
+    f"{TYPED} The appointment is separate from the paperwork.",
 )
 
 

@@ -1237,6 +1237,8 @@ class Policy:
                 evidence.setdefault(field, []).append((start, end))
             if domain == "personal" and fields:
                 record.observe(segment, fields)
+                record.labels.update(field for field, clue in clues if field in fields
+                                     and event_facts.explicit_role_label(field, clue.group()))
                 last_event_clause = clause_number
                 anchor_roles = fields.intersection(("appointment_date", "start_time"))
                 if not event_facts.EVENT_MENTION.search(segment):
@@ -1254,10 +1256,8 @@ class Policy:
             personal_evidence[owner_paragraph].roles.add(field)
         if not set(required) <= values.keys():
             raise ReviewRequired
-        if domain == "personal":
-            names = {name for record in personal_evidence.values() for name in record.named_roles}
-            if len(names) > 1 or not any(record.covers(set(required)) for record in personal_evidence.values()):
-                raise ReviewRequired
+        if domain == "personal" and not event_facts.one_appointment(personal_evidence.values(), set(required)):
+            raise ReviewRequired
         if domain == "banking" and task == "affordability" and not values["monthly_income"]:
             raise ReviewRequired
         if domain == "legal" and task == "deadline" and values["filing_date"] > values["deadline_date"]:

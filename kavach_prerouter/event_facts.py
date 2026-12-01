@@ -165,6 +165,15 @@ _SEPARATE_EVENTS = re.compile(
     re.IGNORECASE,
 )
 _SEPARATE_PREDICATE = re.compile(rf"\b(?:are|were)\s+{_DISTINCT}\b", re.IGNORECASE)
+_SEPARATE_RELATION = re.compile(
+    rf"\b(?:is|was)\s+{_DISTINCT}\s+(?:from|to)\b|से\s+(?:अलग|भिन्न|असंबंधित)\s+है",
+    re.IGNORECASE,
+)
+_DISTINCT_RECORDS = re.compile(
+    rf"\b(?:both|they|these|those|(?:the|both)\s+(?:entries|events|appointments))\s+"
+    rf"(?:belong|refer)\s+to\s+{_DISTINCT}\s+(?:records|entries)\b",
+    re.IGNORECASE,
+)
 _SAME_EVENT = re.compile(
     rf"(?:both|the two|these|those)\s+(?:entries|records|lines|statements)\s+"
     rf"(?:describe|refer\s+to|concern|record|are\s+for)\s+(?:the\s+)?same\s+{EVENT_NAME}"
@@ -173,6 +182,11 @@ _SAME_EVENT = re.compile(
     re.IGNORECASE,
 )
 _CALENDAR_FIELDS = frozenset(("appointment_date", "start_time"))
+_EXPLICIT_LABELS = {
+    "appointment_date": re.compile(r"\bdate\b|तिथि|तारीख|दिनांक", re.IGNORECASE),
+    "start_time": re.compile(r"\btime\b|समय", re.IGNORECASE),
+    "duration_minutes": re.compile(r"\b(?:duration|length)\b|अवधि|समयावधि|कुल समय", re.IGNORECASE),
+}
 OTHER_EVENT = re.compile(
     rf"\b(?:another|different|other|previous|earlier|unrelated|second|additional)\s+{EVENT_NAME}\b"
     rf"|(?:कोई\s+और|अन्य|दूसरी|दूसरा|पिछली|पिछला|अतिरिक्त)\s+{EVENT_NAME}",
@@ -299,16 +313,26 @@ def age_annotation(segment: str) -> bool:
 
 
 def separate_events(segment: str) -> bool:
-    return bool(_SEPARATE_EVENTS.search(segment) or (
-        _SEPARATE_PREDICATE.search(segment) and EVENT_MENTION.search(segment)
-    ))
+    if _SEPARATE_EVENTS.search(segment) or _DISTINCT_RECORDS.search(segment):
+        return True
+    if _SEPARATE_PREDICATE.search(segment) and EVENT_MENTION.search(segment):
+        return True
+    if _SEPARATE_RELATION.search(segment):
+        subjects = EVENT_MENTION.finditer(segment)
+        return next(subjects, None) is not None and next(subjects, None) is not None
+    return False
+
+
+def explicit_role_label(role: str, label: str) -> bool:
+    return _EXPLICIT_LABELS[role].search(label) is not None
 
 
 @dataclass(slots=True)
 class AppointmentEvidence:
-    """Required roles must belong to one document paragraph and named subject."""
+    """Evidence within one paragraph of a source's personal record."""
 
     roles: set[str] = field(default_factory=set)
+    labels: set[str] = field(default_factory=set)
     named_roles: dict[str, set[str]] = field(default_factory=dict)
     same_event: bool = False
 
@@ -317,7 +341,9 @@ class AppointmentEvidence:
         if not roles:
             self.same_event |= _SAME_EVENT.fullmatch(segment) is not None
             return
-        subject = _PARTICIPANT_EN.search(segment) or _PARTICIPANT_HI.match(segment)
+        source = _AFFIRMED_SOURCE.match(segment)
+        body = segment[source.end():] if source else segment
+        subject = _PARTICIPANT_EN.search(body) or _PARTICIPANT_HI.match(body)
         if subject:
             name = " ".join(subject[1].casefold().split())
             self.named_roles.setdefault(name, set()).update(roles)
@@ -327,6 +353,17 @@ class AppointmentEvidence:
             self.same_event or not self.named_roles
             or any(_CALENDAR_FIELDS <= roles for roles in self.named_roles.values())
         )
+
+
+def one_appointment(records, required: set[str]) -> bool:
+    names = {name for record in records for name in record.named_roles}
+    if len(names) > 1:
+        return False
+    if any(record.covers(required) for record in records):
+        return True
+    # A field document can separate its labels with blank lines. Do not join
+    # multiple narrative events or named claims across those natural boundaries.
+    return not names and sum(bool(record.roles - record.labels) for record in records) <= 1
 
 
 def unbound_role(role: str, prefix: str, *, continued: bool) -> bool:
