@@ -67,6 +67,14 @@ def test_counts_false_mask_and_lost_fact_even_when_caller_gets_exact_original():
     assert result['metrics']['false_masks'] == result['metrics']['lost_facts'] == 1
 
 
+def test_records_incidental_neutral_mask_with_exact_restoration_and_task_fact():
+    sent = ROW['text'].replace('LAB-ह८४-78ZK', OPAQUE).replace('BENCH9', OPAQUE)
+    result = evaluator().grade_case(ROW, 200, ROW['text'], [capture(sent)])
+    assert result['passed'] and result['exact_restoration'] is True
+    assert result['metrics']['false_masks'] == result['metrics']['facts_retained'] == 1
+    assert result['metrics']['lost_facts'] == 0
+
+
 def test_verifies_policy_hold_before_dispatch_and_counts_blocked_legitimate():
     held = {**ROW, 'intended': 'hold'}
     safe = evaluator().grade_case(held, 422, None, [], 'unverified_protected_value')

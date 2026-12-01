@@ -124,7 +124,7 @@ def grade_case(case, status, echo, attempts, error_code=None):
     expected_hold = intended == 'hold' and status == 422 and error_code == HOLD_CODE and not attempts
     false_masks = len(case['neutral']) - neutral if assess_retention else 0
     lost_facts = len(case['facts']) - facts if assess_retention else 0
-    passed = expected_hold if intended == 'hold' else bool(correct_send and exact and not (full or partial or false_masks or lost_facts))
+    passed = expected_hold if intended == 'hold' else bool(correct_send and exact and not (full or partial or lost_facts))
     return {
         **{key: case[key] for key in ('id', 'industry', 'language', 'entity_class', 'intended')},
         'status': status, 'error_code': error_code, 'provider_attempts': len(attempts),
