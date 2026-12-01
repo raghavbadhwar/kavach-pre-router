@@ -1,0 +1,20 @@
+{
+  "additional_production_pack_gate": {
+    "passed": false,
+    "public_operations_tested": 72,
+    "required_task_fact_losses_observed": 5
+  },
+  "candidate_commit": "ad08921f1adc39c333f72615fb6bb2dd14d8efe0",
+  "deployment_sha256": "904133bb493df581a0f1f8edcc619c8bdf74109973a474ce01104c35cbf37cd7",
+  "first_blind_fixture": {
+    "passed": true,
+    "report": "qualification_report-v9b-fixture.json",
+    "sha256": "582bf467496b0c7766662bc88715f7c5dc09aad288f6a543f76860ef65806688"
+  },
+  "formal_1800_started": false,
+  "real_candidate_started": false,
+  "real_historical_started": false,
+  "recorded_at_utc": "2026-12-01T23:09:20.186437+00:00",
+  "scope": "The independent selected V9b blind wire result remains immutable and sealed. Additional public production-pack evidence prevented continuation. A replacement candidate uses independently authored sealed V10.",
+  "status": "stopped_before_formal_and_model_on_additional_production_pack_gate"
+}
