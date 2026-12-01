@@ -36,6 +36,21 @@ def test_trace_retains_blocked_nonloopback_attempts(tmp_path):
     assert "/private/location" not in json.dumps(result)
 
 
+def test_trace_counts_unclassified_ipc_even_when_connection_fails(tmp_path):
+    trace = tmp_path / "trace.1"
+    trace.write_text(
+        'connect(4, {sa_family=AF_UNIX, sun_path="/private/proxy"}, 16) = -1 ENOENT (No such file)\n'
+        'sendto(5, ""..., 3, 0, {sa_family=AF_UNIX, sun_path=@"relay"}, 10) = 3\n'
+        'connect(6, {sa_family=AF_VSOCK, svm_port=10, svm_cid=2}, 16) = -1 ENODEV\n'
+        'connect(7, {sa_family=AF_UNIX, sun_path="/run/nscd/socket"}, 16) = -1 ENOENT (No such file)\n'
+    )
+    result = summarize_trace([trace])
+    assert result["unresolved_destinations"] == 3
+    assert result["unix_destination_attempts"] == 3
+    assert result["absent_local_name_cache_probes"] == 1
+    assert "/private/proxy" not in json.dumps(result)
+
+
 def test_bundle_reproducibility_fingerprint_and_tamper_detection(tmp_path, monkeypatch):
     repo = tmp_path / "repo"
     assets = tmp_path / "assets"

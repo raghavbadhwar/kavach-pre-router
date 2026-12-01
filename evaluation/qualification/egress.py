@@ -42,6 +42,8 @@ def summarize_trace(paths):
     executables = Counter()
     destinations = Counter()
     unresolved = 0
+    unix_attempts = 0
+    absent_name_cache = 0
     for path in paths:
         for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
             call = CALL.match(line)
@@ -67,7 +69,19 @@ def summarize_trace(paths):
                 destinations[(operation, str(address), port, loopback)] += 1
             if not addresses and re.search(r"sa_family=AF_INET6?[,}]", line):
                 unresolved += 1
-            if operation == "connect" and "sa_family=AF_UNIX" in line and line.rstrip().endswith("= 0"):
+            if "sa_family=AF_UNIX" in line:
+                unix_attempts += 1
+                # libc can probe its local name cache during clean installation.
+                # ENOENT proves that specific service received no request.
+                if (re.search(r'sun_path="/(?:var/)?run/nscd/socket"', line)
+                        and " = -1 ENOENT " in line):
+                    absent_name_cache += 1
+                else:
+                    # Filesystem/abstract sockets can relay through a host process.
+                    # Count failed attempts too, without retaining private pathnames.
+                    unresolved += 1
+            families = set(re.findall(r"sa_family=(AF_[A-Z0-9_]+)", line))
+            if families - {"AF_INET", "AF_INET6", "AF_UNIX", "AF_NETLINK", "AF_UNSPEC"}:
                 unresolved += 1
     records = [
         {"operation": operation, "address": address, "port": port, "loopback": loopback, "attempts": count}
@@ -78,6 +92,8 @@ def summarize_trace(paths):
         "executables": dict(sorted(executables.items())),
         "socket_operations": dict(sorted(operations.items())),
         "destinations": records,
+        "unix_destination_attempts": unix_attempts,
+        "absent_local_name_cache_probes": absent_name_cache,
         "non_loopback_attempts": sum(row["attempts"] for row in records if not row["loopback"]),
         "unresolved_destinations": unresolved,
     }
