@@ -118,6 +118,7 @@ def create_app() -> FastAPI:
         external_url=os.getenv("KAVACH_SYNTHETIC_EXTERNAL_URL"),
         ollama_url=os.getenv("KAVACH_OLLAMA_URL"),
         decider_url=os.getenv("KAVACH_DECIDER_URL"),
+        read_timeout=float(os.getenv("KAVACH_PROVIDER_READ_TIMEOUT_SECONDS", "15")),
     )
 
     @asynccontextmanager

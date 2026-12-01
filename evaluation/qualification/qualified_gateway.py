@@ -11,7 +11,7 @@ def qualified_gateway(directory, provider, external=None, *, model="kavach-echo"
     path = directory / "revocations.db"
     ledger = Revocations(path) if path.exists() else Revocations.initialize(path)
     settings = {"KAVACH_PROFILE": "high-assurance", "KAVACH_REVOCATION_DB": str(path),
-                "KAVACH_MODELS": model, **(extra_env or {})}
+                "KAVACH_MODELS": model, "KAVACH_PROVIDER_READ_TIMEOUT_SECONDS": "120", **(extra_env or {})}
     with gateway(directory, provider, external, ttl=ttl, extra_env=settings) as (url, key, pid):
         def token_for(domain, task, actor, permissions, *, tenant="tenant-alpha", matter="shared-matter",
                       session="shared-session"):

@@ -33,7 +33,7 @@ def run(assets=None):
         model = MODEL_NAME if assets else "kavach-echo"
         local = stack.enter_context(real_model(assets, directory, slots=1, threads=2) if assets else fixture_provider())
         url, credential, _ = stack.enter_context(qualified_gateway(directory, local, external, model=model))
-        api = stack.enter_context(httpx.Client(base_url=url, trust_env=False, timeout=60.0))
+        api = stack.enter_context(httpx.Client(base_url=url, trust_env=False, timeout=125.0))
         events = []
 
         def chat(text):

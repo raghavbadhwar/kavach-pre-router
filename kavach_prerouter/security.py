@@ -644,7 +644,9 @@ class Sender:
     """One outbound attempt at a configured loopback endpoint after policy checks."""
 
     def __init__(self, local_url: str, external_url: str | None = None,
-                 ollama_url: str | None = None, decider_url: str | None = None):
+                 ollama_url: str | None = None, decider_url: str | None = None, *, read_timeout: float = 15.0):
+        if not 1 <= read_timeout <= 300:
+            raise GatewayError(500, "invalid_provider_timeout")
         if local_url is None:
             raise GatewayError(500, "invalid_provider_origin")
         self._origins = {
@@ -657,7 +659,8 @@ class Sender:
         if external is not None and any(origin == external for backend, origin in self._origins.items()
                                         if backend != "synthetic-external"):
             raise GatewayError(500, "invalid_provider_origin")
-        self._client = httpx.AsyncClient(trust_env=False, follow_redirects=False, timeout=15.0,
+        self._client = httpx.AsyncClient(trust_env=False, follow_redirects=False,
+                                         timeout=httpx.Timeout(15.0, read=read_timeout),
                                          cookies=CookieJar(policy=_RejectProviderCookies()))
 
     def destination(self, backend: str) -> str:
