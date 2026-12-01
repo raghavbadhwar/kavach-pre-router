@@ -91,8 +91,8 @@ def trace_vault_queries(monkeypatch, vault):
     original_connection = vault._connection
 
     @contextmanager
-    def traced_connection():
-        with original_connection() as connection:
+    def traced_connection(**options):
+        with original_connection(**options) as connection:
             connection.set_trace_callback(queries.append)
             yield connection
 
@@ -108,7 +108,7 @@ def test_repeated_mask_looks_up_each_value_once(tmp_path, monkeypatch, previousl
     queries = trace_vault_queries(monkeypatch, vault)
 
     masked = vault.mask(ALICE, raw)
-    assert sum(query.startswith("SELECT") for query in queries) == expected_selects
+    assert sum(query.startswith("SELECT") and "FROM entries" in query for query in queries) == expected_selects
     assert masked.count("<KAVACH_") == 8
     assert len(set(security.TOKEN.findall(masked))) == 2
     assert vault.restore(ALICE, masked) == raw
@@ -125,7 +125,7 @@ def test_repeated_restore_reads_each_unique_token_again_per_call(tmp_path, monke
     for _ in range(2):
         queries.clear()
         assert vault.restore(ALICE, masked) == raw
-        assert sum(query.startswith("SELECT") for query in queries) == 2
+        assert sum(query.startswith("SELECT") and "FROM entries" in query for query in queries) == 2
     with pytest.raises(GatewayError):
         vault.restore(BOB, masked)
 

@@ -42,6 +42,8 @@ class Revocations:
                     "CREATE TABLE realm (id INTEGER PRIMARY KEY CHECK (id = 1), identifier TEXT NOT NULL)"
                 )
                 connection.execute("CREATE TABLE revoked (credential TEXT PRIMARY KEY NOT NULL)")
+                connection.execute("CREATE TABLE spent_approvals (identifier TEXT PRIMARY KEY NOT NULL)")
+                connection.execute("PRAGMA user_version = 1")
                 connection.execute("INSERT INTO realm VALUES (1, ?)", (os.urandom(16).hex(),))
         except sqlite3.Error:
             target.unlink(missing_ok=True)
@@ -90,3 +92,20 @@ class Revocations:
             if self._read_realm(connection) != self.realm:
                 raise GatewayError(503, "revocations_unavailable")
             connection.execute("INSERT OR IGNORE INTO revoked VALUES (?)", (credential,))
+
+    def reserve_approval(self, realm: str, identifier: str) -> None:
+        if not isinstance(identifier, str) or CREDENTIAL_ID.fullmatch(identifier) is None:
+            raise GatewayError(400, "invalid_approval")
+        with self._database(write=True) as connection:
+            if self._read_realm(connection) != self.realm or realm != self.realm:
+                raise GatewayError(503, "revocations_unavailable")
+            version, = connection.execute("PRAGMA user_version").fetchone()
+            if version == 0:
+                # Early ledgers stored only revoked credentials and had no approvals.
+                connection.execute("CREATE TABLE spent_approvals (identifier TEXT PRIMARY KEY NOT NULL)")
+                connection.execute("PRAGMA user_version = 1")
+            elif version != 1:
+                raise GatewayError(503, "revocations_unavailable")
+            result = connection.execute("INSERT OR IGNORE INTO spent_approvals VALUES (?)", (identifier,))
+            if result.rowcount != 1:
+                raise GatewayError(409, "approval_spent")

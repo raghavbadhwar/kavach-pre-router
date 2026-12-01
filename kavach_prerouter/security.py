@@ -188,6 +188,14 @@ def assert_claim_active(scope: Scope, jti: str, exp: int) -> None:
     scope._revocations.assert_active(scope.realm, jti)
 
 
+def reserve_review_dispatch(scope: Scope, identifier: str) -> None:
+    """Consume a verified approval in the live ledger before attempting dispatch."""
+    assert_active(scope)
+    if not scope.qualified:
+        raise GatewayError(403, "capability_denied")
+    scope._revocations.reserve_approval(scope.realm, identifier)
+
+
 def require_capability(scope: Scope, capability: str, *, domain: str | None = None,
                        task: str | None = None) -> None:
     assert_active(scope)
@@ -276,6 +284,12 @@ CREATE TABLE IF NOT EXISTS vault_key (
     id INTEGER PRIMARY KEY CHECK (id = 1),
     fingerprint BLOB NOT NULL
 );
+CREATE TABLE IF NOT EXISTS vault_material (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    generation BLOB NOT NULL,
+    realm TEXT,
+    sealed BLOB NOT NULL
+);
 CREATE TABLE IF NOT EXISTS entries (
     scope BLOB NOT NULL,
     kind TEXT NOT NULL,
@@ -293,16 +307,16 @@ CREATE INDEX IF NOT EXISTS entries_expires ON entries(expires);
 class Vault:
     """Short SQLite transactions enforce scope, atomic identity, and expiry."""
 
-    def __init__(self, path: Path, key: bytes, ttl: int = 1800, *, revocations: Revocations | None = None):
+    def __init__(self, path: Path, key: bytes, ttl: int = 1800, *, revocations: Revocations | None = None,
+                 bind_ledger: bool = True):
         if len(key) != 32 or type(ttl) is not int or ttl < 1:
             raise GatewayError(500, "invalid_vault_configuration")
-        self.path = Path(path)
+        self.path = Path(path).absolute()
         self.ttl = ttl
         self._revocations = revocations
+        realm = revocations.realm if revocations is not None else None
         if revocations is not None:
             revocations.assert_current()
-        self._cipher = AESGCM(_mac(key, b"kavach/v1/encryption"))
-        self._lookup_key = _mac(key, b"kavach/v1/lookup")
         fingerprint = _mac(key, b"kavach/v1/key-verifier")
         try:
             self.path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -316,21 +330,51 @@ class Vault:
                 raise OSError
             if os.name == "posix" and self.path.stat().st_mode & 0o077:
                 raise OSError
-            with self._connection() as connection:
-                connection.executescript(_SCHEMA)
-                connection.execute("BEGIN IMMEDIATE")
+            with self._connection(write=True, verify_material=False) as connection:
+                for statement in _SCHEMA.split(";"):
+                    if statement.strip():
+                        connection.execute(statement)
                 connection.execute("INSERT OR IGNORE INTO vault_key VALUES (1, ?)", (fingerprint,))
                 actual, = connection.execute("SELECT fingerprint FROM vault_key WHERE id = 1").fetchone()
                 if not hmac.compare_digest(fingerprint, actual):
                     raise GatewayError(500, "invalid_vault_key")
+                material = connection.execute("SELECT generation, realm, sealed FROM vault_material WHERE id = 1").fetchone()
+                if material is None:
+                    if not bind_ledger:
+                        raise GatewayError(503, "revocations_unavailable")
+                    # Old rows were keyed directly from the configured master key.
+                    row_key = _mac(key, b"kavach/v1/encryption")
+                    lookup_key = _mac(key, b"kavach/v1/lookup")
+                    review_key = os.urandom(32)
+                    generation = self._save_material(connection, key, fingerprint, realm, row_key, lookup_key, review_key)
+                else:
+                    generation, stored_realm, sealed = material
+                    if stored_realm != realm and (stored_realm is not None or not bind_ledger):
+                        raise GatewayError(503, "revocations_unavailable")
+                    row_key, lookup_key, review_key = self._open_material(key, fingerprint, generation, stored_realm, sealed)
+                    if stored_realm != realm:
+                        generation = self._save_material(connection, key, fingerprint, realm, row_key, lookup_key, review_key)
         except OSError:
             raise GatewayError(503, "vault_unavailable") from None
+        self._fingerprint = fingerprint
+        self._generation = generation
+        self._realm = realm
+        self._cipher = AESGCM(row_key)
+        self._lookup_key = lookup_key
+        self._review_key = review_key
 
     @contextmanager
-    def _connection(self):
+    def _connection(self, *, write: bool = False, verify_material: bool = True):
         try:
-            with closing(sqlite3.connect(self.path, timeout=5)) as connection, connection:
+            with closing(sqlite3.connect(self.path.as_uri() + "?mode=rw", uri=True, timeout=5)) as connection, connection:
                 connection.execute("PRAGMA secure_delete = ON")
+                connection.execute("BEGIN IMMEDIATE" if write else "BEGIN")
+                if verify_material:
+                    state = connection.execute(
+                        "SELECT generation, fingerprint FROM vault_material JOIN vault_key USING (id) WHERE id = 1"
+                    ).fetchone()
+                    if state != (self._generation, self._fingerprint):
+                        raise GatewayError(503, "vault_key_changed")
                 yield connection
         except sqlite3.Error:
             raise GatewayError(503, "vault_unavailable") from None
@@ -349,6 +393,32 @@ class Vault:
     def _aad(scope: bytes, kind: str, identifier: str, expires: int, lookup: bytes | None) -> bytes:
         return _json([scope.hex(), kind, identifier, expires, lookup.hex() if lookup is not None else None])
 
+    @staticmethod
+    def _material_aad(fingerprint: bytes, generation: bytes, realm: str | None) -> bytes:
+        return _json(["vault material", fingerprint.hex(), generation.hex(), realm])
+
+    @classmethod
+    def _save_material(cls, connection, key: bytes, fingerprint: bytes, realm: str | None,
+                       row_key: bytes, lookup_key: bytes, review_key: bytes) -> bytes:
+        cipher = AESGCM(_mac(key, b"kavach/v2/wrapping"))
+        generation, nonce = os.urandom(16), os.urandom(12)
+        sealed = nonce + cipher.encrypt(nonce, row_key + lookup_key + review_key,
+                                        cls._material_aad(fingerprint, generation, realm))
+        connection.execute("INSERT OR REPLACE INTO vault_material VALUES (1, ?, ?, ?)", (generation, realm, sealed))
+        return generation
+
+    @classmethod
+    def _open_material(cls, key: bytes, fingerprint: bytes, generation: bytes,
+                       realm: str | None, sealed: bytes) -> tuple[bytes, bytes, bytes]:
+        try:
+            cipher = AESGCM(_mac(key, b"kavach/v2/wrapping"))
+            material = cipher.decrypt(sealed[:12], sealed[12:], cls._material_aad(fingerprint, generation, realm))
+            if len(material) != 96:
+                raise ValueError
+            return material[:32], material[32:64], material[64:]
+        except (InvalidTag, AttributeError, TypeError, ValueError):
+            raise GatewayError(503, "vault_unavailable") from None
+
     def _persist(self, connection, scope: bytes, kind: str, identifier: str,
                  value: bytes, expires: int, lookup: bytes | None = None) -> None:
         ciphertext = self._seal(scope, kind, identifier, value, expires, lookup)
@@ -356,9 +426,16 @@ class Vault:
                            (scope, kind, identifier, lookup, expires, ciphertext))
 
     def _seal(self, scope: bytes, kind: str, identifier: str,
-              value: bytes, expires: int, lookup: bytes | None) -> bytes:
+              value: bytes, expires: int, lookup: bytes | None, *, cipher: AESGCM | None = None) -> bytes:
         nonce = os.urandom(12)
-        return nonce + self._cipher.encrypt(nonce, value, self._aad(scope, kind, identifier, expires, lookup))
+        return nonce + (cipher or self._cipher).encrypt(nonce, value, self._aad(scope, kind, identifier, expires, lookup))
+
+    def _open_entry(self, scope: bytes, kind: str, identifier: str, expires: int,
+                    lookup: bytes | None, packed: bytes) -> bytes:
+        try:
+            return self._cipher.decrypt(packed[:12], packed[12:], self._aad(scope, kind, identifier, expires, lookup))
+        except (InvalidTag, AttributeError, TypeError, ValueError):
+            raise GatewayError(503, "vault_unavailable") from None
 
     def _retrieve(self, connection, scope: bytes, kind: str, identifier: str, now: int,
                   *, renew_until: int | None = None) -> bytes:
@@ -371,11 +448,7 @@ class Vault:
             raise GatewayError(404 if kind == "file" else 422,
                                "file_not_found" if kind == "file" else "invalid_vault_token")
         expires, lookup, packed = row
-        try:
-            value = self._cipher.decrypt(packed[:12], packed[12:],
-                                         self._aad(scope, kind, identifier, expires, lookup))
-        except (InvalidTag, ValueError):
-            raise GatewayError(503, "vault_unavailable") from None
+        value = self._open_entry(scope, kind, identifier, expires, lookup, packed)
         if renew_until is not None and renew_until > expires:
             ciphertext = self._seal(scope, kind, identifier, value, renew_until, lookup)
             connection.execute(
@@ -388,6 +461,54 @@ class Vault:
         for token in tokens:
             self._retrieve(connection, owner, "text", token, now, renew_until=now + self.ttl)
 
+    def verify(self) -> int:
+        """Inspect structure and authenticate every stored entry without revealing it."""
+        if self._revocations is not None:
+            self._revocations.assert_current()
+        with self._connection() as connection:
+            if connection.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
+                raise GatewayError(503, "vault_unavailable")
+            count = 0
+            for row in connection.execute("SELECT scope, kind, identifier, expires, lookup, ciphertext FROM entries"):
+                self._open_entry(*row)
+                count += 1
+        return count
+
+    def review_key(self) -> bytes:
+        """Return independently wrapped key material for the local review queue."""
+        with self._connection():
+            return self._review_key
+
+    def rotate_key(self, replacement: bytes) -> int:
+        """Reencrypt live rows and change the active key in one SQLite transaction."""
+        if len(replacement) != 32:
+            raise GatewayError(500, "invalid_vault_key")
+        if self._revocations is not None:
+            self._revocations.assert_current()
+        fingerprint = _mac(replacement, b"kavach/v1/key-verifier")
+        if hmac.compare_digest(fingerprint, self._fingerprint):
+            raise GatewayError(409, "vault_key_unchanged")
+        row_key = _mac(replacement, b"kavach/v1/encryption")
+        cipher = AESGCM(row_key)
+        with self._connection(write=True) as connection:
+            connection.execute("DELETE FROM entries WHERE expires <= ?", (_now(),))
+            count = 0
+            for row in connection.execute(
+                "SELECT rowid, scope, kind, identifier, expires, lookup, ciphertext FROM entries ORDER BY rowid"
+            ):
+                rowid, scope, kind, identifier, expires, lookup, _ = row
+                value = self._open_entry(*row[1:])
+                sealed = self._seal(scope, kind, identifier, value, expires, lookup, cipher=cipher)
+                connection.execute("UPDATE entries SET ciphertext = ? WHERE rowid = ?", (sealed, rowid))
+                count += 1
+            generation = self._save_material(connection, replacement, fingerprint, self._realm,
+                                             row_key, self._lookup_key, self._review_key)
+            connection.execute("UPDATE vault_key SET fingerprint = ? WHERE id = 1", (fingerprint,))
+        self._fingerprint = fingerprint
+        self._generation = generation
+        self._cipher = cipher
+        return count
+
     def mask(self, scope: Scope, text: str) -> str:
         owner = self._scope_key(scope)
         if TOKEN_PREFIX in text:
@@ -397,8 +518,7 @@ class Vault:
             return text
 
         parts, offset = [], 0
-        with self._connection() as connection:
-            connection.execute("BEGIN IMMEDIATE")
+        with self._connection(write=True) as connection:
             now = _now()
             connection.execute("DELETE FROM entries WHERE expires <= ?", (now,))
             tokens: dict[str, str] = {}
@@ -442,8 +562,7 @@ class Vault:
         identifier = "file_" + os.urandom(16).hex()
         tokens = _protected_tokens(protected_text) if protected_text is not None else []
         content = FILE_RECORD_PREFIX + _json({"record": record, "tokens": tokens})
-        with self._connection() as connection:
-            connection.execute("BEGIN IMMEDIATE")
+        with self._connection(write=True) as connection:
             now = _now()
             connection.execute("DELETE FROM entries WHERE expires <= ?", (now,))
             self._renew_document_tokens(connection, owner, tokens, now)
@@ -467,9 +586,7 @@ class Vault:
     def _read_file(self, scope: Scope, identifier: str, *, renew_tokens: bool,
                    reference: bool = False, qualification: dict | None = None) -> dict:
         owner = self._scope_key(scope)
-        with self._connection() as connection:
-            if renew_tokens:
-                connection.execute("BEGIN IMMEDIATE")
+        with self._connection(write=renew_tokens) as connection:
             now = _now()
             content = self._retrieve(connection, owner, "file", identifier, now)
             if not content.startswith(FILE_RECORD_PREFIX):
