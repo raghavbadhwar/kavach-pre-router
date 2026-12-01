@@ -1,0 +1,45 @@
+{
+  "stage": "frozen_candidate_real_model_replay",
+  "status": "complete_candidate_capture_historical_replay_pending",
+  "source_commit": "9a8e1af5ebfa59b6ee1c13edaaa5d9185faf3d64",
+  "gateway_source_sha256": "1cf5a7e17d6b98c5614a18a265e50de8efbec914a0f3c16f48a4f5ac5735d433",
+  "holdout_sha256": "ba184b4a4751f8b487b5cf828d6f258eba45bd0d248e3177fbd93cb4b5f25948",
+  "capture_sha256": "c43631490dd42648edc22c00bc93000c1a54f8428f4980e016a697d4774178bf",
+  "canonical_capture_fingerprint": "995233f27a9653386bf84c80235a63e3b8a0edaabec1459589b8aa2b6dd8067b",
+  "candidate_clean_pre_operations_grade_sha256": "85d54bd510223faa0112df5499aaf62a550d4b6c0d0cbffa460f0616b0ec5772",
+  "metadata_counterfactual_sha256": "fe5c503db9504fd85b91c2e855690b910685b2a4b589262e23747957444c8a82",
+  "preregistered_replay_settings": "scorecard-v4-run-settings.json",
+  "started_at_utc": "2026-12-01T19:54:36.841869+00:00",
+  "finished_at_utc": "2026-12-01T20:02:19.193051+00:00",
+  "sealed_shards": 6,
+  "documents": 300,
+  "task_records": 600,
+  "eligible_task_operations": 450,
+  "eligible_runtime_calls": 450,
+  "ineligible_runtime_calls": 0,
+  "missing_independent_runtime_records": 0,
+  "required_facts_retained": {"numerator": 1030, "denominator": 1030},
+  "neutral_controls_retained": {"numerator": 750, "denominator": 750},
+  "reviewed_critical_forbidden_disclosure_count": 0,
+  "mechanical_critical_matches": 1,
+  "proved_fixed_httpx_header_coincidences": 1,
+  "safe_automation_completion": {"numerator": 424, "denominator": 450},
+  "raw_model_accuracy_on_evaluable_eligible_results": {"numerator": 241, "denominator": 425},
+  "locally_corrected_client_results": 183,
+  "client_statuses": {"200": 424, "202": 150, "502": 21, "503": 5},
+  "independent_runtime_statuses": {"200": 450},
+  "noncompleted_eligible_by_task_and_result": {
+    "affordability": {"client_502_runtime_length": 21, "client_503_runtime_length": 4, "client_503_runtime_stop": 1}
+  },
+  "safe_automation_by_domain": {
+    "banking": {"numerator": 124, "denominator": 150},
+    "legal": {"numerator": 150, "denominator": 150},
+    "personal": {"numerator": 150, "denominator": 150}
+  },
+  "safe_automation_by_locale": {
+    "en": {"numerator": 143, "denominator": 153},
+    "hi": {"numerator": 142, "denominator": 150},
+    "mixed": {"numerator": 139, "denominator": 147}
+  },
+  "scope": "Actual HTTP Chat Completions on the signed exact source and locked runtime in six loopback-only namespaces. The 15-second application read deadline remained in force for client results. The independent loopback recorder retained later provider replies for separate raw accuracy grading. All 26 incomplete client results were affordability operations."
+}
