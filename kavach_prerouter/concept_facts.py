@@ -68,6 +68,16 @@ OTHER_INCOME_MEASURE = re.compile(
     r"\b(?:income|salary|wages?|payroll)\s+(?:tax(?:es)?|fees?|deductions?|levy|refund|arrears)\b"
     r"|(?:आय|वेतन)\s+(?:पर\s+)?(?:कर|शुल्क|कटौती)", re.IGNORECASE,
 )
+_FILING_SUBJECT = r"(?:(?:the|इसका|यह)\s+)?(?:filing|दाखिला|प्रस्तुति)"
+_FILING_PAST_EN = r"(?:occurred|was (?:completed|registered)|took place)"
+_FILING_PAST_HI = r"(?:हुआ|हुई|हो गई)"
+_AFFIRMED_FILING_EVENT = re.compile(
+    rf"{_FILING_SUBJECT}\s+{_FILING_PAST_EN}\s+(?:on\s+)?\x02"
+    rf"|(?:on\s+)?\x02\s*,?\s+{_FILING_SUBJECT}\s+{_FILING_PAST_EN}"
+    rf"|{_FILING_SUBJECT}\s+\x02\s+(?:को\s+)?{_FILING_PAST_HI}"
+    rf"|\x02\s+को\s+{_FILING_SUBJECT}\s+{_FILING_PAST_HI}",
+    re.IGNORECASE,
+)
 
 
 def _banking_role(
@@ -132,4 +142,6 @@ def bind_concepts(segment: str, domain: str, literal: re.Pattern) -> tuple[str, 
         )
     else:
         role = _legal_role(terms)
+        if role is None and _AFFIRMED_FILING_EVENT.fullmatch(clause.before + "\x02" + clause.after):
+            role = "filing_date"
     return (role, clause) if role else None

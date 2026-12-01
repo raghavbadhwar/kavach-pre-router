@@ -74,6 +74,33 @@ def test_different_payroll_measure_cannot_fill_monthly_income():
         Policy.from_env().project(source, "banking", "affordability")
 
 
+@pytest.mark.parametrize("source", [
+    "Official intake / पावती\nFiling 2032-11-09 को हुई।\nउत्तर की अंतिम date 2032-12-18 है।",
+    "दाखिला date 9 November 2032 है। Response deadline 18 December 2032 है।",
+    "Filing की दिनांक 9 नवंबर 2032 है। आखिरी date 18 दिसंबर 2032 है।",
+    "The registry lists the latest action. On 9 November 2032 the filing was completed. "
+    "जवाब की अंतिम तारीख 18 December 2032 है।",
+])
+def test_bilingual_legal_act_and_date_roles_bind_separately(source):
+    policy = Policy.from_env()
+    assert json.loads(policy.project(source, "legal", "deadline")) == {
+        "filing_date": "2032-11-09", "deadline_date": "2032-12-18",
+    }
+    assert json.loads(policy.project(source, "legal", "filing-status")) == {"filing_date": "2032-11-09"}
+
+
+@pytest.mark.parametrize("source", [
+    "Filing 2032-11-09 को नहीं हुई।",
+    "Filing 2032-11-09 तक होगी।",
+    "Filing reference 2032-11-09 को logged हुई।",
+    "दूसरे मामले का दाखिला date 9 November 2032 है।",
+    "दाखिला date 9 November 2032 है। दाखिला date 11 November 2032 है।",
+])
+def test_bilingual_role_labels_still_require_affirmation_and_one_relevant_value(source):
+    with pytest.raises(ReviewRequired):
+        Policy.from_env().project(source, "legal", "filing-status")
+
+
 def test_lexical_spans_keep_bilingual_source_offsets():
     text = "Clerk ने १३  को रिकॉर्ड दर्ज किया।"
     words = lexical_spans(text)

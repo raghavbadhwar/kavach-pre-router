@@ -123,12 +123,14 @@ ROLE_PATTERNS = {
         r"(?:registry|court|tribunal)\s+acknowledged\s+receipt\s+of\s+(?:the\s+)?"
         r"(?:petition|filing|submission|application)",
         r"(?:दाखिल|दायर)\s+(?:की\s+गई|हो\s+चुकी|हुई|हुआ|किया(?:\s+गया)?)",
-        r"(?:दाखिला|दाखिले|प्रस्तुति|दायर करने)\s+(?:की\s+)?(?:दिनांक|तिथि|तारीख)",
+        r"(?:दाखिला|दाखिले|प्रस्तुति|दायर करने)\s+(?:की\s+)?(?:दिनांक|तिथि|तारीख|date)",
+        r"filing\s+(?:की\s+)?(?:दिनांक|तिथि|तारीख)",
     ),
     "deadline_date": (
         r"(?:reply|answer|response|documents?)\s+(?:must|shall)\s+"
         r"(?:(?:be\s+)?(?:filed|submitted|received)|(?:reach|arrive)(?:\s+(?:the\s+)?(?:court|registry))?)\s+by",
-        r"(?:उत्तर|जवाब)(?:\s+(?:देने|भेजने))?\s+की\s+(?:अंतिम|आखिरी)\s+(?:तिथि|तारीख|दिनांक|दिन)",
+        r"(?:उत्तर|जवाब)(?:\s+(?:देने|भेजने))?\s+की\s+(?:अंतिम|आखिरी)\s+(?:तिथि|तारीख|दिनांक|दिन|date)",
+        r"(?:अंतिम|आखिरी)\s+date",
         r"समय\s*(?:सीमा|सीमा की तारीख)",
     ),
     "appointment_date": (
