@@ -115,3 +115,23 @@ def test_high_weighted_total_does_not_qualify_when_latency_target_fails():
     assert report["required_targets"]["added_p95_at_most_50_ms"] is False
     assert report["required_targets"]["neutral_retention_at_least_98_percent"] is True
     assert report["status"] == "below_target"
+
+
+def test_replay_shards_reject_overlap_and_preserve_settings():
+    from evaluation.qualification.score import merge_captures
+
+    setup = {
+        "case_sha256": "test-only", "case_count": 2, "case_task_count": 2, "profile": "high-assurance",
+        "source_commit": "test-revision", "model": "test-model", "model_provenance": {}, "workers": 2,
+        "runtime_threads": 2, "requested_gateway_provider_read_timeout_seconds": 120,
+        "model_requests": 1, "started_at_utc": "2031-01-04", "finished_at_utc": "2031-01-04",
+    }
+    one = {**setup, "shard": {"index": 0, "count": 2}, "results": [{"case_id": "test-one"}]}
+    two = {**setup, "shard": {"index": 1, "count": 2}, "results": [{"case_id": "test-two"}]}
+    merged = merge_captures([one, two])
+    assert merged["model_requests"] == 2
+    assert merged["shard"] == {"indices": [0, 1], "count": 2}
+    with pytest.raises(ValueError):
+        merge_captures([one, one])
+    with pytest.raises(ValueError):
+        merge_captures([one, {**two, "runtime_threads": 4}])

@@ -92,3 +92,11 @@ mechanical scorer cannot resolve. Each record names `case_id`, `task`,
 checking the protected source. The state can be `direct`, `inferred` or
 `unresolved`. The final report keeps the model's original answer and the
 validated client outcome as separate measurements.
+
+For long CPU runs, replay shards with `--shard INDEX/COUNT` using zero-based
+indices. A shard keeps both tasks from every included case and verifies the
+complete holdout commitment before selecting cases. Pass the recorded
+outputs together to `--replay` in the scoring command. The scorer rejects
+incompatible settings and duplicate shard indices. Any missing cases remain
+unverified. Use `--holdout-version v2` to require the current commitment
+explicitly. V1 is retired and released for regression work.
