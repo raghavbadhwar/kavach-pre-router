@@ -2,7 +2,7 @@
 
 import base64
 import binascii
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable
 import json
 import math
 import re
@@ -353,22 +353,27 @@ def prepare(path: str, payload: dict, mask: TextTransform, resolve_file: TextTra
     return output
 
 
-def _restore_tree(value, restore):
+def _restore_tree(value, restore, depth=0):
+    if depth > 32:
+        raise _upstream()
     if isinstance(value, dict):
         result = {}
+        function = value.get("type") == "function_call" or (
+            isinstance(value.get("name"), str) and value.keys() <= {"name", "arguments"}
+        )
         for key, item in value.items():
             restored_key = restore(key)
             if restored_key in result:
                 raise _upstream()
-            if key == "arguments":
+            if key == "arguments" and function:
                 result[restored_key] = _serialized(item, restore, outbound=False, arguments=True)
             elif key == "output" and value.get("type") == "function_call_output":
                 result[restored_key] = _serialized(item, restore, outbound=False)
             else:
-                result[restored_key] = _restore_tree(item, restore)
+                result[restored_key] = _restore_tree(item, restore, depth + 1)
         return result
     if isinstance(value, list):
-        return [_restore_tree(item, restore) for item in value]
+        return [_restore_tree(item, restore, depth + 1) for item in value]
     return _json(value, restore, outbound=False)
 
 
@@ -428,3 +433,282 @@ def restore_response(path: str, payload: dict, restore: TextTransform) -> dict:
     else:
         raise _upstream()
     return _restore_tree(payload, restore)
+
+
+_PLACEHOLDER_PREFIX = "<KAVACH_"
+_HEX_PREFIX = re.compile(r"[0-9a-f]{0,32}\Z")
+_MAX_STREAM_EVENT = 1_000_000
+
+
+class _TextChunks:
+    def __init__(self, restore):
+        self.restore = restore
+        self.pending = ""
+
+    def feed(self, text):
+        if not isinstance(text, str):
+            raise _upstream()
+        combined = self.pending + text
+        tail_index = combined.rfind("<")
+        self.pending = ""
+        if tail_index >= 0:
+            tail = combined[tail_index:]
+            if _PLACEHOLDER_PREFIX.startswith(tail) or (
+                tail.startswith(_PLACEHOLDER_PREFIX) and
+                _HEX_PREFIX.fullmatch(tail[len(_PLACEHOLDER_PREFIX):])
+            ):
+                self.pending = tail
+                combined = combined[:tail_index]
+        return self.restore(combined)
+
+    def finish(self):
+        if self.pending.startswith(_PLACEHOLDER_PREFIX):
+            raise _upstream()
+        pending, self.pending = self.pending, ""
+        return self.restore(pending)
+
+
+class _Arguments:
+    def __init__(self):
+        self.chunks = []
+        self.length = 0
+
+    def add(self, fragment):
+        if not isinstance(fragment, str) or self.length + len(fragment) > _MAX_STREAM_EVENT:
+            raise _upstream()
+        self.chunks.append(fragment)
+        self.length += len(fragment)
+
+    def finish(self, restore):
+        return _serialized("".join(self.chunks), restore, outbound=False, arguments=True)
+
+
+def _index(value):
+    if type(value) is not int or not 0 <= value <= 10_000:
+        raise _upstream()
+    return value
+
+
+class _ChatChunks:
+    def __init__(self, restore):
+        self.restore = restore
+        self.text = {}
+        self.arguments = {}
+
+    def transform(self, frame):
+        choices = frame.get("choices")
+        if not isinstance(choices, list):
+            raise _upstream()
+        output = []
+        for choice in choices:
+            if not isinstance(choice, dict) or not isinstance(choice.get("delta"), dict):
+                raise _upstream()
+            index = _index(choice.get("index"))
+            source = choice["delta"]
+            delta = _restore_tree({key: item for key, item in source.items()
+                                   if key not in ("content", "refusal", "tool_calls")}, self.restore)
+            for field in ("content", "refusal"):
+                value = source.get(field)
+                if value is not None:
+                    key = (index, field)
+                    if key not in self.text:
+                        self.text[key] = _TextChunks(self.restore)
+                    delta[field] = self.text[key].feed(value)
+                elif field in source:
+                    delta[field] = None
+
+            calls = self.tool_calls(index, source.get("tool_calls", []))
+            if choice.get("finish_reason") is not None:
+                for field in ("content", "refusal"):
+                    pending = self.text.pop((index, field), None)
+                    if pending and (tail := pending.finish()):
+                        delta[field] = (delta.get(field) or "") + tail
+                for key in [key for key in self.arguments if key[0] == index]:
+                    call_index = key[1]
+                    arguments = self.arguments.pop(key).finish(self.restore)
+                    call = calls.setdefault(call_index, {"index": call_index})
+                    call.setdefault("function", {})["arguments"] = arguments
+            if calls or "tool_calls" in source:
+                delta["tool_calls"] = list(calls.values())
+            output.append({
+                **_restore_tree({key: item for key, item in choice.items() if key != "delta"}, self.restore),
+                "delta": delta,
+            })
+        envelope = _restore_tree({key: item for key, item in frame.items() if key != "choices"}, self.restore)
+        return {**envelope, "choices": output}
+
+    def tool_calls(self, index, source):
+        if not isinstance(source, list):
+            raise _upstream()
+        calls = {}
+        for call in source:
+            if not isinstance(call, dict):
+                raise _upstream()
+            call_index = _index(call.get("index"))
+            if call_index in calls:
+                raise _upstream()
+            mapped = _restore_tree({key: item for key, item in call.items() if key != "function"}, self.restore)
+            function = call.get("function")
+            if function is not None:
+                if not isinstance(function, dict):
+                    raise _upstream()
+                mapped["function"] = _restore_tree(
+                    {key: item for key, item in function.items() if key != "arguments"}, self.restore
+                )
+                if "arguments" in function:
+                    key = (index, call_index)
+                    if key not in self.arguments:
+                        self.arguments[key] = _Arguments()
+                    self.arguments[key].add(function["arguments"])
+                    mapped["function"]["arguments"] = ""
+            calls[call_index] = mapped
+        return calls
+
+
+_RESPONSE_TEXT_FIELDS = {"response.output_text": "text", "response.refusal": "refusal"}
+_RESPONSE_PASSTHROUGH = {
+    "response.created", "response.in_progress", "response.queued",
+    "response.output_item.added", "response.output_item.done",
+    "response.content_part.added", "response.content_part.done",
+}
+
+
+class _ResponsesChunks:
+    def __init__(self, restore):
+        self.restore = restore
+        self.text = {}
+        self.arguments = {}
+        self.sequence = 0
+        self.finished = False
+
+    def transform(self, frame):
+        event = frame.get("type")
+        if self.finished or not isinstance(event, str):
+            raise _upstream()
+        stem, _, state = event.rpartition(".")
+        if stem in _RESPONSE_TEXT_FIELDS and state in ("delta", "done"):
+            yield from self.transform_text(frame, stem, state)
+        elif stem == "response.function_call_arguments" and state in ("delta", "done"):
+            yield from self.transform_arguments(frame, stem, state)
+        elif event in _RESPONSE_PASSTHROUGH:
+            yield self.map_frame(frame)
+        elif event in ("response.completed", "response.incomplete"):
+            if self.arguments or any(buffer.pending for buffer in self.text.values()):
+                raise _upstream()
+            response = restore_response(RESPONSES, frame.get("response"), self.restore)
+            yield {**self.map_frame(frame, ("response",)), "response": response}
+            self.finished = True
+        else:
+            raise _upstream()
+
+    def transform_text(self, frame, stem, state):
+        key = (stem, _index(frame.get("output_index")), _index(frame.get("content_index")))
+        if state == "delta":
+            if key not in self.text:
+                self.text[key] = _TextChunks(self.restore)
+            delta = self.text[key].feed(frame.get("delta"))
+            yield {**self.map_frame(frame, ("delta",)), "delta": delta}
+            return
+        field = _RESPONSE_TEXT_FIELDS[stem]
+        if not isinstance(frame.get(field), str):
+            raise _upstream()
+        mapped = self.map_frame(frame)
+        pending = self.text.pop(key, None)
+        if pending and (tail := pending.finish()):
+            yield {**{key: item for key, item in mapped.items() if key != field}, "type": stem + ".delta", "delta": tail}
+        yield mapped
+
+    def transform_arguments(self, frame, stem, state):
+        key = _index(frame.get("output_index"))
+        if state == "delta":
+            if key not in self.arguments:
+                self.arguments[key] = _Arguments()
+            self.arguments[key].add(frame.get("delta"))
+            return
+        actual = _serialized(frame.get("arguments"), self.restore, outbound=False, arguments=True)
+        mapped = self.map_frame(frame, ("arguments",))
+        pending = self.arguments.pop(key, None)
+        if pending:
+            from_deltas = pending.finish(self.restore)
+            if _loads(from_deltas) != _loads(actual):
+                raise _upstream()
+            yield {**mapped, "type": stem + ".delta", "delta": actual}
+        yield {**mapped, "arguments": actual}
+
+    def map_frame(self, frame, omit=()):
+        selected = {key: item for key, item in frame.items() if key not in omit}
+        item = selected.get("item")
+        if (
+            selected.get("type") == "response.output_item.added"
+            and isinstance(item, dict) and item.get("type") == "function_call"
+            and item.get("arguments") == ""
+        ):
+            selected["item"] = {key: value for key, value in item.items() if key != "arguments"}
+            mapped = _restore_tree(selected, self.restore)
+            mapped["item"]["arguments"] = ""
+            return mapped
+        return _restore_tree(selected, self.restore)
+
+
+async def _events(lines):
+    name = None
+    data = []
+    length = 0
+    async for line in lines:
+        if not line:
+            if data:
+                yield name, "\n".join(data)
+            name, data, length = None, [], 0
+            continue
+        field, _, value = line.partition(":")
+        value = value.removeprefix(" ")
+        if field == "data":
+            length += len(value)
+            if length > _MAX_STREAM_EVENT:
+                raise _upstream()
+            data.append(value)
+        elif field == "event":
+            name = value
+    if data:
+        raise _upstream()
+
+
+def _sse(payload, *, event=None):
+    data = json.dumps(payload, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
+    prefix = f"event: {event}\n" if event else ""
+    return f"{prefix}data: {data}\n\n".encode()
+
+
+async def stream_response(path: str, lines: AsyncIterator[str], restore: TextTransform) -> AsyncIterator[bytes]:
+    """Restore SSE without releasing partial placeholders or function-argument JSON."""
+    if path not in (CHAT, RESPONSES):
+        raise _upstream()
+    chat = _ChatChunks(restore) if path == CHAT else None
+    responses = _ResponsesChunks(restore) if path == RESPONSES else None
+    async for name, data in _events(lines):
+        if data == "[DONE]":
+            if chat and not chat.arguments and not chat.text:
+                yield b"data: [DONE]\n\n"
+                return
+            if responses and responses.finished:
+                return
+            raise _upstream()
+        try:
+            frame = _loads(data)
+        except (ValueError, RecursionError):
+            raise _upstream() from None
+        if not isinstance(frame, dict):
+            raise _upstream()
+        if chat:
+            if name not in (None, "message"):
+                raise _upstream()
+            yield _sse(chat.transform(frame))
+        else:
+            if name not in (None, "message", frame.get("type")):
+                raise _upstream()
+            for restored in responses.transform(frame):
+                restored["sequence_number"] = responses.sequence
+                responses.sequence += 1
+                yield _sse(restored, event=restored["type"])
+    if chat or not responses.finished:
+        raise _upstream()
