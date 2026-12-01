@@ -246,3 +246,9 @@ bash /workspace/scratch/kavach-v8b-public-packaging/run-public.sh \
 Continue on `qual/industry-integration` from frozen V8b. Keep one gateway, one vault and one provider sender. Use the existing acceptance commands for the offline request path, scoped persistence and recovery, protocol matrix, and officer workflow. Add independently held-out healthcare and employee identifier cases and a signed software inventory. The authenticated application namespace is additive and preserves access to legacy vault and review records.
 
 Keep the completed V8b evidence bound to its original commit. The expanded final candidate must rerun affected checks before release. Run focused tests after each repair and one mandatory whole-release replay at freeze. Preserve measured results and report performance and size comparisons only on named matched baselines.
+
+### Combined industry candidate
+
+The V8b comparison finished 28,816 pairs over 1,800.061 seconds with zero unexpected results. Added p95 was 25.247 ms and p99 44.161 ms. Its actual-model comparison was superseded by the requested combined industry release.
+
+The combined candidate is `ad08921f1adc39c333f72615fb6bb2dd14d8efe0`. It adds signed application scoping, typed healthcare and employee protection in the existing vault, and a signed CycloneDX inventory. The V9 fixture commitment is `db22d58a0a2ecca4f92c29e06dd8b6eb6969786a0720da88d569b8a1215272cd`. Signed staging uses `/workspace/scratch/kavach-v9b-transfer.Z35tXU7R/runtime` and descriptor `904133bb493df581a0f1f8edcc619c8bdf74109973a474ce01104c35cbf37cd7`. One focused verification passed 40 tests before candidate freeze. Public tests retained two incidental MaskFlow neutral masks in their report. The private industry corpus and independent V9 results remain pending.
