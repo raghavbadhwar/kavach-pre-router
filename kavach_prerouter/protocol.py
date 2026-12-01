@@ -17,6 +17,7 @@ EMBEDDINGS = "/v1/embeddings"
 MODELS = "/v1/models"
 _SYMBOL = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}\Z")
 _TOOL = re.compile(r"[A-Za-z0-9_-]{1,64}\Z")
+_JSON_LITERAL = re.compile(r'"(?:[^"\\]|\\.)*"')
 TextTransform = Callable[[str], str]
 
 
@@ -103,10 +104,23 @@ def _serialized(value, transform, *, outbound, arguments=False):
         raise (_invalid() if outbound else _upstream()) from None
     if arguments and not isinstance(parsed, dict):
         raise _invalid() if outbound else _upstream()
-    result = _json(parsed, transform, outbound=outbound)
-    if result == parsed:
+    mapped_text = {}
+
+    def track(text):
+        if text not in mapped_text:
+            mapped_text[text] = transform(text)
+        return mapped_text[text]
+
+    if _json(parsed, track, outbound=outbound) == parsed:
         return value
-    return json.dumps(result, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
+
+    def replacement(match):
+        literal = match.group()
+        original = json.loads(literal)
+        mapped = mapped_text[original]
+        return literal if mapped == original else json.dumps(mapped, ensure_ascii=False)
+
+    return _JSON_LITERAL.sub(replacement, value)
 
 
 def _content(value, role, transform, resolve_file, *, responses=False):
@@ -119,8 +133,11 @@ def _content(value, role, transform, resolve_file, *, responses=False):
         kind = part.get("type")
         expected_text = "output_text" if role == "assistant" else "input_text"
         if kind == (expected_text if responses else "text"):
-            _shape(part, ("type", "text"))
-            parts.append({"type": kind, "text": _text(part["text"], transform)})
+            metadata = ("annotations", "logprobs") if responses and role == "assistant" else ()
+            _shape(part, ("type", "text"), metadata)
+            if any(part[field] != [] for field in metadata if field in part):
+                raise _invalid()
+            parts.append({**part, "text": _text(part["text"], transform)})
         elif role == "user" and kind == ("input_file" if responses else "file"):
             if responses:
                 _shape(part, ("type", "file_id"))
@@ -168,7 +185,11 @@ def _chat_messages(value, transform, resolve_file):
             if "tool_call_id" not in message or "tool_calls" in message or "content" not in message:
                 raise _invalid()
             sanitized["tool_call_id"] = _symbol(message["tool_call_id"], transform)
-            sanitized["content"] = _serialized(message["content"], transform, outbound=True)
+            content = message["content"]
+            sanitized["content"] = (
+                _serialized(content, transform, outbound=True) if isinstance(content, str)
+                else _content(content, role, transform, resolve_file)
+            )
         else:
             if "tool_call_id" in message or ("tool_calls" in message and role != "assistant"):
                 raise _invalid()
@@ -185,6 +206,17 @@ def _chat_messages(value, transform, resolve_file):
     return messages
 
 
+def _response_item_metadata(item, transform):
+    metadata = {}
+    if "id" in item:
+        metadata["id"] = _symbol(item["id"], transform)
+    if "status" in item:
+        if item["status"] not in ("in_progress", "completed", "incomplete"):
+            raise _invalid()
+        metadata["status"] = item["status"]
+    return metadata
+
+
 def _responses_input(value, transform, resolve_file):
     if isinstance(value, str):
         return transform(value)
@@ -194,28 +226,38 @@ def _responses_input(value, transform, resolve_file):
             raise _invalid()
         kind = item.get("type", "message")
         if kind == "message":
-            _shape(item, ("role", "content"), ("type",))
+            _shape(item, ("role", "content"), ("type", "id", "status"))
             role = item["role"]
             if role not in ("system", "developer", "user", "assistant"):
                 raise _invalid()
-            items.append({**item, "content": _content(item["content"], role, transform, resolve_file, responses=True)})
+            if role != "assistant" and ("id" in item or "status" in item):
+                raise _invalid()
+            items.append({
+                **item,
+                **_response_item_metadata(item, transform),
+                "content": _content(item["content"], role, transform, resolve_file, responses=True),
+            })
         elif kind == "function_call":
-            _shape(item, ("type", "call_id", "name", "arguments"), ("id",))
+            _shape(item, ("type", "call_id", "name", "arguments"), ("id", "status"))
             mapped = {
                 **item,
+                **_response_item_metadata(item, transform),
                 "call_id": _symbol(item["call_id"], transform),
                 "name": _symbol(item["name"], transform, _TOOL),
                 "arguments": _serialized(item["arguments"], transform, outbound=True, arguments=True),
             }
-            if "id" in mapped:
-                mapped["id"] = _symbol(mapped["id"], transform)
             items.append(mapped)
         elif kind == "function_call_output":
-            _shape(item, ("type", "call_id", "output"))
+            _shape(item, ("type", "call_id", "output"), ("id", "status"))
+            content = item["output"]
             items.append({
                 **item,
+                **_response_item_metadata(item, transform),
                 "call_id": _symbol(item["call_id"], transform),
-                "output": _serialized(item["output"], transform, outbound=True),
+                "output": (
+                    _serialized(content, transform, outbound=True) if isinstance(content, str)
+                    else _content(content, "user", transform, resolve_file, responses=True)
+                ),
             })
         else:
             raise _invalid()
@@ -313,12 +355,19 @@ def _settings(payload, output):
 
 def prepare(path: str, payload: dict, mask: TextTransform, resolve_file: TextTransform) -> dict:
     """Construct an outbound object from supported fields, masking caller text."""
+    def outbound_text(value):
+        try:
+            value.encode("utf-8")
+        except UnicodeError:
+            raise _invalid() from None
+        return mask(value)
+
     common = ("stream", "temperature", "top_p", "tools", "tool_choice", "parallel_tool_calls", "store")
     if path == CHAT:
         _shape(payload, ("model", "messages"), (*common, "max_tokens", "max_completion_tokens", "n", "response_format", "stream_options"))
-        output = {"messages": _chat_messages(payload["messages"], mask, resolve_file)}
+        output = {"messages": _chat_messages(payload["messages"], outbound_text, resolve_file)}
         if "response_format" in payload:
-            output["response_format"] = _response_format(payload["response_format"], mask, responses=False)
+            output["response_format"] = _response_format(payload["response_format"], outbound_text, responses=False)
         if "stream_options" in payload:
             options = _shape(payload["stream_options"], ("include_usage",))
             if payload.get("stream") is not True or type(options["include_usage"]) is not bool:
@@ -326,17 +375,17 @@ def prepare(path: str, payload: dict, mask: TextTransform, resolve_file: TextTra
             output["stream_options"] = options.copy()
     elif path == RESPONSES:
         _shape(payload, ("model", "input"), (*common, "instructions", "text", "max_output_tokens"))
-        output = {"input": _responses_input(payload["input"], mask, resolve_file)}
+        output = {"input": _responses_input(payload["input"], outbound_text, resolve_file)}
         if "instructions" in payload:
-            output["instructions"] = _text(payload["instructions"], mask)
+            output["instructions"] = _text(payload["instructions"], outbound_text)
         if "text" in payload:
             text = _shape(payload["text"], ("format",))
-            output["text"] = {"format": _response_format(text["format"], mask, responses=True)}
+            output["text"] = {"format": _response_format(text["format"], outbound_text, responses=True)}
     elif path == EMBEDDINGS:
         _shape(payload, ("model", "input"), ("dimensions", "encoding_format"))
         value = payload["input"]
-        output = {"input": mask(value) if isinstance(value, str) else [
-            _text(item, mask) for item in _array(value)
+        output = {"input": outbound_text(value) if isinstance(value, str) else [
+            _text(item, outbound_text) for item in _array(value)
         ]}
         if "encoding_format" in payload:
             if payload["encoding_format"] not in ("float", "base64"):
@@ -344,12 +393,12 @@ def prepare(path: str, payload: dict, mask: TextTransform, resolve_file: TextTra
             output["encoding_format"] = payload["encoding_format"]
     else:
         raise _invalid()
-    output["model"] = _symbol(payload["model"], mask)
+    output["model"] = _symbol(payload["model"], outbound_text)
     _settings(payload, output)
     if "tools" in payload:
-        output["tools"] = _tools(payload["tools"], mask, responses=path == RESPONSES)
+        output["tools"] = _tools(payload["tools"], outbound_text, responses=path == RESPONSES)
     if "tool_choice" in payload:
-        output["tool_choice"] = _tool_choice(payload["tool_choice"], mask, responses=path == RESPONSES)
+        output["tool_choice"] = _tool_choice(payload["tool_choice"], outbound_text, responses=path == RESPONSES)
     return output
 
 
@@ -367,7 +416,7 @@ def _restore_tree(value, restore, depth=0):
                 raise _upstream()
             if key == "arguments" and function:
                 result[restored_key] = _serialized(item, restore, outbound=False, arguments=True)
-            elif key == "output" and value.get("type") == "function_call_output":
+            elif key == "output" and value.get("type") == "function_call_output" and isinstance(item, str):
                 result[restored_key] = _serialized(item, restore, outbound=False)
             else:
                 result[restored_key] = _restore_tree(item, restore, depth + 1)

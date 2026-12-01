@@ -82,7 +82,7 @@ class StructuredTests(unittest.TestCase):
         reply = {"choices": [{"message": transformed["messages"][1]}]}
         restored = restore_response(CHAT, reply, restore)
         restored_arguments = restored["choices"][0]["message"]["tool_calls"][0]["function"]["arguments"]
-        self.assertEqual(json.loads(restored_arguments), json.loads(arguments))
+        self.assertEqual(restored_arguments, arguments)
 
     def test_responses_file_and_tool_output(self):
         request = {
@@ -102,6 +102,25 @@ class StructuredTests(unittest.TestCase):
         self.assertEqual(transformed["input"][0]["content"][1]["file_id"], "file-upstream")
         restored = restore_response(RESPONSES, {"output": transformed["input"][1:]}, restore)
         self.assertEqual(restored["output"][1]["output"], RAW)
+
+    def test_responses_accepts_scoped_previous_output_items(self):
+        request = {
+            "model": "kavach-echo",
+            "input": [
+                {"type": "message", "role": "assistant", "id": "msg-1", "status": "completed", "content": [
+                    {"type": "output_text", "text": RAW, "annotations": [], "logprobs": []},
+                ]},
+                {"type": "function_call", "name": "lookup", "call_id": "call-1", "id": "fc-1", "status": "completed",
+                 "arguments": '{"value":"TESTA1234A"}'},
+                {"type": "function_call_output", "call_id": "call-1", "output": [
+                    {"type": "input_text", "text": RAW},
+                    {"type": "input_file", "file_id": "file-auth"},
+                ]},
+            ],
+        }
+        sanitized = prepare(RESPONSES, request, mask, lambda _: "file-upstream")
+        self.assertNotIn(RAW, json.dumps(sanitized))
+        self.assertEqual(sanitized["input"][2]["output"][1]["file_id"], "file-upstream")
 
     def test_rejects_unchecked_fields_and_nontext_embeddings(self):
         for path, data in (
