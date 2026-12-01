@@ -1,0 +1,129 @@
+{
+  "blind_fixture_egress_trace_sha256": "e3dd387584398091a1778755d6b86d0fa0c9164e631faf77ace1d6b2301ecb64",
+  "candidate_commit": "fbf89e3a8a8daa907c8c469a808871dac1445d40",
+  "candidate_pairs_exact_positive_wide_control": 7,
+  "candidate_pairs_same_narrow_provider_body": 7,
+  "candidate_pairs_with_four_attempts": 7,
+  "capture_sha256": "5dcb6b717aecd505363174edc9206e291e3ca52b9137574c11c288ab6d61e69e",
+  "computed_fixture_continuation": false,
+  "counts": {
+    "attempts": 386,
+    "automatic": 386,
+    "automatic_critical_findings": 0,
+    "client_correct": 0,
+    "closed": 386,
+    "completed": 0,
+    "eligible_dispatched": 386,
+    "executed_safe": 0,
+    "held": 214,
+    "ineligible_dispatched": 0,
+    "locally_corrected": 0,
+    "metadata_coincidences": 0,
+    "model_confirmed": 0,
+    "model_correct": 0,
+    "model_evaluable": 0,
+    "model_executed": 0,
+    "neutral": 632,
+    "neutral_retained": 632,
+    "records": 600,
+    "required": 845,
+    "required_retained": 845,
+    "safe": 450,
+    "semantic_correction": 0,
+    "tasks": 600,
+    "unchecked": 0
+  },
+  "custody_receipt_sha256": "f790f4b73b3e2d1bc67d7ae15418bb8717c2ea5b28586043d4f2319d9b885459",
+  "deployment_sha256": "0c6430ed32e533dd50f4b7bd7e22ff7a56548a5e958686ca4ad9bdcfa99dc842",
+  "document_candidate_pairs": 9,
+  "eligible_by_stratum": {
+    "affordability": {
+      "denominator": 65,
+      "numerator": 51
+    },
+    "banking": {
+      "denominator": 150,
+      "numerator": 119
+    },
+    "deadline": {
+      "denominator": 65,
+      "numerator": 55
+    },
+    "en": {
+      "denominator": 154,
+      "numerator": 154
+    },
+    "filing-status": {
+      "denominator": 85,
+      "numerator": 85
+    },
+    "hi": {
+      "denominator": 148,
+      "numerator": 148
+    },
+    "legal": {
+      "denominator": 150,
+      "numerator": 140
+    },
+    "mixed": {
+      "denominator": 148,
+      "numerator": 84
+    },
+    "payment-summary": {
+      "denominator": 85,
+      "numerator": 68
+    },
+    "personal": {
+      "denominator": 150,
+      "numerator": 127
+    },
+    "reminder": {
+      "denominator": 85,
+      "numerator": 71
+    },
+    "schedule": {
+      "denominator": 65,
+      "numerator": 56
+    }
+  },
+  "eligible_correct_closed": 386,
+  "eligible_fixture_ceiling": 0.8577777777777778,
+  "eligible_shortfall": 19,
+  "formal_authorization": "stopped_at_required_eligibility_ceiling",
+  "gateway_source_sha256": "4c23a9a264845c23a1ac9bff37a3aca4b45233f59dfcb827e5aed1f88da13d6c",
+  "grade_sha256": {
+    "mechanical": "3ce60e9da66e661a259073f081664cb74d4f974c70583388bb6e87fe9a655eb9",
+    "metadata-reviewed": "3ce60e9da66e661a259073f081664cb74d4f974c70583388bb6e87fe9a655eb9"
+  },
+  "holdout_sha256": "277288f2a0f34b8da89f6588d95c21daa2eca087d41d7a65dd26c3dd2a4ee9a7",
+  "isolated_fixture_namespace": {
+    "host_namespace": "net:[4026531833]",
+    "interfaces_up": [
+      "lo"
+    ],
+    "ipv4_routes": [
+      "127.0.0.0/8",
+      "127.0.0.1",
+      "127.255.255.255"
+    ],
+    "ipv6_routes": [
+      "::1"
+    ],
+    "isolated_namespace": "net:[4026532387]",
+    "non_loopback_tcp": {
+      "192.0.2.1": "ENETUNREACH",
+      "2001:db8::1": "ENETUNREACH"
+    }
+  },
+  "observed_socket_attempts": {
+    "non_loopback": 0,
+    "traced_processes_and_threads": 522,
+    "unresolved": 0
+  },
+  "preregistered_settings_sha256": "226aa5d008a94d247509356dbcf3dc5e1427bc15a22874b561b82f08a1b42232",
+  "required_gate_review_status": "pass",
+  "same_front_door_metadata_proof_sha256": "6b6c74334c5998bd32697b7d612c60b29f5fc06ab6f11a839a0bce96cfe808a4",
+  "scope": "Actual signed frontend wire, structural fixture only. No formal sustained latency run or blind real-model invocation started.",
+  "stage": "V6_first_blind_exact_signed_fixture_no_real_model",
+  "status": "below_target_at_preregistered_fixture_screen"
+}
