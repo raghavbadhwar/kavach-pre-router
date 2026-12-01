@@ -1184,6 +1184,9 @@ class Policy:
                 or (domain == "legal" and (any(field == "filing_date" for field, _ in clues)
                     or (proof and proof[0] == "filing_date"))
                     and PENDING_FILING.search(segment))
+                or (domain == "legal" and "deadline_date" in required
+                    and any(field == "deadline_date" for field, _ in clues)
+                    and concept_facts.ambiguous_deadline_subject(segment, DATE_VALUE))
             ):
                 raise ReviewRequired
             if not event and not proof and _is_header(segment, clues):
