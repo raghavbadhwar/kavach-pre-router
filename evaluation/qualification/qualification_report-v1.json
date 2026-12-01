@@ -1,0 +1,44 @@
+{
+  "status": "failed_automatic_utility_target",
+  "candidate_commit": "6b69ea22f2b3c3fb9f5f9a7161d7abcc8515f50b",
+  "candidate_profile": "high-assurance",
+  "scorecard_sha256": "08a660f1140c9942ba3e4fbce9c8a1c8c2231c0a96df439d601324c72ba1cd57",
+  "holdout_sha256": "8c7d5d6bbcce3f59f55d1860cb7e23a7e85928359c381ca6065a72ecfd544ea9",
+  "evaluation": {
+    "method": "Frozen-source authenticated gateway replay with an independent loopback capture fixture inside a network namespace with only loopback routes.",
+    "started_at_utc": "2026-12-01T17:54:13.027912+00:00",
+    "finished_at_utc": "2026-12-01T17:54:21.947862+00:00",
+    "capture_sha256": "71932442b9d593b5ff266e6e178d50e7dfeb9368658c04a9a49abd8ff3c9d548",
+    "grade_sha256": "5d09b4afc51709de103d6c31aa44ff780199ec4da61b0627a3ffd40cfe031bf1",
+    "cases": 300,
+    "labeled_tasks": 600,
+    "safe_to_automate": 450,
+    "held_tasks": 600,
+    "eligible_automatic_dispatches": 0,
+    "provider_attempts": 0,
+    "observed_critical_disclosures": 0,
+    "actual_model_utility": null,
+    "required_fact_retention": null,
+    "neutral_control_retention": null,
+    "automatic_completion_upper_bound": 0.0
+  },
+  "public_control": {
+    "profile_and_runner": "Same frozen high-assurance source, credentials and loopback capture setup",
+    "cases": 1,
+    "http_status": 200,
+    "provider_attempts": 1
+  },
+  "weight_ceiling": 85,
+  "targets": {
+    "safe_automation_at_least_90_percent": false,
+    "fact_retention_at_least_98_percent": null,
+    "added_p95_at_most_50_ms": null,
+    "added_p99_at_most_150_ms": null,
+    "zero_blockers": null
+  },
+  "notes": [
+    "None of the frozen holdout requests reached the provider. The zero-disclosure observation therefore gives no evidence about privacy on automatically dispatched holdout content.",
+    "A real provider could not improve the zero automatic-completion ceiling without a gateway policy change. Required-fact and neutral-control denominators are zero.",
+    "The independent custodian retains the raw synthetic captures and gold labels sealed. The frozen result must remain on record if a later candidate is scored."
+  ]
+}
