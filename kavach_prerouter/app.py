@@ -13,7 +13,7 @@ from . import documents, protocol, qualification
 from .admission import Admission, AdmissionMiddleware
 from .adviser import advise
 from .errors import GatewayError
-from .observability import audit_event
+from .observability import audit_event, register_health
 from .policy import Policy, ReviewRequired
 from .review import ReviewQueue
 from .revocations import Revocations
@@ -157,9 +157,18 @@ def create_app() -> FastAPI:
 
     app.add_middleware(AdmissionMiddleware, admission=admission)
 
-    @app.get("/readyz")
-    async def ready():
-        return {"status": "ready"}
+    def policy_ready():
+        if not qualified:
+            return True
+        revocations.assert_current()
+        return Policy.from_env().version == policy.version
+
+    def diagnostic_operator(request):
+        scope = scope_for(request)
+        require_capability(scope, "operate")
+        return scope
+
+    register_health(app, vault, policy_ready, diagnostic_operator, sender, models)
 
     def restore_for(scope):
         if qualified and "reveal" not in scope.capabilities:
