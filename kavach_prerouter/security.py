@@ -9,7 +9,7 @@ import re
 import sqlite3
 import time
 from contextlib import closing, contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from http.cookiejar import CookieJar, DefaultCookiePolicy
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -23,6 +23,7 @@ from maskflow_pack_india.patterns import GSTIN_RE, validate_gstin
 from maskflow_pack_intl import load_recognizers as load_intl_recognizers
 
 from .errors import GatewayError
+from .revocations import CREDENTIAL_ID, REALM, Revocations
 
 
 # The pinned packs register themselves once at import. No ambient config or model is loaded.
@@ -30,12 +31,16 @@ load_india_recognizers()
 load_intl_recognizers()
 
 POLICIES = frozenset({"ONPREM_ONLY", "CLOUD_ALLOWED"})
+CAPABILITIES = frozenset({"submit", "review", "reveal", "operate"})
+QUALIFIED_CLAIMS = frozenset({"domain", "task", "sub", "jti", "realm", "capabilities"})
 TOKEN_PREFIX = "<KAVACH_"
 TOKEN = re.compile(r"<KAVACH_[0-9a-f]{32}>")
 FILE_RECORD_PREFIX = b"KAVACH_FILE_V1\0"
 SCOPE_LABEL = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}")
 BASE64URL = re.compile(r"[a-zA-Z0-9_-]+")
 FILE_PATH = re.compile(r"/v1/files/[a-zA-Z0-9_-]{1,128}(?:/content)?")
+FILE_REFERENCE = re.compile(r"[a-zA-Z0-9_-]{1,128}")
+MULTIPART_TYPE = re.compile(r"multipart/form-data; boundary=[a-zA-Z0-9_-]{1,70}")
 LOCAL_ROUTES = {
     ("GET", "/v1/models"),
     ("POST", "/v1/chat/completions"),
@@ -59,6 +64,17 @@ class Scope:
     adviser: bool = False
     synthetic: bool = False
     exp: int | None = field(default=None, compare=False, repr=False)
+    domain: str | None = None
+    task: str | None = None
+    actor: str | None = None
+    jti: str | None = field(default=None, repr=False)
+    realm: str | None = field(default=None, repr=False)
+    capabilities: frozenset[str] = frozenset()
+    _revocations: Revocations | None = field(default=None, compare=False, repr=False)
+
+    @property
+    def qualified(self) -> bool:
+        return self.domain is not None
 
 
 def _now() -> int:
@@ -121,7 +137,7 @@ def _protection_ranges(text: str) -> list[tuple[int, int]]:
 
 
 def _valid_scope(scope: Scope) -> bool:
-    return (
+    base_valid = (
         all(isinstance(value, str) and SCOPE_LABEL.fullmatch(value)
             for value in (scope.tenant, scope.matter, scope.session))
         and isinstance(scope.policy, str)
@@ -130,10 +146,62 @@ def _valid_scope(scope: Scope) -> bool:
         and type(scope.synthetic) is bool
         and (scope.exp is None or type(scope.exp) is int and scope.exp > _now())
     )
+    if not base_valid:
+        return False
+    if not _has_qualification(scope):
+        return True
+    return (
+        all(isinstance(value, str) and SCOPE_LABEL.fullmatch(value)
+            for value in (scope.domain, scope.task, scope.actor))
+        and isinstance(scope.jti, str) and CREDENTIAL_ID.fullmatch(scope.jti) is not None
+        and isinstance(scope.realm, str) and REALM.fullmatch(scope.realm) is not None
+        and isinstance(scope.capabilities, frozenset) and bool(scope.capabilities)
+        and scope.capabilities <= CAPABILITIES
+        and not {"submit", "review"} <= scope.capabilities
+    )
 
 
-def issue_token(key: bytes, scope: Scope, ttl: int = 1800) -> str:
+def _has_qualification(scope: Scope) -> bool:
+    return bool(scope.capabilities) or any(value is not None for value in (
+        scope.domain, scope.task, scope.actor, scope.jti, scope.realm, scope._revocations,
+    ))
+
+
+def assert_active(scope: Scope) -> None:
+    if not _valid_scope(scope):
+        raise GatewayError(403, "scope_denied")
+    if scope.qualified:
+        if scope._revocations is None:
+            raise GatewayError(503, "revocations_unavailable")
+        if scope.exp is None:
+            raise GatewayError(401, "invalid_credential")
+        scope._revocations.assert_active(scope.realm, scope.jti)
+
+
+def assert_claim_active(scope: Scope, jti: str, exp: int) -> None:
+    """Recheck an already verified credential recorded in this realm."""
+    assert_active(scope)
+    if (not scope.qualified or not isinstance(jti, str) or CREDENTIAL_ID.fullmatch(jti) is None
+            or type(exp) is not int or exp <= _now()):
+        raise GatewayError(401, "invalid_credential")
+    scope._revocations.assert_active(scope.realm, jti)
+
+
+def require_capability(scope: Scope, capability: str, *, domain: str | None = None,
+                       task: str | None = None) -> None:
+    assert_active(scope)
+    if (capability not in scope.capabilities or domain is not None and domain != scope.domain
+            or task is not None and task != scope.task):
+        raise GatewayError(403, "capability_denied")
+
+
+def issue_token(key: bytes, scope: Scope, ttl: int = 1800, *, revocations: Revocations | None = None) -> str:
     """Issue an HS256 bearer token for an authenticated local service caller."""
+    if _has_qualification(scope):
+        ledger = revocations or scope._revocations
+        if ledger is None or scope.realm not in (None, ledger.realm):
+            raise GatewayError(400, "invalid_scope")
+        scope = replace(scope, jti=scope.jti or os.urandom(16).hex(), realm=ledger.realm, _revocations=ledger)
     if len(key) != 32 or type(ttl) is not int or ttl < 1 or not _valid_scope(scope):
         raise GatewayError(400, "invalid_scope")
     exp = _now() + ttl
@@ -149,12 +217,16 @@ def issue_token(key: bytes, scope: Scope, ttl: int = 1800) -> str:
         "adviser": scope.adviser,
         "synthetic": scope.synthetic,
     }
+    if scope.qualified:
+        scope._revocations.assert_active(scope.realm, scope.jti)
+        claims.update(domain=scope.domain, task=scope.task, sub=scope.actor,
+                      jti=scope.jti, realm=scope.realm, capabilities=sorted(scope.capabilities))
     header = _b64(b'{"alg":"HS256","typ":"JWT"}')
     body = header + "." + _b64(_json(claims))
     return body + "." + _b64(_mac(key, body.encode("ascii")))
 
 
-def authenticate(key: bytes, authorization: str | None) -> Scope:
+def authenticate(key: bytes, authorization: str | None, revocations: Revocations | None = None) -> Scope:
     """Validate one actual credential before deriving any caller scope."""
     try:
         if len(key) != 32 or not authorization or len(authorization) > 2048:
@@ -172,13 +244,27 @@ def authenticate(key: bytes, authorization: str | None) -> Scope:
         claims = json.loads(_unb64(body).decode("utf-8"), object_pairs_hook=_unique_json)
         required = {"aud", "tenant", "matter", "session", "exp", "policy"}
         if (not isinstance(claims, dict) or not required <= claims.keys()
-                or claims.keys() - required - {"adviser", "synthetic"}
+                or claims.keys() - required - {"adviser", "synthetic"} - QUALIFIED_CLAIMS
                 or claims["aud"] != "kavach-gateway" or type(claims["exp"]) is not int):
             raise ValueError
         scope = Scope(claims["tenant"], claims["matter"], claims["session"], claims["policy"],
                       claims.get("adviser", False), claims.get("synthetic", False), claims["exp"])
+        if claims.keys() & QUALIFIED_CLAIMS:
+            if not QUALIFIED_CLAIMS <= claims.keys():
+                raise ValueError
+            capabilities = claims["capabilities"]
+            if (not isinstance(capabilities, list) or not capabilities or len(capabilities) > len(CAPABILITIES)
+                    or any(not isinstance(capability, str) for capability in capabilities)
+                    or len(set(capabilities)) != len(capabilities)):
+                raise ValueError
+            scope = replace(scope, domain=claims["domain"], task=claims["task"], actor=claims["sub"],
+                            jti=claims["jti"], realm=claims["realm"], capabilities=frozenset(capabilities),
+                            _revocations=revocations)
+            if not scope.qualified:
+                raise ValueError
         if not _valid_scope(scope):
             raise ValueError
+        assert_active(scope)
         return scope
     except (ValueError, RecursionError):
         raise GatewayError(401, "invalid_credential") from None
@@ -206,11 +292,14 @@ CREATE INDEX IF NOT EXISTS entries_expires ON entries(expires);
 class Vault:
     """Short SQLite transactions enforce scope, atomic identity, and expiry."""
 
-    def __init__(self, path: Path, key: bytes, ttl: int = 1800):
+    def __init__(self, path: Path, key: bytes, ttl: int = 1800, *, revocations: Revocations | None = None):
         if len(key) != 32 or type(ttl) is not int or ttl < 1:
             raise GatewayError(500, "invalid_vault_configuration")
         self.path = Path(path)
         self.ttl = ttl
+        self._revocations = revocations
+        if revocations is not None:
+            revocations.assert_current()
         self._cipher = AESGCM(_mac(key, b"kavach/v1/encryption"))
         self._lookup_key = _mac(key, b"kavach/v1/lookup")
         fingerprint = _mac(key, b"kavach/v1/key-verifier")
@@ -246,9 +335,14 @@ class Vault:
             raise GatewayError(503, "vault_unavailable") from None
 
     def _scope_key(self, scope: Scope) -> bytes:
-        if not _valid_scope(scope):
-            raise GatewayError(403, "scope_denied")
-        return _mac(self._lookup_key, _json(["scope", scope.tenant, scope.matter, scope.session]))
+        assert_active(scope)
+        parts = ["scope", scope.tenant, scope.matter, scope.session]
+        if scope.qualified:
+            if (self._revocations is None or self._revocations.realm != scope.realm
+                    or self._revocations.path != scope._revocations.path):
+                raise GatewayError(503, "revocations_unavailable")
+            parts += [scope.realm, scope.domain, scope.task]
+        return _mac(self._lookup_key, _json(parts))
 
     @staticmethod
     def _aad(scope: bytes, kind: str, identifier: str, expires: int, lookup: bytes | None) -> bytes:
@@ -330,6 +424,8 @@ class Vault:
         return "".join(parts)
 
     def restore(self, scope: Scope, text: str) -> str:
+        if scope.qualified:
+            require_capability(scope, "reveal")
         owner = self._scope_key(scope)
         if TOKEN_PREFIX not in text:
             return text
@@ -354,6 +450,21 @@ class Vault:
         return identifier
 
     def get_file(self, scope: Scope, identifier: str, *, renew_tokens: bool = False) -> dict:
+        if scope.qualified:
+            require_capability(scope, "reveal")
+        return self._read_file(scope, identifier, renew_tokens=renew_tokens)
+
+    def get_file_reference(self, scope: Scope, identifier: str, *, renew_tokens: bool = False,
+                           qualification: dict | None = None) -> str:
+        record = self._read_file(scope, identifier, renew_tokens=renew_tokens,
+                                 reference=True, qualification=qualification)
+        upstream_id = record.get("upstream_id")
+        if not isinstance(upstream_id, str) or FILE_REFERENCE.fullmatch(upstream_id) is None:
+            raise GatewayError(500, "invalid_stored_file")
+        return upstream_id
+
+    def _read_file(self, scope: Scope, identifier: str, *, renew_tokens: bool,
+                   reference: bool = False, qualification: dict | None = None) -> dict:
         owner = self._scope_key(scope)
         with self._connection() as connection:
             if renew_tokens:
@@ -361,13 +472,16 @@ class Vault:
             now = _now()
             content = self._retrieve(connection, owner, "file", identifier, now)
             if not content.startswith(FILE_RECORD_PREFIX):
-                if renew_tokens:
+                if renew_tokens or reference and scope.qualified:
                     raise GatewayError(422, "file_refresh_unavailable")
                 return json.loads(content)
             value = json.loads(content[len(FILE_RECORD_PREFIX):])
+            record = value["record"]
+            if reference and scope.qualified and (qualification is None or qualification != record.get("qualification")):
+                raise GatewayError(404, "file_not_found")
             if renew_tokens:
                 self._renew_document_tokens(connection, owner, value["tokens"], now)
-            return value["record"]
+            return record
 
 
 def _loopback_origin(url: str | None) -> str | None:
@@ -419,29 +533,45 @@ class Sender:
         self._client = httpx.AsyncClient(trust_env=False, follow_redirects=False, timeout=15.0,
                                          cookies=CookieJar(policy=_RejectProviderCookies()))
 
+    def destination(self, backend: str) -> str:
+        origin = self._origins.get(backend)
+        if origin is None:
+            raise GatewayError(503, "provider_unavailable")
+        return origin
+
     async def request(self, scope: Scope, method: str, path: str, *, json=None,
-                      files=None, data=None, stream: bool = False, backend: str = "local") -> httpx.Response:
-        if not _valid_scope(scope):
-            raise GatewayError(403, "scope_denied")
+                      files=None, data=None, stream: bool = False, backend: str = "local",
+                      content: bytes | None = None, content_type: str | None = None) -> httpx.Response:
+        assert_active(scope)
         if backend == "local":
             if (method, path) not in LOCAL_ROUTES and not (method == "GET" and FILE_PATH.fullmatch(path)):
                 raise GatewayError(403, "destination_denied")
         elif (not scope.adviser or method != "POST" or path != ADVISER_ROUTES.get(backend)
               or files is not None or data is not None or stream):
             raise GatewayError(403, "destination_denied")
+        if content is None and content_type is not None:
+            raise GatewayError(400, "invalid_dispatch_content")
+        if content is not None:
+            if (not isinstance(content, bytes) or any(value is not None for value in (json, files, data))
+                    or not isinstance(content_type, str) or method != "POST"
+                    or (content_type != "application/json" if path != "/v1/files"
+                        else MULTIPART_TYPE.fullmatch(content_type) is None)):
+                raise GatewayError(400, "invalid_dispatch_content")
         if backend == "synthetic-external":
             if scope.policy != "CLOUD_ALLOWED" or not scope.synthetic:
                 raise GatewayError(403, "destination_denied")
             from .adviser import validate_decisions_payload
 
-            if not validate_decisions_payload(json):
+            if not validate_decisions_payload(json if content is None else _decision_body(content)):
                 raise GatewayError(403, "destination_denied")
-        origin = self._origins.get(backend)
-        if origin is None:
-            raise GatewayError(503, "provider_unavailable")
+        origin = self.destination(backend)
 
         try:
-            request = self._client.build_request(method, origin + path, json=json, files=files, data=data)
+            headers = {"Content-Type": content_type} if content is not None else None
+            request = self._client.build_request(method, origin + path, headers=headers, content=content,
+                                                 json=json, files=files, data=data)
+            if scope.qualified:
+                assert_active(scope)
             response = await self._client.send(request, stream=stream)
         except httpx.HTTPError:
             raise GatewayError(503, "provider_unavailable") from None
@@ -452,3 +582,10 @@ class Sender:
 
     async def aclose(self) -> None:
         await self._client.aclose()
+
+
+def _decision_body(content: bytes):
+    try:
+        return json.loads(content.decode("utf-8"), object_pairs_hook=_unique_json)
+    except (ValueError, RecursionError):
+        raise GatewayError(403, "destination_denied") from None
