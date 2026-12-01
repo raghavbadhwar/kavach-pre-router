@@ -353,3 +353,37 @@ def test_raw_tool_number_is_checked_before_normalization(servers):
         })
     assert result.status_code == 400
     assert not local.requests
+
+
+def test_industry_keys_protect_repeated_values_in_tool_payloads(servers):
+    url, key, local, external = servers
+    identifier = "PAYK-74ER-W16X"
+    args = {"more": {"employee_id": identifier, "repeated": identifier}}
+    messages = [
+        {"role": "user", "content": f"Compare {identifier}."},
+        {"role": "assistant", "content": None, "tool_calls": [{
+            "id": "call_x", "type": "function",
+            "function": {"name": "inspect", "arguments": json.dumps(args)},
+        }]},
+    ]
+    with httpx.Client(base_url=url, trust_env=False) as api:
+        post = lambda: api.post("/v1/chat/completions", headers=headers(key),
+                                json={"model": "kavach-echo", "messages": messages})
+        assert post().status_code == 200
+        body = capture(local)
+        assert identifier.encode() not in body and len(set(TOKENS.findall(body))) == 1
+        args["more"]["employee_id"] = 12345
+        messages[-1]["tool_calls"][0]["function"]["arguments"] = json.dumps(args)
+        assert post().status_code == 422
+    assert len(local.requests) == 1 and not external.requests
+
+
+def test_industry_csv_keeps_original_for_the_owner_and_withholds_protected_columns(servers):
+    url, key, local, external = servers
+    identifier = b"LABK-74FW-M38Y"
+    original = b"lab_record_code,summary\n" + identifier + b",specimen received\n"
+    with sdk(url, issue_token(key, A)) as api:
+        uploaded = api.files.create(file=("intake.csv", original, "text/csv"), purpose="user_data")
+        assert api.files.content(uploaded.id).read() == original
+    assert identifier not in capture(local) and b"specimen received" in capture(local)
+    assert len(local.requests) == 1 and not external.requests

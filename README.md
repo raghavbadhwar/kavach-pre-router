@@ -65,6 +65,12 @@ Use the version and SHA returned by each operation. The client prints original s
 
 For the existing workbench integration, explicitly set `KAVACH_PROFILE=structural` and issue the legacy credential with `python -m kavach_prerouter --issue-token TENANT MATTER SESSION`. Use a separate state directory and signing key for distinct trust profiles. The compatibility profile supports the protocol surfaces below. High assurance minimizes the task across those surfaces and enforces the review contract.
 
+## Industry identifier handling
+
+Structural mode applies the pinned MaskFlow common and Indian recognizers alongside versioned healthcare and employee identifier rules. Use explicit labels or matching structured keys for lab record codes, health plan member IDs, employee IDs, and payroll IDs. The gateway withholds malformed labeled identifiers before dispatch. Unlabelled free-form health facts and payroll details fall outside this pack's field coverage.
+
+The operator can set `--application` when issuing a credential. A mapping, file, or review issued within a named application belongs to that authenticated application even when the tenant, matter, and conversation labels match another caller's. Legacy credentials continue to own their existing scope.
+
 ## API compatibility
 
 | Endpoint | Supported inputs and behavior |
