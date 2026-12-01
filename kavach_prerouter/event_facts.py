@@ -1,5 +1,6 @@
 """Locate typed values bound to an operative personal appointment."""
 
+from dataclasses import dataclass, field
 import re
 
 
@@ -19,7 +20,11 @@ _SOURCE_HI = (
     r"(?:समय[- ]सारणी|कार्यक्रम|बुकिंग|प्रविष्टि|नियुक्ति[- ]पत्र|सूचना|पर्ची)"
 )
 _WORD = r"[^\W\d_][^\W\d_\u0900-\u097f]*|[\u0900-\u097f]+"
-_ENCOUNTER = rf"{SUBJECT}(?:\s+with(?:\s+(?:{_WORD})){{1,4}}|\s+(?:on|in|from)\s+the\s+{_SOURCE_EN})?"
+_NAME = rf"(?:{_WORD})(?:\s+(?:{_WORD})){{0,3}}?"
+_ENCOUNTER = (
+    rf"(?:{SUBJECT}(?:\s+with\s+{_NAME}|\s+(?:on|in|from)\s+the\s+{_SOURCE_EN})?"
+    rf"|{_NAME}\s+के\s+साथ\s+{SUBJECT})"
+)
 _VENUE = rf"(?:\s*,\s*(?:at|in)\s+(?:the\s+)?(?:(?:{_WORD})\s+){{0,4}}(?:clinic|office|centre|center|site|studio|hall))?"
 _STARTS_EN = r"(?:(?:will\s+)?(?:get(?:s)?\s+under\s?way|take(?:s)?\s+place)|(?:will\s+)?(?:starts?|begins?|commences?))"
 _EN_STATE = rf"(?:is(?:\s+(?:confirmed|booked|scheduled|set|fixed|arranged|agreed))?|confirmed|booked|scheduled|set|{_STARTS_EN})"
@@ -107,7 +112,7 @@ _EVENT_DATE = re.compile(
     rf"(?:(?:{SUBJECT}\s+(?:(?:{_CONFIRMED}\s+)?date|{_DATE_ROLE})|नियुक्ति\s+{_DATE_ROLE})\s*"
     rf"(?:(?::|=)\s*|(?:(?:has been|is|was)\s+)?(?:(?:set|fixed|confirmed)\s+(?:to|as|for)\s+)?)"
     rf"{DAY}(?:\s+(?:दर्ज\s+)?है)?"
-    rf"|{SUBJECT}\s+(?:on\s+{DAY}|{DAY}\s+को)\s+"
+    rf"|{_ENCOUNTER}\s+(?:on\s+{DAY}|{DAY}\s+को)\s+"
     rf"(?:{_HI_STATE}|(?:is\s+)?(?:confirmed|booked|scheduled|fixed|set))"
     rf"|(?:the\s+)?(?:date|day)\s+(?:of|for)\s+{SUBJECT}\s+(?:is|has been set to)\s+{DAY}"
     rf"|{DAY}\s+(?:is|was)\s+{SUBJECT}\s+date)",
@@ -147,6 +152,27 @@ _ANAPHOR_TIME = re.compile(
     re.IGNORECASE,
 )
 EVENT_MENTION = re.compile(rf"(?<![\w\u0900-\u0963]){EVENT_NAME}(?![\w\u0900-\u0963])", re.IGNORECASE)
+_PARTICIPANT_EN = re.compile(
+    rf"{EVENT_NAME}\s+with\s+({_NAME})\s+(?=(?:{_AFFIRMED_STATE}|on|at|from|को|पर)\s+|[0-9])",
+    re.IGNORECASE,
+)
+_PARTICIPANT_HI = re.compile(rf"^({_NAME})\s+के\s+साथ\s+{SUBJECT}(?=\s)", re.IGNORECASE)
+_DISTINCT = r"(?:separate|distinct|different|unrelated|independent)"
+_SEPARATE_EVENTS = re.compile(
+    rf"\b{_DISTINCT}\s+(?:events?|appointments?|activit(?:y|ies)|visits?|sessions?|meetings?|consultations?)\b"
+    r"|(?:अलग(?:[-– ]+अलग)?|भिन्न|स्वतंत्र|असंबंधित)\s+"
+    r"(?:मुलाकात(?:ें|ों)?|भेंट(?:ें|ों)?|सत्र|बैठक(?:ें|ों)?|कार्यक्रम|घटनाएं|घटनाएँ|events?|appointments?)",
+    re.IGNORECASE,
+)
+_SEPARATE_PREDICATE = re.compile(rf"\b(?:are|were)\s+{_DISTINCT}\b", re.IGNORECASE)
+_SAME_EVENT = re.compile(
+    rf"(?:both|the two|these|those)\s+(?:entries|records|lines|statements)\s+"
+    rf"(?:describe|refer\s+to|concern|record|are\s+for)\s+(?:the\s+)?same\s+{EVENT_NAME}"
+    rf"|दोनों\s+(?:प्रविष्टियाँ|प्रविष्टियां|अभिलेख|entries|records)\s+(?:इसी|एक\s+ही)\s+"
+    rf"{EVENT_NAME}(?:\s+के\s+लिए)?\s+हैं",
+    re.IGNORECASE,
+)
+_CALENDAR_FIELDS = frozenset(("appointment_date", "start_time"))
 OTHER_EVENT = re.compile(
     rf"\b(?:another|different|other|previous|earlier|unrelated|second|additional)\s+{EVENT_NAME}\b"
     rf"|(?:कोई\s+और|अन्य|दूसरी|दूसरा|पिछली|पिछला|अतिरिक्त)\s+{EVENT_NAME}",
@@ -270,6 +296,37 @@ def current_record_statement(segment: str) -> bool:
 
 def age_annotation(segment: str) -> bool:
     return _AGE_ANNOTATION.fullmatch(segment) is not None
+
+
+def separate_events(segment: str) -> bool:
+    return bool(_SEPARATE_EVENTS.search(segment) or (
+        _SEPARATE_PREDICATE.search(segment) and EVENT_MENTION.search(segment)
+    ))
+
+
+@dataclass(slots=True)
+class AppointmentEvidence:
+    """Required roles must belong to one document paragraph and named subject."""
+
+    roles: set[str] = field(default_factory=set)
+    named_roles: dict[str, set[str]] = field(default_factory=dict)
+    same_event: bool = False
+
+    def observe(self, segment: str, roles: set[str]) -> None:
+        self.roles.update(roles)
+        if not roles:
+            self.same_event |= _SAME_EVENT.fullmatch(segment) is not None
+            return
+        subject = _PARTICIPANT_EN.search(segment) or _PARTICIPANT_HI.match(segment)
+        if subject:
+            name = " ".join(subject[1].casefold().split())
+            self.named_roles.setdefault(name, set()).update(roles)
+
+    def covers(self, required: set[str]) -> bool:
+        return required <= self.roles and (
+            self.same_event or not self.named_roles
+            or any(_CALENDAR_FIELDS <= roles for roles in self.named_roles.values())
+        )
 
 
 def unbound_role(role: str, prefix: str, *, continued: bool) -> bool:

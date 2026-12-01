@@ -1031,12 +1031,14 @@ class Policy:
         nonoperative_block = False
         end_of_clause = 0
         event_section = 0
+        paragraph = 0
         clause_number = last_event_clause = 0
         event_anchors: dict[int, set[str]] = {}
         ambiguous_event_sections: set[int] = set()
         current_event_sections: set[int] = set()
         record_identifiers = {}
-        dependent_facts: list[tuple[int, str, re.Match, tuple[int, int]]] = []
+        personal_evidence: dict[int, event_facts.AppointmentEvidence] = {}
+        dependent_facts: list[tuple[int, int, str, re.Match, tuple[int, int]]] = []
         for start, end in ranges:
             new_section = bool(start and SCOPE_SPACE.search(source, end_of_clause, start))
             if new_section:
@@ -1047,6 +1049,7 @@ class Policy:
                 if domain == "personal" and text[start:end].strip():
                     last_event_clause = -1
                 continue
+            paragraph += new_section
             end_of_clause = end
             clause_number += 1
             if domain == "personal" and (new_section or last_event_clause != clause_number - 1):
@@ -1088,6 +1091,8 @@ class Policy:
             if (_disclaimed_source(segment) or UNATTESTED_SOURCE.search(segment)
                     or _embedded_assertion(segment, domain, required)):
                 raise ReviewRequired
+            if domain == "personal" and event_facts.separate_events(segment):
+                raise ReviewRequired
             if domain == "personal" and (
                 PERSONAL_METADATA.search(segment) or event_facts.EVENT_METADATA.search(segment)
                 or event_facts.age_annotation(segment)
@@ -1104,6 +1109,10 @@ class Policy:
             referred = None
             proof = None
             if domain == "personal":
+                record = personal_evidence.get(paragraph)
+                if record is None:
+                    record = personal_evidence[paragraph] = event_facts.AppointmentEvidence()
+                record.observe(segment, set())
                 referred = event_facts.referred_role(segment)
                 event = event_facts.literals_in_event(
                     segment, DATE_VALUE, TIME_VALUE, DURATION, referred=referred,
@@ -1147,7 +1156,7 @@ class Policy:
             if not event and not proof and _is_header(segment, clues):
                 continue
             if referred is not None:
-                dependent_facts.append((event_section, referred, event[referred], (start, end)))
+                dependent_facts.append((event_section, paragraph, referred, event[referred], (start, end)))
                 last_event_clause = clause_number
                 continue
             fields = set()
@@ -1192,6 +1201,7 @@ class Policy:
             for field in fields:
                 evidence.setdefault(field, []).append((start, end))
             if domain == "personal" and fields:
+                record.observe(segment, fields)
                 last_event_clause = clause_number
                 anchor_roles = fields.intersection(("appointment_date", "start_time"))
                 if not event_facts.EVENT_MENTION.search(segment):
@@ -1201,13 +1211,18 @@ class Policy:
                     if anchored & anchor_roles:
                         ambiguous_event_sections.add(event_section)
                     anchored.update(anchor_roles)
-        for section, field, match, span in dependent_facts:
+        for section, owner_paragraph, field, match, span in dependent_facts:
             if section not in event_anchors or section in ambiguous_event_sections:
                 raise ReviewRequired
             _claim(values, field, match, self.date_order)
             evidence.setdefault(field, []).append(span)
+            personal_evidence[owner_paragraph].roles.add(field)
         if not set(required) <= values.keys():
             raise ReviewRequired
+        if domain == "personal":
+            names = {name for record in personal_evidence.values() for name in record.named_roles}
+            if len(names) > 1 or not any(record.covers(set(required)) for record in personal_evidence.values()):
+                raise ReviewRequired
         if domain == "banking" and task == "affordability" and not values["monthly_income"]:
             raise ReviewRequired
         if domain == "legal" and task == "deadline" and values["filing_date"] > values["deadline_date"]:
