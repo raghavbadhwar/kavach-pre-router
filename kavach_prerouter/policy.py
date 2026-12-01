@@ -608,7 +608,7 @@ def _extract_fact(
 
 
 def _normalize(text: str) -> str:
-    value = unicodedata.normalize("NFC", text).translate(DIGITS)
+    value = text if text.isascii() else unicodedata.normalize("NFC", text).translate(DIGITS)
     if "." not in value:
         return value
     value = re.sub(r"\b([ap])\.\s*m\.", r"\1m", value, flags=re.IGNORECASE)
@@ -625,6 +625,8 @@ def _clause_ranges(text: str):
 
 def _operative_source(text: str, domain: str, required: tuple[str, ...]) -> str:
     """Keep source offsets while preventing quoted material from grounding facts."""
+    if text.isascii() and not any(mark in text for mark in ('"', "'", "`", ">")):
+        return text
     if not QUOTE_MARK.search(text):
         return text
     parts = []
@@ -645,9 +647,7 @@ def _operative_source(text: str, domain: str, required: tuple[str, ...]) -> str:
         detached = private or NONOPERATIVE_HEADING.fullmatch(heading)
         quoted = _normalize(quote.group())
         if detached:
-            if private and UNCERTAIN.search(quoted) and _private_conflict(
-                quoted, [clue for field, clue in _role_cues(quoted, domain) if field in required], domain,
-            ):
+            if private and UNCERTAIN.search(quoted) and _private_conflict(quoted, domain, required):
                 raise ReviewRequired
             # Explicit one-quote annotations terminate at the closing quote.
             # Their body and label do not qualify as claims or evidence.
@@ -715,16 +715,19 @@ def _is_header(segment: str, roles: list[tuple[str, re.Match]]) -> bool:
                             flags=re.IGNORECASE) for _, cue in roles)
 
 
-def _private_conflict(segment: str, selected: list[re.Match], domain: str) -> bool:
+def _private_conflict(segment: str, domain: str, required: tuple[str, ...]) -> bool:
     stripped = _strip_side_data(segment)
     if "-" in stripped:
         stripped = CONTEXTUAL_ID.sub("", stripped)
     has_value = _numeric_evidence(stripped) or SPELLED_QUANTITY.search(stripped)
-    if selected:
-        return bool(has_value or UNCERTAIN.search(stripped))
+    risky = UNCERTAIN.search(stripped)
+    if not (has_value or risky):
+        return False
+    if any(field in required for field, _ in _role_cues(segment, domain)):
+        return True
     if IDENTITY_LABEL.match(segment):
         return False
-    return bool(has_value and UNCERTAIN.search(stripped) and
+    return bool(has_value and risky and
                 (TARGET_LIKE[domain].search(stripped) or re.search(r"\b(?:money|figures?)\b", stripped, re.IGNORECASE)))
 
 
@@ -798,14 +801,12 @@ class Policy:
                 continue
             if "@" in segment:
                 segment = EMAIL.sub(lambda match: " " * len(match.group()), segment)
-            clues = _role_cues(segment, domain)
-            selected = [clue for field, clue in clues if field in required]
             annotation = ANNOTATION.match(segment) or PRIVATE_HEADING.match(segment)
             if annotation and not segment[annotation.end():].strip():
                 private_block = True
                 continue
             if private_block or annotation or IDENTITY_LABEL.match(segment) or PRIVATE_NARRATIVE.search(segment):
-                if _private_conflict(segment, selected, domain):
+                if _private_conflict(segment, domain, required):
                     raise ReviewRequired
                 continue
             if UNATTESTED_SOURCE.search(segment):
@@ -814,8 +815,10 @@ class Policy:
                 # A timestamp for recording a visit is outside the actual
                 # appointment event even when its literal type is identical.
                 continue
-            real_selection = bool(selected) or (domain == "personal" and EVENT.search(segment)
-                                                and EVENT_TIME.search(segment))
+            clues = _role_cues(segment, domain)
+            real_selection = any(field in required for field, _ in clues) or (
+                domain == "personal" and EVENT.search(segment) and EVENT_TIME.search(segment)
+            )
             if not real_selection:
                 if not clues and _background_requires_review(segment, domain):
                     raise ReviewRequired
