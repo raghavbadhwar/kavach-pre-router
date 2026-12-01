@@ -157,6 +157,10 @@ _PARTICIPANT_EN = re.compile(
     re.IGNORECASE,
 )
 _PARTICIPANT_HI = re.compile(rf"^({_NAME})\s+के\s+साथ\s+{SUBJECT}(?=\s)", re.IGNORECASE)
+_POSSESSIVE_SUBJECT = re.compile(
+    rf"^({_NAME})(?:['’]s\s+|\s+(?:की|का|के)\s+){SUBJECT}(?![\w\u0900-\u0963])",
+    re.IGNORECASE,
+)
 _DISTINCT = r"(?:separate|distinct|different|unrelated|independent)"
 _SEPARATE_EVENTS = re.compile(
     rf"\b{_DISTINCT}\s+(?:events?|appointments?|activit(?:y|ies)|visits?|sessions?|meetings?|consultations?)\b"
@@ -344,7 +348,7 @@ class AppointmentEvidence:
             return
         source = _AFFIRMED_SOURCE.match(segment)
         body = segment[source.end():] if source else segment
-        subject = _PARTICIPANT_EN.search(body) or _PARTICIPANT_HI.match(body)
+        subject = _POSSESSIVE_SUBJECT.match(body) or _PARTICIPANT_EN.search(body) or _PARTICIPANT_HI.match(body)
         if subject:
             name = " ".join(subject[1].casefold().split())
             self.named_roles.setdefault(name, set()).update(roles)

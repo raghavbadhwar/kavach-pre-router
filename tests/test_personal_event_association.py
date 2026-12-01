@@ -32,6 +32,8 @@ HELD = (
     f"The consultation begins at {CLOCK}. {GENERIC_DATE} The consultation is distinct from the visit.",
     f"The consultation begins at {CLOCK}. {GENERIC_DATE} Both belong to different records.",
     f"The consultation begins at {CLOCK}. {GENERIC_DATE} The consultation and the visit belong to different records.",
+    f"Mira's appointment begins at {CLOCK}. Sen's appointment date is {DATE}.",
+    "मीरा की appointment begins at 09:10। सिया की appointment date is 2044-11-26।",
 )
 
 
@@ -53,6 +55,8 @@ AFFIRMED = (
     f"Appointment date: {DATE}.\n\nStart time: {CLOCK}.",
     f"The appointment date is {DATE}.\n\nThe session begins at {CLOCK}.",
     f"{TYPED} The appointment is separate from the paperwork.",
+    f"Mira’s appointment begins at {CLOCK}. Mira’s appointment date is {DATE}.",
+    "मीरा की appointment begins at 09:10। मीरा की appointment date is 2044-11-26।",
 )
 
 
