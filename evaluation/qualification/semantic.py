@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from .policy import EMAIL, INSTRUCTIONS, MARKER, TASKS, UNCERTAIN, ReviewRequired
+from kavach_prerouter.policy import EMAIL, INSTRUCTIONS, MARKER, TASKS, UNCERTAIN, ReviewRequired
 
 
 _MODEL_NAMES = {"qwen2.5-0.5b", "qwen2.5-1.5b"}
@@ -248,7 +248,7 @@ class LlamaCompletion:
 
     @classmethod
     def from_assets(cls, assets, variant):
-        from evaluation.qualification.model import verify_assets
+        from .model import verify_assets
 
         if variant not in _MODEL_NAMES or not hasattr(os, "memfd_create"):
             raise RuntimeError("Unsupported offline semantic runtime.")

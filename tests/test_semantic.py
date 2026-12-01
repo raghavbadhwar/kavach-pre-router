@@ -5,7 +5,7 @@ from types import SimpleNamespace
 import pytest
 
 from kavach_prerouter.policy import ReviewRequired
-from kavach_prerouter.semantic import OfflineProposals, SemanticPolicy
+from evaluation.qualification.semantic import OfflineProposals, SemanticPolicy
 
 TEXT = "From the new facility, INR 1,340 would leave every month as the new installment."
 FIELDS = {"proposed_payment": "INR 1,340"}

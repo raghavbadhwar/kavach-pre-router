@@ -7,7 +7,7 @@ import time
 from pathlib import Path
 
 from kavach_prerouter.policy import Policy, ReviewRequired
-from kavach_prerouter.semantic import LlamaCompletion, OfflineProposals
+from evaluation.qualification.semantic import LlamaCompletion, OfflineProposals
 
 
 # This is a public diagnostic set, separate from independent qualification.
