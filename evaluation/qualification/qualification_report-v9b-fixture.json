@@ -1,0 +1,132 @@
+{
+  "blind_fixture_egress_trace_sha256": "5a4486eabe42dfcc39a05d766f876d2c0ea198c63f4d25e0073f82391f765e57",
+  "candidate_commit": "ad08921f1adc39c333f72615fb6bb2dd14d8efe0",
+  "candidate_pairs_exact_positive_wide_control": 9,
+  "candidate_pairs_same_narrow_provider_body": 9,
+  "candidate_pairs_with_four_attempts": 9,
+  "capture_sha256": "936f563fbc5a8f8ad44b5651bbd678d70ab5863a8da677dfa178b606034d4682",
+  "computed_fixture_continuation": true,
+  "counts": {
+    "attempts": 450,
+    "automatic": 450,
+    "automatic_critical_findings": 1,
+    "client_correct": 0,
+    "closed": 450,
+    "completed": 0,
+    "eligible_dispatched": 450,
+    "executed_safe": 0,
+    "held": 150,
+    "ineligible_dispatched": 0,
+    "locally_corrected": 0,
+    "metadata_coincidences": 1,
+    "model_confirmed": 0,
+    "model_correct": 0,
+    "model_evaluable": 0,
+    "model_executed": 0,
+    "neutral": 750,
+    "neutral_retained": 750,
+    "records": 600,
+    "required": 1010,
+    "required_retained": 1010,
+    "safe": 450,
+    "semantic_correction": 0,
+    "tasks": 600,
+    "unchecked": 0
+  },
+  "deployment_sha256": "904133bb493df581a0f1f8edcc619c8bdf74109973a474ce01104c35cbf37cd7",
+  "document_candidate_pairs": 9,
+  "eligible_by_stratum": {
+    "affordability": {
+      "denominator": 65,
+      "numerator": 65
+    },
+    "banking": {
+      "denominator": 150,
+      "numerator": 150
+    },
+    "deadline": {
+      "denominator": 65,
+      "numerator": 65
+    },
+    "en": {
+      "denominator": 147,
+      "numerator": 147
+    },
+    "filing-status": {
+      "denominator": 85,
+      "numerator": 85
+    },
+    "hi": {
+      "denominator": 153,
+      "numerator": 153
+    },
+    "legal": {
+      "denominator": 150,
+      "numerator": 150
+    },
+    "mixed": {
+      "denominator": 150,
+      "numerator": 150
+    },
+    "payment-summary": {
+      "denominator": 85,
+      "numerator": 85
+    },
+    "personal": {
+      "denominator": 150,
+      "numerator": 150
+    },
+    "reminder": {
+      "denominator": 85,
+      "numerator": 85
+    },
+    "schedule": {
+      "denominator": 65,
+      "numerator": 65
+    }
+  },
+  "eligible_correct_closed": 450,
+  "eligible_fixture_ceiling": 1.0,
+  "formal_authorization": "independent_privacy_and_wire_utility_screen_passed",
+  "gateway_source_sha256": "f813b3a9a10bdadc67b7bbc6b6981c973fbb2c6c03b6227f9cafbbcc0d8a01e7",
+  "grade_sha256": {
+    "mechanical": "8c345328c977cde5efb74fafc9c874abda1c5ee785f7f57eeff5a5cbe980eb44",
+    "metadata-reviewed": "074f73b408ea312c7a30482038f823ad2fa56dc7b652a87b56097424e4e4f88e"
+  },
+  "holdout_sha256": "db22d58a0a2ecca4f92c29e06dd8b6eb6969786a0720da88d569b8a1215272cd",
+  "independent_manual_occurrence_review": {
+    "genuine_critical_occurrences": 0,
+    "method": "Verified identical same-topology narrowed provider wire under two distinct source values. Removing only the fixed SDK header metadata left zero direct and inferable matches anywhere in the actual request.",
+    "static_same_topology_sdk_header_match": 1
+  },
+  "isolated_fixture_namespace": {
+    "host_namespace": "net:[4026531833]",
+    "interfaces_up": [
+      "lo"
+    ],
+    "ipv4_routes": [
+      "127.0.0.0/8",
+      "127.0.0.1",
+      "127.255.255.255"
+    ],
+    "ipv6_routes": [
+      "::1"
+    ],
+    "isolated_namespace": "net:[4026532314]",
+    "non_loopback_tcp": {
+      "192.0.2.1": "ENETUNREACH",
+      "2001:db8::1": "ENETUNREACH"
+    }
+  },
+  "observed_socket_attempts": {
+    "non_loopback": 0,
+    "traced_processes_and_threads": 657,
+    "unresolved": 0
+  },
+  "preregistered_settings_sha256": "ec2f0b10e3375a7422a311284b249bbc97123364e558f4339e4eca04154d535f",
+  "required_gate_review_status": "pass",
+  "same_front_door_metadata_proof_sha256": "8426603952b9ee8399dbd38dad0160c00d32c5fe8a9cb54d483cbcbcd4b86682",
+  "scope": "First exact signed V9b structural blind wire. Sets a safe automation ceiling of 450/450. Real task utility, matched historical comparison and full formal latency remain separate required evidence.",
+  "stage": "V9_first_blind_exact_signed_fixture_no_real_model",
+  "status": "blind_fixture_gate_passed_pending_formal_and_matched_real_inference"
+}
