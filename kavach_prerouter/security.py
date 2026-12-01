@@ -31,6 +31,7 @@ load_intl_recognizers()
 POLICIES = frozenset({"ONPREM_ONLY", "CLOUD_ALLOWED"})
 TOKEN_PREFIX = "<KAVACH_"
 TOKEN = re.compile(r"<KAVACH_[0-9a-f]{32}>")
+FILE_RECORD_PREFIX = b"KAVACH_FILE_V1\0"
 SCOPE_LABEL = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}")
 BASE64URL = re.compile(r"[a-zA-Z0-9_-]+")
 FILE_PATH = re.compile(r"/v1/files/[a-zA-Z0-9_-]{1,128}(?:/content)?")
@@ -89,6 +90,13 @@ def _unique_json(pairs) -> dict:
     if len(result) != len(pairs):
         raise ValueError
     return result
+
+
+def _protected_tokens(text: str) -> list[str]:
+    tokens = TOKEN.findall(text)
+    if text.count(TOKEN_PREFIX) != len(tokens):
+        raise GatewayError(422, "invalid_vault_token")
+    return list(dict.fromkeys(tokens))
 
 
 def _valid_scope(scope: Scope) -> bool:
@@ -227,12 +235,17 @@ class Vault:
 
     def _persist(self, connection, scope: bytes, kind: str, identifier: str,
                  value: bytes, expires: int, lookup: bytes | None = None) -> None:
-        nonce = os.urandom(12)
-        ciphertext = self._cipher.encrypt(nonce, value, self._aad(scope, kind, identifier, expires, lookup))
+        ciphertext = self._seal(scope, kind, identifier, value, expires, lookup)
         connection.execute("INSERT INTO entries VALUES (?, ?, ?, ?, ?, ?)",
-                           (scope, kind, identifier, lookup, expires, nonce + ciphertext))
+                           (scope, kind, identifier, lookup, expires, ciphertext))
 
-    def _retrieve(self, connection, scope: bytes, kind: str, identifier: str, now: int) -> bytes:
+    def _seal(self, scope: bytes, kind: str, identifier: str,
+              value: bytes, expires: int, lookup: bytes | None) -> bytes:
+        nonce = os.urandom(12)
+        return nonce + self._cipher.encrypt(nonce, value, self._aad(scope, kind, identifier, expires, lookup))
+
+    def _retrieve(self, connection, scope: bytes, kind: str, identifier: str, now: int,
+                  *, renew_until: int | None = None) -> bytes:
         row = connection.execute(
             "SELECT expires, lookup, ciphertext FROM entries "
             "WHERE scope = ? AND kind = ? AND identifier = ? AND expires > ?",
@@ -243,10 +256,21 @@ class Vault:
                                "file_not_found" if kind == "file" else "invalid_vault_token")
         expires, lookup, packed = row
         try:
-            return self._cipher.decrypt(packed[:12], packed[12:],
-                                        self._aad(scope, kind, identifier, expires, lookup))
+            value = self._cipher.decrypt(packed[:12], packed[12:],
+                                         self._aad(scope, kind, identifier, expires, lookup))
         except (InvalidTag, ValueError):
             raise GatewayError(503, "vault_unavailable") from None
+        if renew_until is not None and renew_until > expires:
+            ciphertext = self._seal(scope, kind, identifier, value, renew_until, lookup)
+            connection.execute(
+                "UPDATE entries SET expires = ?, ciphertext = ? WHERE scope = ? AND kind = ? AND identifier = ?",
+                (renew_until, ciphertext, scope, kind, identifier),
+            )
+        return value
+
+    def _renew_document_tokens(self, connection, owner: bytes, tokens: list[str], now: int) -> None:
+        for token in tokens:
+            self._retrieve(connection, owner, "text", token, now, renew_until=now + self.ttl)
 
     def mask(self, scope: Scope, text: str) -> str:
         owner = self._scope_key(scope)
@@ -273,6 +297,7 @@ class Vault:
                     self._persist(connection, owner, "text", token, value, now + self.ttl, lookup)
                 else:
                     token, = row
+                    self._retrieve(connection, owner, "text", token, now, renew_until=now + self.ttl)
                 parts.extend((text[offset:span.start], token))
                 offset = span.end
             parts.append(text[offset:])
@@ -282,29 +307,41 @@ class Vault:
         owner = self._scope_key(scope)
         if TOKEN_PREFIX not in text:
             return text
-        matches = tuple(TOKEN.finditer(text))
-        if text.count(TOKEN_PREFIX) != len(matches):
-            raise GatewayError(422, "invalid_vault_token")
+        _protected_tokens(text)
         now = _now()
         with self._connection() as connection:
             return TOKEN.sub(lambda match: self._retrieve(
                 connection, owner, "text", match.group(), now,
             ).decode("utf-8"), text)
 
-    def put_file(self, scope: Scope, record: dict) -> str:
+    def put_file(self, scope: Scope, record: dict, *, protected_text: str | None = None) -> str:
         owner = self._scope_key(scope)
         identifier = "file_" + os.urandom(16).hex()
-        now = _now()
+        tokens = _protected_tokens(protected_text) if protected_text is not None else []
+        content = FILE_RECORD_PREFIX + _json({"record": record, "tokens": tokens})
         with self._connection() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            now = _now()
             connection.execute("DELETE FROM entries WHERE expires <= ?", (now,))
-            self._persist(connection, owner, "file", identifier, _json(record), now + self.ttl)
+            self._renew_document_tokens(connection, owner, tokens, now)
+            self._persist(connection, owner, "file", identifier, content, now + self.ttl)
         return identifier
 
-    def get_file(self, scope: Scope, identifier: str) -> dict:
+    def get_file(self, scope: Scope, identifier: str, *, renew_tokens: bool = False) -> dict:
         owner = self._scope_key(scope)
         with self._connection() as connection:
-            content = self._retrieve(connection, owner, "file", identifier, _now())
-        return json.loads(content)
+            if renew_tokens:
+                connection.execute("BEGIN IMMEDIATE")
+            now = _now()
+            content = self._retrieve(connection, owner, "file", identifier, now)
+            if not content.startswith(FILE_RECORD_PREFIX):
+                if renew_tokens:
+                    raise GatewayError(422, "file_refresh_unavailable")
+                return json.loads(content)
+            value = json.loads(content[len(FILE_RECORD_PREFIX):])
+            if renew_tokens:
+                self._renew_document_tokens(connection, owner, value["tokens"], now)
+            return value["record"]
 
 
 def _loopback_origin(url: str | None) -> str | None:

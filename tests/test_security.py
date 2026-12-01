@@ -110,6 +110,77 @@ def test_expiry_denies_restoration_and_rebinding_uses_new_token(tmp_path, monkey
     assert vault.mask(ALICE, raw) != token
 
 
+def test_reuse_renews_token_after_original_expiry_and_clock_rollback(tmp_path, monkeypatch):
+    path = tmp_path / "vault.db"
+    clock = [9000]
+    monkeypatch.setattr(security.time, "time", lambda: clock[0])
+    vault = Vault(path, KEY, ttl=10)
+    raw = "contracts@example.invalid"
+    token = vault.mask(ALICE, raw)
+    clock[0] = 9009
+    assert vault.mask(ALICE, raw) == token
+    clock[0] = 9008
+    assert vault.mask(ALICE, raw) == token
+    clock[0] = 9018
+    assert Vault(path, KEY, ttl=10).restore(ALICE, token) == raw
+    clock[0] = 9019
+    with pytest.raises(GatewayError):
+        vault.restore(ALICE, token)
+
+
+def test_file_insert_and_reference_renew_dependencies_only(tmp_path, monkeypatch):
+    path = tmp_path / "vault.db"
+    clock = [9000]
+    monkeypatch.setattr(security.time, "time", lambda: clock[0])
+    vault = Vault(path, KEY, ttl=10)
+    raw = "contacts@example.invalid and tenders@example.invalid"
+    protected = vault.mask(ALICE, raw)
+    record = {"name": "Tender", "original": raw}
+    clock[0] = 9005
+    file_id = vault.put_file(ALICE, record, protected_text=protected)
+    clock[0] = 9014
+    reopened = Vault(path, KEY, ttl=10)
+    assert reopened.restore(ALICE, protected) == raw
+    assert reopened.get_file(ALICE, file_id, renew_tokens=True) == record
+    clock[0] = 9015
+    with pytest.raises(GatewayError):
+        reopened.get_file(ALICE, file_id, renew_tokens=True)
+    clock[0] = 9023
+    assert reopened.restore(ALICE, protected) == raw
+    clock[0] = 9024
+    with pytest.raises(GatewayError):
+        reopened.restore(ALICE, protected)
+
+
+def test_failed_file_insert_rolls_back_partial_dependency_renewal(tmp_path, monkeypatch):
+    clock = [9000]
+    monkeypatch.setattr(security.time, "time", lambda: clock[0])
+    vault = Vault(tmp_path / "vault.db", KEY, ttl=10)
+    token = vault.mask(ALICE, "contracts@example.invalid")
+    foreign_token = vault.mask(BOB, "contracts@example.invalid")
+    clock[0] = 9005
+    with pytest.raises(GatewayError) as error:
+        vault.put_file(ALICE, {"name": "Tender"}, protected_text=f"{token} {foreign_token}")
+    assert error.value.code == "invalid_vault_token"
+    clock[0] = 9010
+    with pytest.raises(GatewayError):
+        vault.restore(ALICE, token)
+
+
+def test_local_file_read_leaves_expiry_unchanged(tmp_path, monkeypatch):
+    clock = [9000]
+    monkeypatch.setattr(security.time, "time", lambda: clock[0])
+    vault = Vault(tmp_path / "vault.db", KEY, ttl=10)
+    protected = vault.mask(ALICE, "contacts@example.invalid")
+    record = {"name": "Tender"}
+    file_id = vault.put_file(ALICE, record, protected_text=protected)
+    clock[0] = 9009
+    assert vault.get_file(ALICE, file_id) == record
+    clock[0] = 9010
+    with pytest.raises(GatewayError):
+        vault.restore(ALICE, protected)
+
+
 @contextmanager
 def listener(*, redirect=None, cookies=None):
     attempts = []
