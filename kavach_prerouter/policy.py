@@ -26,52 +26,56 @@ ALIASES = {
         "monthly_income", "monthly income", "net monthly income", "monthly net income",
         "net monthly salary", "monthly salary", "monthly take-home pay", "monthly take-home",
         "take-home pay", "monthly earnings", "income per month", "मासिक_आय", "मासिक आय",
-        "मासिक आमदनी", "महीने की आय", "प्रति माह आय", "माह की शुद्ध आय",
+        "मासिक आमदनी", "महीने की आय", "प्रति माह आय", "माह की शुद्ध आय", "प्रति माह की आमदनी",
     ),
     "existing_payment": (
         "existing_payment", "existing monthly payments", "existing monthly payment", "existing payments",
         "existing payment", "current monthly payments", "current payment", "current payments",
         "existing monthly installment", "existing installment", "existing emi", "current emi",
         "existing obligations", "monthly debt payments", "existing monthly debt",
+        "existing loan repayments", "current debt repayments", "current loan repayments",
         "मौजूदा_भुगतान", "मौजूदा भुगतान", "मौजूदा मासिक भुगतान", "वर्तमान भुगतान",
-        "मौजूदा किस्त", "मौजूदा मासिक किस्त", "पुरानी किस्त", "वर्तमान किस्त",
+        "मौजूदा किस्त", "मौजूदा मासिक किस्त", "पुरानी किस्त", "वर्तमान किस्त", "चल रही मासिक ईएमआई",
     ),
     "proposed_payment": (
         "proposed_payment", "proposed monthly payment", "proposed payment", "proposed installment",
         "proposed instalment", "proposed emi", "new monthly payment", "new installment", "new emi",
         "requested monthly payment", "requested installment", "requested payment",
+        "new monthly instalment", "new monthly installment",
         "प्रस्तावित_भुगतान", "प्रस्तावित भुगतान", "प्रस्तावित मासिक भुगतान", "प्रस्तावित किस्त",
-        "प्रस्तावित मासिक किस्त", "नई किस्त", "नया भुगतान",
+        "प्रस्तावित मासिक किस्त", "नई किस्त", "नया भुगतान", "नई मासिक ईएमआई",
     ),
     "filing_date": (
         "filing_date", "filing date", "date filed", "date of filing", "filing was recorded",
         "filing was received", "filing occurred", "filing took place", "filed", "filing submitted",
+        "petition was lodged", "petition lodged",
         "submission date", "submitted on", "दाखिला_तिथि", "दाखिला तिथि", "दाखिल करने की तारीख",
         "दाखिले की तारीख", "दाखिल किया गया", "दायर किया गया", "दाखिल किया", "दायर किया",
-        "जमा करने की तिथि", "दाखिल तिथि", "प्रस्तुति तिथि",
+        "जमा करने की तिथि", "दाखिल तिथि", "प्रस्तुति तिथि", "दायर करने की तारीख", "दायर करने की तिथि",
     ),
     "deadline_date": (
         "deadline_date", "deadline date", "response deadline", "filing deadline",
         "reply deadline", "response due date", "reply due date", "response due", "reply due",
         "due date", "deadline", "due by",
-        "answer is due", "respond by", "must respond by", "अंतिम_तिथि", "अंतिम तिथि",
+        "answer is due", "respond by", "must respond by", "last day to respond", "अंतिम_तिथि", "अंतिम तिथि",
         "अंतिम तारीख", "आखिरी तारीख", "जवाब देने की अंतिम तिथि", "जवाब की आखिरी तारीख",
-        "उत्तर की अंतिम तिथि", "अंतिम समयसीमा",
+        "उत्तर की अंतिम तिथि", "अंतिम समयसीमा", "उत्तर भेजने की आखिरी तारीख",
     ),
     "appointment_date": (
         "appointment_date", "appointment date", "date of appointment", "appointment is scheduled",
-        "appointment", "visit date", "meeting date", "session date", "scheduled for",
-        "मुलाकात_तिथि", "मुलाकात तिथि", "मुलाकात की तारीख", "भेंट की तारीख",
+        "appointment", "visit date", "meeting date", "session date", "scheduled for", "visit is booked",
+        "visit booked", "मुलाकात_तिथि", "मुलाकात तिथि", "मुलाकात की तारीख", "भेंट की तारीख", "मुलाकात की तिथि",
         "नियुक्ति की तिथि", "मुलाकात", "अपॉइंटमेंट",
     ),
     "start_time": (
         "start_time", "start time", "appointment time", "meeting time", "session starts", "starts",
         "begins", "आरंभ_समय", "आरंभ समय", "शुरू होने का समय", "प्रारंभ समय",
-        "शुरुआत का समय", "मुलाकात का समय", "समय",
+        "शुरुआत का समय", "मुलाकात का समय", "समय", "वार्ता शुरू होगी", "मुलाकात शुरू होगी", "सत्र शुरू होगा",
     ),
     "duration_minutes": (
         "duration_minutes", "duration minutes", "duration", "session lasts", "appointment lasts",
-        "meeting lasts", "lasts", "अवधि_मिनट", "अवधि मिनट", "कुल अवधि", "अवधि", "समयावधि",
+        "meeting lasts", "lasts", "session will run", "अवधि_मिनट", "अवधि मिनट", "कुल अवधि",
+        "अवधि", "समयावधि", "कुल समय",
     ),
 }
 
@@ -120,7 +124,7 @@ DURATION = re.compile(
 )
 JOINER = re.compile(
     r"^\s*[:=–—]?\s*(?:(?:is|was|were|on|at|by|for|of|total|totals|equals|"
-    r"to|set|scheduled|recorded|received|है|था|थी|को|पर|तक|का|की|के|लिए)\s+){0,5}",
+    r"to|come|comes|will|be|set|scheduled|recorded|received|है|था|थी|को|पर|तक|का|की|के|लिए)\s+){0,5}",
     re.IGNORECASE,
 )
 DATE_TIME_JOINER = re.compile(r"^\s*(?:,?\s*(?:at|को)\s+|,?\s+(?=सुबह|शाम|दोपहर))", re.IGNORECASE)
@@ -167,7 +171,7 @@ BOILERPLATE = re.compile(
     re.IGNORECASE,
 )
 OTHER_NUMBER = re.compile(r"\d")
-PARSER_VERSION = 3
+PARSER_VERSION = 4
 
 
 def _cue_pattern(domain: str) -> re.Pattern:

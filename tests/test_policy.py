@@ -132,10 +132,11 @@ def test_version_tracks_effective_operator_policy(tmp_path, monkeypatch):
         Policy.from_env()
 
 
-def test_development_cases_have_expected_task_facts_and_review_outcomes():
-    corpus = Path(__file__).resolve().parents[1] / "evaluation/qualification/dev_cases.json"
+@pytest.mark.parametrize(("filename", "size"), (("dev_cases.json", 300), ("dev_cases_challenge.json", 36)))
+def test_development_cases_have_expected_task_facts_and_review_outcomes(filename, size):
+    corpus = Path(__file__).resolve().parents[1] / "evaluation/qualification" / filename
     cases = json.loads(corpus.read_text(encoding="utf-8"))
-    assert len(cases) == 300
+    assert len(cases) == size
     assert len({case["case_id"] for case in cases}) == len(cases)
     policy = Policy.from_env()
     for case in cases:
