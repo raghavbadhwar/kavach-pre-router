@@ -1,0 +1,22 @@
+{
+  "phase": "multilingual-nli-development",
+  "isolation": {
+    "separate_network_namespace": true,
+    "interfaces": [
+      "lo"
+    ],
+    "default_routes": 0
+  },
+  "tracer": "strace -ff, all child socket syscalls, payload strings omitted",
+  "child_status": 0,
+  "traced_processes_and_threads": 1,
+  "executables": {
+    "python": 1
+  },
+  "socket_operations": {},
+  "destinations": [],
+  "unix_destination_attempts": 0,
+  "absent_local_name_cache_probes": 0,
+  "non_loopback_attempts": 0,
+  "unresolved_destinations": 0
+}
