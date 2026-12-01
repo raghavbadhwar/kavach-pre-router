@@ -1,0 +1,34 @@
+{
+  "model": {
+    "name": "Qwen2.5-0.5B-Instruct Q4_K_M GGUF",
+    "revision": "9217f5db79a29953eb74d5343926648285ec7e67",
+    "license": "Apache-2.0",
+    "artifact": "qwen2.5-0.5b-instruct-q4_k_m.gguf",
+    "notice": "model-LICENSE"
+  },
+  "runtime": {
+    "name": "llama.cpp Linux x86_64 CPU b12900",
+    "revision": "441d0459869d534e94919e61c2193b4b7e8ef4a4",
+    "license": "MIT",
+    "artifact": "llama-b12900-bin-ubuntu-x64.tar.gz",
+    "notice": "runtime-LICENSE"
+  },
+  "files": {
+    "qwen2.5-0.5b-instruct-q4_k_m.gguf": {
+      "url": "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/9217f5db79a29953eb74d5343926648285ec7e67/qwen2.5-0.5b-instruct-q4_k_m.gguf?download=true",
+      "sha256": "74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db"
+    },
+    "model-LICENSE": {
+      "url": "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/9217f5db79a29953eb74d5343926648285ec7e67/LICENSE",
+      "sha256": "832dd9e00a68dd83b3c3fb9f5588dad7dcf337a0db50f7d9483f310cd292e92e"
+    },
+    "llama-b12900-bin-ubuntu-x64.tar.gz": {
+      "url": "https://github.com/ggml-org/llama.cpp/releases/download/b12900/llama-b12900-bin-ubuntu-x64.tar.gz",
+      "sha256": "a2030e4080284c345ff31209ca4db1221ff31c3e9fa418a326f5740682d73ed2"
+    },
+    "runtime-LICENSE": {
+      "url": "https://raw.githubusercontent.com/ggml-org/llama.cpp/441d0459869d534e94919e61c2193b4b7e8ef4a4/LICENSE",
+      "sha256": "94f29bbed6a22c35b992c5c6ebf0e7c92f13b836b90f36f461c9cf2f0f1d010d"
+    }
+  }
+}
