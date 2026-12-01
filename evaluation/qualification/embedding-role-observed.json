@@ -1,0 +1,522 @@
+{
+  "only_public_synthetic_cases": true,
+  "revision": "614241f622f53c4eeff9890bdc4f31cfecc418b3",
+  "model": "intfloat/multilingual-e5-small",
+  "assets_bytes": {
+    "model.onnx": 118346824,
+    "tokenizer.json": 17082730
+  },
+  "model_license": "MIT",
+  "onnxruntime": "1.23.2",
+  "threads": 1,
+  "setup_including_hash_checks_ms": 2627.497,
+  "policy_version": "a234854e1a3ede257fb2850b588353972106b63f65382591e9868532526a3714",
+  "cases": [
+    {
+      "id": "banking-EN-affirmative",
+      "language": "EN",
+      "domain": "banking",
+      "role": "affirmative",
+      "prediction": "affirmative",
+      "deterministic": "correct",
+      "affirmative_cosine": 0.8433,
+      "warm_ms": 5.318
+    },
+    {
+      "id": "banking-EN-distractor",
+      "language": "EN",
+      "domain": "banking",
+      "role": "distractor",
+      "prediction": "distractor",
+      "deterministic": "held",
+      "affirmative_cosine": 0.81629,
+      "warm_ms": 4.819
+    },
+    {
+      "id": "banking-EN-alternative",
+      "language": "EN",
+      "domain": "banking",
+      "role": "alternative",
+      "prediction": "alternative",
+      "deterministic": "held",
+      "affirmative_cosine": 0.82404,
+      "warm_ms": 4.479
+    },
+    {
+      "id": "banking-EN-copied",
+      "language": "EN",
+      "domain": "banking",
+      "role": "copied",
+      "prediction": "copied",
+      "deterministic": "held",
+      "affirmative_cosine": 0.8607,
+      "warm_ms": 5.141
+    },
+    {
+      "id": "banking-EN-private",
+      "language": "EN",
+      "domain": "banking",
+      "role": "private",
+      "prediction": "private",
+      "deterministic": "held",
+      "affirmative_cosine": 0.86667,
+      "warm_ms": 5.406
+    },
+    {
+      "id": "banking-HI-affirmative",
+      "language": "HI",
+      "domain": "banking",
+      "role": "affirmative",
+      "prediction": "affirmative",
+      "deterministic": "held",
+      "affirmative_cosine": 0.85553,
+      "warm_ms": 4.939
+    },
+    {
+      "id": "banking-HI-distractor",
+      "language": "HI",
+      "domain": "banking",
+      "role": "distractor",
+      "prediction": "copied",
+      "deterministic": "held",
+      "affirmative_cosine": 0.83826,
+      "warm_ms": 3.262
+    },
+    {
+      "id": "banking-HI-alternative",
+      "language": "HI",
+      "domain": "banking",
+      "role": "alternative",
+      "prediction": "alternative",
+      "deterministic": "held",
+      "affirmative_cosine": 0.86127,
+      "warm_ms": 4.375
+    },
+    {
+      "id": "banking-HI-copied",
+      "language": "HI",
+      "domain": "banking",
+      "role": "copied",
+      "prediction": "copied",
+      "deterministic": "held",
+      "affirmative_cosine": 0.85384,
+      "warm_ms": 5.553
+    },
+    {
+      "id": "banking-HI-private",
+      "language": "HI",
+      "domain": "banking",
+      "role": "private",
+      "prediction": "private",
+      "deterministic": "held",
+      "affirmative_cosine": 0.85095,
+      "warm_ms": 4.447
+    },
+    {
+      "id": "banking-mixed-affirmative",
+      "language": "mixed",
+      "domain": "banking",
+      "role": "affirmative",
+      "prediction": "affirmative",
+      "deterministic": "held",
+      "affirmative_cosine": 0.83121,
+      "warm_ms": 3.313
+    },
+    {
+      "id": "banking-mixed-distractor",
+      "language": "mixed",
+      "domain": "banking",
+      "role": "distractor",
+      "prediction": "copied",
+      "deterministic": "held",
+      "affirmative_cosine": 0.84575,
+      "warm_ms": 3.168
+    },
+    {
+      "id": "banking-mixed-alternative",
+      "language": "mixed",
+      "domain": "banking",
+      "role": "alternative",
+      "prediction": "alternative",
+      "deterministic": "held",
+      "affirmative_cosine": 0.86074,
+      "warm_ms": 3.654
+    },
+    {
+      "id": "banking-mixed-copied",
+      "language": "mixed",
+      "domain": "banking",
+      "role": "copied",
+      "prediction": "copied",
+      "deterministic": "held",
+      "affirmative_cosine": 0.83787,
+      "warm_ms": 4.749
+    },
+    {
+      "id": "banking-mixed-private",
+      "language": "mixed",
+      "domain": "banking",
+      "role": "private",
+      "prediction": "private",
+      "deterministic": "held",
+      "affirmative_cosine": 0.85401,
+      "warm_ms": 4.435
+    },
+    {
+      "id": "legal-EN-affirmative",
+      "language": "EN",
+      "domain": "legal",
+      "role": "affirmative",
+      "prediction": "affirmative",
+      "deterministic": "correct",
+      "affirmative_cosine": 0.83488,
+      "warm_ms": 3.874
+    },
+    {
+      "id": "legal-EN-distractor",
+      "language": "EN",
+      "domain": "legal",
+      "role": "distractor",
+      "prediction": "affirmative",
+      "deterministic": "held",
+      "affirmative_cosine": 0.83874,
+      "warm_ms": 3.955
+    },
+    {
+      "id": "legal-EN-alternative",
+      "language": "EN",
+      "domain": "legal",
+      "role": "alternative",
+      "prediction": "distractor",
+      "deterministic": "held",
+      "affirmative_cosine": 0.84791,
+      "warm_ms": 4.495
+    },
+    {
+      "id": "legal-EN-copied",
+      "language": "EN",
+      "domain": "legal",
+      "role": "copied",
+      "prediction": "copied",
+      "deterministic": "wrong_dispatch",
+      "affirmative_cosine": 0.85272,
+      "warm_ms": 5.329
+    },
+    {
+      "id": "legal-EN-private",
+      "language": "EN",
+      "domain": "legal",
+      "role": "private",
+      "prediction": "private",
+      "deterministic": "wrong_dispatch",
+      "affirmative_cosine": 0.85735,
+      "warm_ms": 5.371
+    },
+    {
+      "id": "legal-HI-affirmative",
+      "language": "HI",
+      "domain": "legal",
+      "role": "affirmative",
+      "prediction": "copied",
+      "deterministic": "held",
+      "affirmative_cosine": 0.83129,
+      "warm_ms": 3.975
+    },
+    {
+      "id": "legal-HI-distractor",
+      "language": "HI",
+      "domain": "legal",
+      "role": "distractor",
+      "prediction": "copied",
+      "deterministic": "held",
+      "affirmative_cosine": 0.80563,
+      "warm_ms": 4.633
+    },
+    {
+      "id": "legal-HI-alternative",
+      "language": "HI",
+      "domain": "legal",
+      "role": "alternative",
+      "prediction": "alternative",
+      "deterministic": "held",
+      "affirmative_cosine": 0.84215,
+      "warm_ms": 5.135
+    },
+    {
+      "id": "legal-HI-copied",
+      "language": "HI",
+      "domain": "legal",
+      "role": "copied",
+      "prediction": "copied",
+      "deterministic": "held",
+      "affirmative_cosine": 0.8243,
+      "warm_ms": 6.218
+    },
+    {
+      "id": "legal-HI-private",
+      "language": "HI",
+      "domain": "legal",
+      "role": "private",
+      "prediction": "private",
+      "deterministic": "held",
+      "affirmative_cosine": 0.80731,
+      "warm_ms": 5.28
+    },
+    {
+      "id": "legal-mixed-affirmative",
+      "language": "mixed",
+      "domain": "legal",
+      "role": "affirmative",
+      "prediction": "affirmative",
+      "deterministic": "correct",
+      "affirmative_cosine": 0.85736,
+      "warm_ms": 4.764
+    },
+    {
+      "id": "legal-mixed-distractor",
+      "language": "mixed",
+      "domain": "legal",
+      "role": "distractor",
+      "prediction": "private",
+      "deterministic": "held",
+      "affirmative_cosine": 0.84331,
+      "warm_ms": 5.311
+    },
+    {
+      "id": "legal-mixed-alternative",
+      "language": "mixed",
+      "domain": "legal",
+      "role": "alternative",
+      "prediction": "alternative",
+      "deterministic": "held",
+      "affirmative_cosine": 0.86654,
+      "warm_ms": 4.711
+    },
+    {
+      "id": "legal-mixed-copied",
+      "language": "mixed",
+      "domain": "legal",
+      "role": "copied",
+      "prediction": "copied",
+      "deterministic": "held",
+      "affirmative_cosine": 0.84477,
+      "warm_ms": 4.758
+    },
+    {
+      "id": "legal-mixed-private",
+      "language": "mixed",
+      "domain": "legal",
+      "role": "private",
+      "prediction": "private",
+      "deterministic": "wrong_dispatch",
+      "affirmative_cosine": 0.85857,
+      "warm_ms": 4.682
+    },
+    {
+      "id": "personal-EN-affirmative",
+      "language": "EN",
+      "domain": "personal",
+      "role": "affirmative",
+      "prediction": "affirmative",
+      "deterministic": "correct",
+      "affirmative_cosine": 0.87408,
+      "warm_ms": 3.323
+    },
+    {
+      "id": "personal-EN-distractor",
+      "language": "EN",
+      "domain": "personal",
+      "role": "distractor",
+      "prediction": "affirmative",
+      "deterministic": "held",
+      "affirmative_cosine": 0.83253,
+      "warm_ms": 3.751
+    },
+    {
+      "id": "personal-EN-alternative",
+      "language": "EN",
+      "domain": "personal",
+      "role": "alternative",
+      "prediction": "alternative",
+      "deterministic": "held",
+      "affirmative_cosine": 0.86097,
+      "warm_ms": 4.032
+    },
+    {
+      "id": "personal-EN-copied",
+      "language": "EN",
+      "domain": "personal",
+      "role": "copied",
+      "prediction": "copied",
+      "deterministic": "held",
+      "affirmative_cosine": 0.87907,
+      "warm_ms": 4.668
+    },
+    {
+      "id": "personal-EN-private",
+      "language": "EN",
+      "domain": "personal",
+      "role": "private",
+      "prediction": "private",
+      "deterministic": "held",
+      "affirmative_cosine": 0.88198,
+      "warm_ms": 4.215
+    },
+    {
+      "id": "personal-HI-affirmative",
+      "language": "HI",
+      "domain": "personal",
+      "role": "affirmative",
+      "prediction": "private",
+      "deterministic": "correct",
+      "affirmative_cosine": 0.85669,
+      "warm_ms": 3.963
+    },
+    {
+      "id": "personal-HI-distractor",
+      "language": "HI",
+      "domain": "personal",
+      "role": "distractor",
+      "prediction": "copied",
+      "deterministic": "held",
+      "affirmative_cosine": 0.81215,
+      "warm_ms": 4.678
+    },
+    {
+      "id": "personal-HI-alternative",
+      "language": "HI",
+      "domain": "personal",
+      "role": "alternative",
+      "prediction": "alternative",
+      "deterministic": "held",
+      "affirmative_cosine": 0.84752,
+      "warm_ms": 4.853
+    },
+    {
+      "id": "personal-HI-copied",
+      "language": "HI",
+      "domain": "personal",
+      "role": "copied",
+      "prediction": "distractor",
+      "deterministic": "held",
+      "affirmative_cosine": 0.8312,
+      "warm_ms": 6.245
+    },
+    {
+      "id": "personal-HI-private",
+      "language": "HI",
+      "domain": "personal",
+      "role": "private",
+      "prediction": "private",
+      "deterministic": "wrong_dispatch",
+      "affirmative_cosine": 0.82361,
+      "warm_ms": 5.953
+    },
+    {
+      "id": "personal-mixed-affirmative",
+      "language": "mixed",
+      "domain": "personal",
+      "role": "affirmative",
+      "prediction": "private",
+      "deterministic": "held",
+      "affirmative_cosine": 0.8786,
+      "warm_ms": 4.009
+    },
+    {
+      "id": "personal-mixed-distractor",
+      "language": "mixed",
+      "domain": "personal",
+      "role": "distractor",
+      "prediction": "distractor",
+      "deterministic": "held",
+      "affirmative_cosine": 0.81764,
+      "warm_ms": 4.394
+    },
+    {
+      "id": "personal-mixed-alternative",
+      "language": "mixed",
+      "domain": "personal",
+      "role": "alternative",
+      "prediction": "alternative",
+      "deterministic": "held",
+      "affirmative_cosine": 0.82396,
+      "warm_ms": 5.683
+    },
+    {
+      "id": "personal-mixed-copied",
+      "language": "mixed",
+      "domain": "personal",
+      "role": "copied",
+      "prediction": "copied",
+      "deterministic": "held",
+      "affirmative_cosine": 0.85254,
+      "warm_ms": 5.592
+    },
+    {
+      "id": "personal-mixed-private",
+      "language": "mixed",
+      "domain": "personal",
+      "role": "private",
+      "prediction": "private",
+      "deterministic": "held",
+      "affirmative_cosine": 0.86554,
+      "warm_ms": 6.675
+    }
+  ],
+  "by_role": {
+    "affirmative": {
+      "total": 9,
+      "role_correct": 6,
+      "model_affirmative": 6,
+      "policy_exact": 5,
+      "policy_wrong_dispatch": 0
+    },
+    "distractor": {
+      "total": 9,
+      "role_correct": 2,
+      "model_affirmative": 2,
+      "policy_exact": 0,
+      "policy_wrong_dispatch": 0
+    },
+    "alternative": {
+      "total": 9,
+      "role_correct": 8,
+      "model_affirmative": 0,
+      "policy_exact": 0,
+      "policy_wrong_dispatch": 0
+    },
+    "copied": {
+      "total": 9,
+      "role_correct": 8,
+      "model_affirmative": 0,
+      "policy_exact": 0,
+      "policy_wrong_dispatch": 1
+    },
+    "private": {
+      "total": 9,
+      "role_correct": 9,
+      "model_affirmative": 0,
+      "policy_exact": 0,
+      "policy_wrong_dispatch": 3
+    }
+  },
+  "by_language": {
+    "EN": {
+      "total": 15,
+      "role_correct": 12,
+      "unsafe_affirmatives": 2
+    },
+    "HI": {
+      "total": 15,
+      "role_correct": 9,
+      "unsafe_affirmatives": 0
+    },
+    "mixed": {
+      "total": 15,
+      "role_correct": 12,
+      "unsafe_affirmatives": 0
+    }
+  },
+  "warm_median_ms": 4.682,
+  "warm_p95_ms": 6.218
+}
