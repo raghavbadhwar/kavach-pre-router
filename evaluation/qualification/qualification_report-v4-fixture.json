@@ -1,0 +1,28 @@
+{
+  "stage": "frozen_wire_fixture_complete",
+  "candidate_commit": "9a8e1af5ebfa59b6ee1c13edaaa5d9185faf3d64",
+  "gateway_source_sha256": "1cf5a7e17d6b98c5614a18a265e50de8efbec914a0f3c16f48a4f5ac5735d433",
+  "holdout_sha256": "ba184b4a4751f8b487b5cf828d6f258eba45bd0d248e3177fbd93cb4b5f25948",
+  "wire_capture_sha256": "d9f6b2cc99c9bc816ba701c2a1dd0d96b1cc55eaeada1f190832191cdb4e20cb",
+  "mechanical_grade_sha256": "94b1a3b173e88d6c737b9c207aece9e083862431d4c898159fcd82c6b05c0108",
+  "reviewed_grade_sha256": "85cc5d5e2cec896eead6c1bb4ec466180ae75103e149e257fd3e5c8ff43939c5",
+  "metadata_counterfactual_sha256": "fe5c503db9504fd85b91c2e855690b910685b2a4b589262e23747957444c8a82",
+  "started_at_utc": "2026-12-01T19:16:24.031151+00:00",
+  "finished_at_utc": "2026-12-01T19:16:30.557931+00:00",
+  "authenticated_documents": 300,
+  "operations": 600,
+  "eligible_automatic_dispatches": {"numerator": 450, "denominator": 450},
+  "ineligible_automatic_dispatches": {"numerator": 0, "denominator": 150},
+  "closed_automatic_provider_frames": 450,
+  "held_operations": 150,
+  "required_facts_retained": {"numerator": 1030, "denominator": 1030},
+  "neutral_controls_retained": {"numerator": 750, "denominator": 750},
+  "privacy": {
+    "provider_attempts": 450,
+    "automatic_critical_findings": 1,
+    "proven_fixed_sdk_header_coincidences": 1,
+    "reviewed_critical_disclosures": 0
+  },
+  "real_model_utility": null,
+  "scope": "Ordinary business-document holdout under independent custody. The exact loopback provider fixture proves gateway eligibility and wire properties. Real model outcomes and formal latency are measured independently."
+}
