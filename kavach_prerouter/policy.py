@@ -10,7 +10,7 @@ from datetime import date
 from decimal import Decimal
 from pathlib import Path
 
-from . import concept_facts, event_facts, evidence as source_evidence
+from . import concept_facts, event_facts, evidence as source_evidence, source_layout
 
 
 TASKS = {
@@ -390,6 +390,10 @@ ROLE_REQUIREMENTS = {
 CONTEXTUAL_ID = re.compile(r"(?<![\w\u0900-\u0963])[^\W\d_][\w\u0900-\u0963]*-[0-9a-f]{6,}(?!\w)",
                            re.IGNORECASE)
 WEAK_ROLE_NAMES = {"appointment", "मुलाकात", "अपॉइंटमेंट", "भेंट", "समय", "उत्तर", "जवाब"}
+PERSONAL_LAYOUT_ROLES = {
+    name: field for field in TASKS["personal", "schedule"]
+    for name in ALIASES[field] if name not in WEAK_ROLE_NAMES
+}
 REFERENCE_TO_DECISION = re.compile(
     r"\b(?:use|apply|accept|rely on)\s+(?:it|this|that|them)\b"
     r"|\b(?:it|this|that)\s+(?:is|was|has|could|might|may)\b"
@@ -854,6 +858,7 @@ class Policy:
             "event_facts_sha256": hashlib.sha256(Path(event_facts.__file__).read_bytes()).hexdigest(),
             "concept_facts_sha256": hashlib.sha256(Path(concept_facts.__file__).read_bytes()).hexdigest(),
             "source_evidence_sha256": hashlib.sha256(Path(source_evidence.__file__).read_bytes()).hexdigest(),
+            "source_layout_sha256": hashlib.sha256(Path(source_layout.__file__).read_bytes()).hexdigest(),
             "tasks": [(domain, task, TASKS[domain, task]) for domain, task in sorted(enabled)],
             "date_order": date_order,
             "public_reference": "single authenticated vault placeholder",
@@ -879,6 +884,11 @@ class Policy:
         values: dict[str, str | int] = {}
         evidence: dict[str, list[tuple[int, int]]] = {}
         source = _operative_source(text, domain, required)
+        if domain == "personal":
+            source = source_layout.normalize_labeled_layout(
+                source, PERSONAL_LAYOUT_ROLES,
+                lambda field, value: bool(_literal_pattern(field).fullmatch(_normalize(value))),
+            )
         ranges = list(_clause_ranges(source))
         if len(ranges) > 256:
             raise ReviewRequired

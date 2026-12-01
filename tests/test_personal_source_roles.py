@@ -43,6 +43,11 @@ AFFIRMED_SOURCES = (
     "The scheduled session takes 45 minutes.",
     "भेंट की निर्धारित तिथि १९ अप्रैल २०३२ है। बैठक शुरू होगी ०७:२० बजे। अवधि ४५ मिनट।",
     "कार्यक्रम शुरू होगा ०७:२० बजे। नियुक्ति की पुष्ट तारीख २०३२-०४-१९ दर्ज है। अवधि: ४५ मिनट।",
+    "# Confirmed visit\n- **Appointment date:** 2032-04-19\n"
+    "- **Start time**: 07:20\n- **Duration minutes:** 45",
+    "| Field | Value |\n| --- | --- |\n| मुलाकात की तिथि | २०३२-०४-१९ |\n"
+    "| प्रारंभ समय | ०७:२० |\n| अवधि | ४५ मिनट |",
+    "Appointment date:\n2032-04-19\nStart time:\n07:20\nDuration:\n45 minutes",
 )
 PRIVATE = "Private note: Cedar clinic billing context, mark cedar.private@example.invalid."
 
@@ -71,6 +76,13 @@ HELD_SOURCES = (
     "The approved booking confirms “The appointment begins at 07:20 on 19 April 2032.”",
     "सत्यापित कार्यक्रम में दूसरे रोगी की मुलाकात २०३२-०४-१९ को ०७:२० बजे तय है।",
     "The scheduled ferry start time is 07:20. The confirmed consultation date is 19 April 2032.",
+    "| Appointment date | 08/09/2032 |\n| Start time | 07:20 |",
+    "Copied record:\n- **Appointment date:** 2032-04-19\n- **Start time:** 07:20",
+    "Appointment date:\n\n2032-04-19\nStart time:\n07:20",
+    "| Appointment date | 2032-04-19 |\n| Start time | 07:20 |\n| Start time | 09:10 |",
+    "| Appointment date | 2032-04-19 |\n| Start time | 07:20 |\n| Start time | “09:10” |",
+    "| Appointment date | 2032-04-19 |\n| Start time | 07:20 |\n| Start time | 10ish |",
+    "- **Appointment date:** 2032-04-19\n- **Start time:** 07:20\n- **Start time:** unconfirmed",
 )
 
 
