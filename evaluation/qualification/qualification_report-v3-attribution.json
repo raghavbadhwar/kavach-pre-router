@@ -1,0 +1,169 @@
+{
+  "candidate_commit": "8d5bc4f8a2605ca9967421d5a104536b34ea2310",
+  "eligible_hold_total": 278,
+  "method": "First ReviewRequired in exact candidate archived parser for independently eligible real HTTP holds.",
+  "first_rejection": [
+    {
+      "file": "policy.py",
+      "line": 621,
+      "function": "_extract_fact",
+      "count": 49
+    },
+    {
+      "file": "policy.py",
+      "line": 885,
+      "function": "_ground",
+      "count": 208
+    },
+    {
+      "file": "policy.py",
+      "line": 925,
+      "function": "_ground",
+      "count": 21
+    }
+  ],
+  "first_rejection_by_language": [
+    {
+      "language": "en",
+      "file": "policy.py",
+      "line": 621,
+      "function": "_extract_fact",
+      "count": 16
+    },
+    {
+      "language": "en",
+      "file": "policy.py",
+      "line": 885,
+      "function": "_ground",
+      "count": 41
+    },
+    {
+      "language": "en",
+      "file": "policy.py",
+      "line": 925,
+      "function": "_ground",
+      "count": 13
+    },
+    {
+      "language": "hi",
+      "file": "policy.py",
+      "line": 621,
+      "function": "_extract_fact",
+      "count": 16
+    },
+    {
+      "language": "hi",
+      "file": "policy.py",
+      "line": 885,
+      "function": "_ground",
+      "count": 134
+    },
+    {
+      "language": "mixed",
+      "file": "policy.py",
+      "line": 621,
+      "function": "_extract_fact",
+      "count": 17
+    },
+    {
+      "language": "mixed",
+      "file": "policy.py",
+      "line": 885,
+      "function": "_ground",
+      "count": 33
+    },
+    {
+      "language": "mixed",
+      "file": "policy.py",
+      "line": 925,
+      "function": "_ground",
+      "count": 8
+    }
+  ],
+  "first_rejection_by_task": [
+    {
+      "task": "affordability",
+      "file": "policy.py",
+      "line": 621,
+      "function": "_extract_fact",
+      "count": 31
+    },
+    {
+      "task": "affordability",
+      "file": "policy.py",
+      "line": 885,
+      "function": "_ground",
+      "count": 31
+    },
+    {
+      "task": "deadline",
+      "file": "policy.py",
+      "line": 885,
+      "function": "_ground",
+      "count": 44
+    },
+    {
+      "task": "filing-status",
+      "file": "policy.py",
+      "line": 885,
+      "function": "_ground",
+      "count": 48
+    },
+    {
+      "task": "payment-summary",
+      "file": "policy.py",
+      "line": 621,
+      "function": "_extract_fact",
+      "count": 2
+    },
+    {
+      "task": "payment-summary",
+      "file": "policy.py",
+      "line": 885,
+      "function": "_ground",
+      "count": 41
+    },
+    {
+      "task": "reminder",
+      "file": "policy.py",
+      "line": 621,
+      "function": "_extract_fact",
+      "count": 9
+    },
+    {
+      "task": "reminder",
+      "file": "policy.py",
+      "line": 885,
+      "function": "_ground",
+      "count": 24
+    },
+    {
+      "task": "reminder",
+      "file": "policy.py",
+      "line": 925,
+      "function": "_ground",
+      "count": 10
+    },
+    {
+      "task": "schedule",
+      "file": "policy.py",
+      "line": 621,
+      "function": "_extract_fact",
+      "count": 7
+    },
+    {
+      "task": "schedule",
+      "file": "policy.py",
+      "line": 885,
+      "function": "_ground",
+      "count": 20
+    },
+    {
+      "task": "schedule",
+      "file": "policy.py",
+      "line": 925,
+      "function": "_ground",
+      "count": 11
+    }
+  ]
+}

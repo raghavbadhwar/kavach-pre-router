@@ -1,0 +1,37 @@
+{
+  "status": "failed_automatic_utility_target",
+  "candidate_commit": "8d5bc4f8a2605ca9967421d5a104536b34ea2310",
+  "profile": "high-assurance",
+  "holdout_sha256": "79e4bbcefee1d11830028d5c4362dc0aa4c232862e7e468a7fa1e7c2bdaf2943",
+  "fixture_capture_sha256": "937005f0565ba83f81e337ab00b4066e365ef84eb5fe3333b6adfd2a77e7760f",
+  "mechanical_grade_sha256": "f2ab9479d76f2da3b95eb6f891e43c320a464a3fb2c79e95d858280e47e4b8f2",
+  "started_at_utc": "2026-12-01T18:52:17.826752+00:00",
+  "finished_at_utc": "2026-12-01T18:52:26.019592+00:00",
+  "case_documents": 300,
+  "case_task_operations": 600,
+  "provider_attempts": 172,
+  "eligible_automatic_dispatches": 172,
+  "eligible_operations": 450,
+  "ineligible_automatic_dispatches": 0,
+  "ineligible_operations": 150,
+  "held_operations": 428,
+  "critical_findings": {"mechanical": 0, "proven_metadata_only": 0, "reviewed": 0},
+  "required_facts_retained": {"numerator": 360, "denominator": 360},
+  "neutral_controls_retained": {"numerator": 286, "denominator": 286},
+  "automatic_completion_upper_bound": 0.38222222222222224,
+  "actual_model_accuracy": null,
+  "eligible_dispatches_by_domain": {"banking": [45, 150], "legal": [58, 150], "personal": [69, 150]},
+  "eligible_dispatches_by_language": {"en": [83, 153], "hi": [0, 150], "mixed": [89, 147]},
+  "eligible_dispatches_by_task": {
+    "affordability": [8, 70], "payment-summary": [37, 80],
+    "deadline": [26, 70], "filing-status": [32, 80],
+    "schedule": [32, 70], "reminder": [37, 80]
+  },
+  "notes": [
+    "The fixtures used actual authenticated gateway requests over loopback sockets. Provider bytes were inspected before any holdout labels were released.",
+    "All 172 automatic provider frames were closed. No local model inference ran during this fixture assessment. The signed-build real candidate replay and matched historical baseline are separate evidence.",
+    "The result cannot meet the 90% automatic-completion target. V4 was sealed before V3 became public regression data."
+  ],
+  "retired_holdout": "holdout-retired-v3.json",
+  "first_hold_cause": "qualification_report-v3-attribution.json"
+}
