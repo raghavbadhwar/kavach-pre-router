@@ -57,7 +57,7 @@ def approve(client, matter, role):
     })
 
 
-def paired_workbench(directory, workbench, gateway_url, local, external):
+def paired_workbench(directory, workbench, gateway_url, local, external, node="node"):
     next_cli = workbench / "node_modules/next/dist/bin/next"
     if not next_cli.is_file() or not (workbench / ".next/BUILD_ID").is_file():
         raise RuntimeError("Install and build the workbench before running the paired demo.")
@@ -73,7 +73,7 @@ def paired_workbench(directory, workbench, gateway_url, local, external):
         "KAVACH_ANALYST_KEY": "synthetic-8412-analyst",
         "KAVACH_MANAGER_KEY": "synthetic-8412-manager",
     }
-    command = ["node", str(next_cli), "start", "--hostname", "127.0.0.1", "--port", str(port)]
+    command = [node, str(next_cli), "start", "--hostname", "127.0.0.1", "--port", str(port)]
     with service(command, workbench, env, url, "/", directory / "workbench.log"):
         with httpx.Client(base_url=url, trust_env=False, timeout=20) as client:
             first, checks = verify_file_8412(client, "ONPREM_ONLY")
@@ -127,13 +127,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--workbench", type=Path, help="Built adjacent workbench feature checkout.")
     parser.add_argument("--capture", type=Path, help="Save JSON evidence from this fictional run.")
+    parser.add_argument("--node", default="node", help="Node executable for a paired workbench replay.")
     args = parser.parse_args()
     with TemporaryDirectory(prefix="kavach-demo-") as tmp, fixture_provider() as local, fixture_provider() as external:
         directory = Path(tmp)
         with gateway(directory, local, external) as (url, key, _):
             report = {"gateway": round_trip(url, key, local, external)}
             if args.workbench:
-                report["workbench"] = paired_workbench(directory, args.workbench.resolve(), url, local, external)
+                report["workbench"] = paired_workbench(directory, args.workbench.resolve(), url, local, external, args.node)
     output = json.dumps(report, indent=2, ensure_ascii=False) + "\n"
     if args.capture:
         args.capture.write_text(output, encoding="utf-8")
