@@ -9,7 +9,7 @@ DAY, CLOCK, LENGTH = "\x02", "\x03", "\x04"
 EVENT_NAME = r"(?:appointment|consultation|visit|reservation|session|meeting|slot|मुलाकात|अपॉइंटमेंट|भेंट|सत्र|वार्ता|बैठक|कार्यक्रम)"
 SUBJECT = rf"(?:(?:the|my|our|your|this|actual|confirmed|agreed|current|यह|मेरी|मेरा|हमारी|तय)\s+){{0,3}}{EVENT_NAME}"
 _EN_STATE = r"(?:is\s+(?:confirmed|booked|scheduled|set|fixed|arranged|agreed)|(?:confirmed|booked|scheduled|set)|is|will\s+(?:start|begin|take place)|starts?|begins?|takes place)"
-_HI_STATE = r"(?:(?:तय|निश्चित|निर्धारित|पक्की|पक्का)\s+(?:है|हुई|हुआ)|(?:शुरू|आरंभ|प्रारंभ)\s+(?:होगी|होगा|है)|(?:होगी|होगा|है))"
+_HI_STATE = r"(?:(?:तय|निश्चित|निर्धारित|पक्की|पक्का)\s+(?:है|हुई|हुआ)|(?:शुरू|आरंभ|प्रारंभ)\s+(?:होगी|होगा|है|होती है|होता है)|(?:होगी|होगा|है))"
 _AT_CLOCK = rf"(?:(?:at|from|को|पर)\s+)?{CLOCK}(?:\s+(?:local time|बजे))?"
 _ON_DAY = rf"(?:(?:on|for)\s+)?{DAY}(?:\s+को)?"
 _DATE_AND_TIME = rf"{_ON_DAY}(?:\s*,\s*|\s+){_AT_CLOCK}"
@@ -36,7 +36,17 @@ _EVENT_LENGTH = re.compile(
     rf"(?:has\s+a\s+)?(?:length|duration)\s+(?:is|of))\s+{LENGTH}"
     rf"|{SUBJECT}\s+{LENGTH}\s+(?:चलेगी|चलेगा)"
     rf"|(?:the\s+)?(?:office|clinic)\s+allocated\s+(?:an?\s+)?{LENGTH}\s+slot"
+    rf"|(?:the\s+)?slot\s+is\s+reserved\s+for\s+{LENGTH}"
     rf"|{LENGTH}\s+(?:is|was)\s+(?:the\s+)?(?:duration|length)\s+(?:of|for)\s+{SUBJECT})",
+    re.IGNORECASE,
+)
+_DURATION_LABEL = re.compile(
+    r"^(?:(?:the\s+)?(?:(?:total|confirmed|planned|scheduled|allocated)\s+)?duration(?:\s+minutes)?"
+    r"|(?:कुल|निर्धारित|तय)\s+(?:समय|अवधि)|अवधि|समयावधि)(?=[\s:=])",
+    re.IGNORECASE,
+)
+_STANDALONE_LENGTH = re.compile(
+    rf"{_DURATION_LABEL.pattern}\s*(?:[:=]\s*|(?:is|comes\s+to|equals)\s+)?{LENGTH}(?:\s+है)?",
     re.IGNORECASE,
 )
 _EVENT_DATE = re.compile(
@@ -52,21 +62,35 @@ _EVENT_TIME = re.compile(
     rf"(?:starts?|begins?|{_HI_STATE}))",
     re.IGNORECASE,
 )
-ANAPHOR = re.compile(
+_DURATION_REFERENCE = re.compile(
     r"^(?:it\s+(?:(?:will|shall|may|might)\s+(?:(?:probably|likely|not)\s+)?)?(?:lasts?|runs?)\b"
-    r"|its\s+(?:length|duration)\b|(?:यह|वह)\s+[0-9]+\s+(?:मिनट|घंटे|घंटा))",
+    r"|its\s+(?:length|duration)\b|plan\s+to\s+spend\b"
+    r"|(?:यह|वह|वहाँ|वहां|इसके लिए)\s+[0-9]+\s+(?:मिनट|घंटे|घंटा))",
+    re.IGNORECASE,
+)
+_TIME_REFERENCE = re.compile(
+    r"^(?:it\s+(?:(?:will|shall|may|might)\s+(?:(?:probably|likely|not)\s+)?)?"
+    r"(?:starts?|begins?)\b|(?:यह|वह)\s+(?:(?:सुबह|शाम|दोपहर)\s+)?[0-9]+:[0-9]{2})",
     re.IGNORECASE,
 )
 _ANAPHOR_LENGTH = re.compile(
     rf"(?:it\s+(?:will\s+)?(?:lasts?|runs?)(?:\s+for)?\s+{LENGTH}"
     rf"|its\s+(?:length|duration)\s+is\s+{LENGTH}"
-    rf"|(?:यह|वह)\s+{LENGTH}\s+(?:चलेगी|चलेगा))",
+    rf"|(?:यह|वह)\s+{LENGTH}\s+(?:चलेगी|चलेगा)"
+    rf"|(?:वहाँ|वहां)\s+{LENGTH}\s+का\s+समय\s+लगेगा"
+    rf"|इसके\s+लिए\s+{LENGTH}\s+आरक्षित\s+(?:है|हैं)"
+    rf"|plan\s+to\s+spend\s+{LENGTH}\s+there)",
+    re.IGNORECASE,
+)
+_ANAPHOR_TIME = re.compile(
+    rf"(?:it\s+(?:(?:will\s+)?(?:starts?|begins?))\s+{_AT_CLOCK}"
+    rf"|(?:यह|वह)\s+{_AT_CLOCK}\s+{_HI_STATE})",
     re.IGNORECASE,
 )
 EVENT_MENTION = re.compile(rf"(?<![\w\u0900-\u0963]){EVENT_NAME}(?![\w\u0900-\u0963])", re.IGNORECASE)
 OTHER_EVENT = re.compile(
-    rf"\b(?:another|different|other|previous|earlier|unrelated)\s+{EVENT_NAME}\b"
-    rf"|(?:कोई\s+और|अन्य|दूसरी|दूसरा|पिछली|पिछला)\s+{EVENT_NAME}",
+    rf"\b(?:another|different|other|previous|earlier|unrelated|second|additional)\s+{EVENT_NAME}\b"
+    rf"|(?:कोई\s+और|अन्य|दूसरी|दूसरा|पिछली|पिछला|अतिरिक्त)\s+{EVENT_NAME}",
     re.IGNORECASE,
 )
 _BARE_ROLE = re.compile(
@@ -75,8 +99,8 @@ _BARE_ROLE = re.compile(
     re.IGNORECASE,
 )
 _TYPED_ROLE = re.compile(
-    r"(?:(?:starting|start) time|(?:(?:scheduled|allocated|reserved|expected|planned)\s+)?"
-    r"(?:duration(?: minutes)?|length)|कुल अवधि|अवधि|समयावधि|कुल समय)",
+    r"(?:(?:starting|start|arrival) time|(?:(?:scheduled|allocated|reserved|expected|planned)\s+)?"
+    r"(?:duration(?: minutes)?|length)|कुल अवधि|अवधि|समयावधि|कुल समय|समय)",
     re.IGNORECASE,
 )
 _EVENT_SUBJECT = re.compile(SUBJECT, re.IGNORECASE)
@@ -95,11 +119,12 @@ EVENT_METADATA = re.compile(
     re.IGNORECASE,
 )
 TENTATIVE_EVENT = re.compile(
-    r"\b(?:plan(?:ned|ning)?|potential|possible|proposed|recommended|likely|await(?:ing|s)?|"
+    r"\b(?:potential|possible|proposed|recommended|likely|await(?:ing|s)?|"
     r"consider(?:ed|ing)?|unbooked|on hold|reported|suggested|requested)\b"
     r"|(?:प्रस्तावित|संभावित|विचाराधीन|स्वीकृति\s+बाकी)",
     re.IGNORECASE,
 )
+PLANNED_EVENT = re.compile(r"\bplan(?:ned|ning)?\b", re.IGNORECASE)
 # Require a clock separator or a meridiem to avoid interpreting an
 # independent date component, identifier or duration as the clock.
 _CLOCK_LITERAL = re.compile(
@@ -112,11 +137,10 @@ _CLOCK_LITERAL = re.compile(
 
 def literals_in_event(
     segment: str, date_pattern: re.Pattern, time_pattern: re.Pattern, duration_pattern: re.Pattern,
-    *, continued: bool,
+    *, referred: str | None,
 ) -> dict[str, re.Match]:
     """Find values in a clause with a complete affirmative event or duration structure."""
-    anaphor = ANAPHOR.search(segment)
-    if not EVENT_MENTION.search(segment) and not anaphor:
+    if not EVENT_MENTION.search(segment) and referred is None and not _DURATION_LABEL.match(segment):
         return {}
     literals = [(day.start(), day.end(), DAY, day) for day in date_pattern.finditer(segment)]
     literals.extend((length.start(), length.end(), LENGTH, length)
@@ -136,11 +160,24 @@ def literals_in_event(
         facts[field] = value
         offset = end
     shape = "".join((*pieces, segment[offset:]))
-    if any(phrase.fullmatch(shape) for phrase in (_AUTHENTICATED_EVENT, _EVENT_DATE, _EVENT_TIME, _EVENT_LENGTH)):
+    if any(phrase.fullmatch(shape) for phrase in (
+        _AUTHENTICATED_EVENT, _EVENT_DATE, _EVENT_TIME, _EVENT_LENGTH, _STANDALONE_LENGTH,
+    )):
         return facts
-    if continued and anaphor and _ANAPHOR_LENGTH.fullmatch(shape):
+    if referred == "duration_minutes" and _ANAPHOR_LENGTH.fullmatch(shape):
+        return facts
+    if referred == "start_time" and _ANAPHOR_TIME.fullmatch(shape):
         return facts
     return {}
+
+
+def referred_role(segment: str) -> str | None:
+    """Identify a timing clause whose event must be established independently."""
+    if _DURATION_REFERENCE.search(segment):
+        return "duration_minutes"
+    if _TIME_REFERENCE.search(segment):
+        return "start_time"
+    return None
 
 
 def unbound_role(role: str, prefix: str, *, continued: bool) -> bool:

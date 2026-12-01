@@ -811,17 +811,25 @@ class Policy:
         private_block = False
         nonoperative_block = False
         end_of_clause = 0
-        event_context = False
+        event_section = 0
+        clause_number = last_event_clause = 0
+        event_anchors: dict[int, set[str]] = {}
+        ambiguous_event_sections: set[int] = set()
+        dependent_facts: list[tuple[int, str, re.Match, tuple[int, int]]] = []
         for start, end in ranges:
-            if start and SCOPE_SPACE.search(source, end_of_clause, start):
+            new_section = bool(start and SCOPE_SPACE.search(source, end_of_clause, start))
+            if new_section:
                 private_block = False
                 nonoperative_block = False
-                event_context = False
             segment = _normalize(source[start:end]).strip(" \t\r,")
             if not segment:
+                if domain == "personal" and text[start:end].strip():
+                    last_event_clause = -1
                 continue
             end_of_clause = end
-            adjacent_event, event_context = event_context, False
+            clause_number += 1
+            if domain == "personal" and (new_section or last_event_clause != clause_number - 1):
+                event_section += 1
             nonoperative = NONOPERATIVE_HEADING.match(segment)
             if nonoperative:
                 nonoperative_block = True
@@ -855,17 +863,19 @@ class Policy:
                 continue
             clues = _role_cues(segment, domain)
             event = {}
+            referred = None
             if domain == "personal":
+                referred = event_facts.referred_role(segment)
                 event = event_facts.literals_in_event(
-                    segment, DATE_VALUE, TIME_VALUE, DURATION, continued=adjacent_event,
+                    segment, DATE_VALUE, TIME_VALUE, DURATION, referred=referred,
                 )
                 if event and not any(field in required for field in event):
+                    last_event_clause = clause_number
                     continue
-                if event_facts.ANAPHOR.search(segment):
-                    if "duration_minutes" in required and "duration_minutes" not in event:
-                        raise ReviewRequired
-                    if "duration_minutes" not in required:
-                        continue
+                if referred is not None and referred not in required:
+                    continue
+                if referred is not None and referred not in event:
+                    raise ReviewRequired
             real_selection = any(field in required for field, _ in clues) or (
                 event
                 or (domain == "personal" and EVENT.search(segment) and EVENT_TIME.search(segment))
@@ -878,13 +888,22 @@ class Policy:
                 "?" in segment or UNCERTAIN.search(segment)
                 or OTHER_SUBJECT.search(segment)
                 or FOREIGN_CURRENCY.search(segment)
-                or (domain == "personal" and (OTHER_TIME_ZONE.search(segment)
-                    or event_facts.TENTATIVE_EVENT.search(segment) or event_facts.OTHER_EVENT.search(segment)))
+                or (domain == "personal" and (
+                    OTHER_TIME_ZONE.search(segment) or event_facts.TENTATIVE_EVENT.search(segment)
+                    or event_facts.OTHER_EVENT.search(segment)
+                    or (event_facts.PLANNED_EVENT.search(segment) and
+                        (any(field in ("appointment_date", "start_time") for field in event)
+                         or any(field in ("appointment_date", "start_time") for field, _ in clues)))
+                ))
                 or (domain == "legal" and any(field == "filing_date" for field, _ in clues)
                     and PENDING_FILING.search(segment))
             ):
                 raise ReviewRequired
             if not event and _is_header(segment, clues):
+                continue
+            if referred is not None:
+                dependent_facts.append((event_section, referred, event[referred], (start, end)))
+                last_event_clause = clause_number
                 continue
             fields = set()
             if domain == "personal" and not event and DATE_VALUE.search(segment) and EVENT_TIME.search(segment):
@@ -901,7 +920,7 @@ class Policy:
                     continue
                 if domain == "personal" and event_facts.unbound_role(
                     name, segment[:clue.start()],
-                    continued=adjacent_event or (field == "start_time" and "appointment_date" in values),
+                    continued=event_section in event_anchors,
                 ):
                     raise ReviewRequired
                 guard = ROLE_REQUIREMENTS.get(name)
@@ -914,7 +933,21 @@ class Policy:
                 ))
             for field in fields:
                 evidence.setdefault(field, []).append((start, end))
-            event_context = domain == "personal" and {"appointment_date", "start_time"} <= fields
+            if domain == "personal" and fields:
+                last_event_clause = clause_number
+                anchor_roles = fields.intersection(("appointment_date", "start_time"))
+                if not event_facts.EVENT_MENTION.search(segment):
+                    anchor_roles.discard("start_time")
+                if anchor_roles:
+                    anchored = event_anchors.setdefault(event_section, set())
+                    if anchored & anchor_roles:
+                        ambiguous_event_sections.add(event_section)
+                    anchored.update(anchor_roles)
+        for section, field, match, span in dependent_facts:
+            if section not in event_anchors or section in ambiguous_event_sections:
+                raise ReviewRequired
+            _claim(values, field, match, self.date_order)
+            evidence.setdefault(field, []).append(span)
         if not set(required) <= values.keys():
             raise ReviewRequired
         if domain == "banking" and task == "affordability" and not values["monthly_income"]:

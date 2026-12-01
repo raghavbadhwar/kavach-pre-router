@@ -121,3 +121,27 @@ def test_inline_identity_metadata_cannot_hide_a_conflicting_event():
     )
     with pytest.raises(ReviewRequired):
         Policy.from_env().project(text, "personal", "reminder")
+
+
+@pytest.mark.parametrize("start", ("It starts at 14:10.", "यह १४:१० बजे शुरू होगी।"))
+def test_time_can_precede_a_single_affirmed_event_across_typed_optional_duration(start):
+    text = start + " अवधि ३५ मिनट है। My appointment is booked for 2030-01-08."
+    policy = Policy.from_env()
+    assert json.loads(policy.project(text, "personal", "schedule")) == {
+        "appointment_date": "2030-01-08", "start_time": "14:10", "duration_minutes": 35,
+    }
+    assert json.loads(policy.project(text, "personal", "reminder")) == {
+        "appointment_date": "2030-01-08", "start_time": "14:10",
+    }
+
+
+@pytest.mark.parametrize("text", (
+    "It starts at 14:10. A film lasts 35 minutes. My appointment is booked for 2030-01-08.",
+    "It starts at 14:10. My appointment is booked for 2030-01-08. The session is on 2030-01-08.",
+    "It starts at 14:10.\n\nMy appointment is booked for 2030-01-08.",
+    "It starts at 14:10. Private context: “Another visit was noted.” Appointment date: 2030-01-08.",
+    "It starts at 14:10. The second appointment is booked for 2030-01-08.",
+))
+def test_forward_reference_does_not_borrow_a_separate_or_ambiguous_event(text):
+    with pytest.raises(ReviewRequired):
+        Policy.from_env().project(text, "personal", "reminder")
