@@ -313,7 +313,8 @@ PERSONAL_METADATA = re.compile(
     r"|\b(?:record|entry|request|form|confirmation)\s+(?:(?:was|is)\s+)?"
     r"(?:entered|created|logged|recorded|updated|sent|received)\s+(?:on|at)\b"
     r"|\b(?:appointment|visit|session|meeting)\s+(?:(?:was|is)\s+)?"
-    r"(?:booked|scheduled|arranged)\s+on\b"
+    r"(?:booked|arranged)\s+on\b"
+    r"|\b(?:appointment|visit|session|meeting)\s+(?:was\s+)?scheduled\s+on\b"
     r"|(?:दर्ज|निर्माण|प्राप्ति)\s+(?:करने की|की|का)\s+(?:तिथि|तारीख|समय)",
     re.IGNORECASE,
 )

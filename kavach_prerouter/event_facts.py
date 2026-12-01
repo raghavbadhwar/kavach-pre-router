@@ -7,20 +7,39 @@ import re
 # forbidden as input characters by the policy's control-character check.
 DAY, CLOCK, LENGTH = "\x02", "\x03", "\x04"
 EVENT_NAME = r"(?:appointment|consultation|visit|reservation|session|meeting|slot|मुलाकात|अपॉइंटमेंट|भेंट|सत्र|वार्ता|बैठक|कार्यक्रम)"
-SUBJECT = rf"(?:(?:the|my|our|your|this|actual|confirmed|agreed|current|यह|मेरी|मेरा|हमारी|तय)\s+){{0,3}}{EVENT_NAME}"
+SUBJECT = rf"(?:(?:the|my|our|your|this|actual|confirmed|agreed|current|यह|इस|मेरी|मेरा|हमारी|तय)\s+){{0,3}}{EVENT_NAME}"
+_WORD = r"[^\W\d_][^\W\d_\u0900-\u097f]*|[\u0900-\u097f]+"
+_ENCOUNTER = rf"{SUBJECT}(?:\s+with(?:\s+(?:{_WORD})){{1,4}})?"
+_VENUE = rf"(?:\s*,\s*(?:at|in)\s+(?:the\s+)?(?:(?:{_WORD})\s+){{0,4}}(?:clinic|office|centre|center|site|studio|hall))?"
 _EN_STATE = r"(?:is\s+(?:confirmed|booked|scheduled|set|fixed|arranged|agreed)|(?:confirmed|booked|scheduled|set)|is|will\s+(?:start|begin|take place)|starts?|begins?|takes place)"
 _HI_STATE = r"(?:(?:तय|निश्चित|निर्धारित|पक्की|पक्का)\s+(?:है|हुई|हुआ)|(?:शुरू|आरंभ|प्रारंभ)\s+(?:होगी|होगा|है|होती है|होता है)|(?:होगी|होगा|है))"
 _AT_CLOCK = rf"(?:(?:at|from|को|पर)\s+)?{CLOCK}(?:\s+(?:local time|बजे))?"
 _ON_DAY = rf"(?:(?:on|for)\s+)?{DAY}(?:\s+को)?"
-_DATE_AND_TIME = rf"{_ON_DAY}(?:\s*,\s*|\s+){_AT_CLOCK}"
+_DATE_AND_TIME = rf"{_ON_DAY}(?:\s*,\s*|\s+|(?<={DAY})[Tt](?={CLOCK})){_AT_CLOCK}"
 _TIME_AND_DATE = rf"{_AT_CLOCK}\s+(?:on|को)\s+{DAY}(?:\s+को)?"
 _LENGTH = (
     rf"(?:\s*,?\s+(?:(?:and\s+)?(?:(?:the\s+)?session\s+)?(?:lasts?|runs?)\s+(?:for\s+)?"
-    rf"|for\s+|की\s+अवधि\s+){LENGTH}(?:\s+है)?)?"
+    rf"|for\s+(?:a\s+duration\s+of\s+)?|की\s+अवधि\s+){LENGTH}(?:\s+है)?"
+    rf"|\s+with\s+(?:a\s+)?{LENGTH}\s+duration)?"
+)
+_SOURCE_EN = (
+    r"(?:confirmed|verified|signed|issued|approved|current|final)\s+"
+    r"(?:appointment\s+)?(?:calendar|booking|agenda|confirmation|timetable|schedule|"
+    r"invitation|notice|record|reservation)"
+)
+_SOURCE_HI = (
+    r"(?:पुष्ट|पक्की|पक्का|सत्यापित|अंतिम|हस्ताक्षरित|स्वीकृत)\s+"
+    r"(?:समय[- ]सारणी|कार्यक्रम|बुकिंग|प्रविष्टि|नियुक्ति[- ]पत्र|सूचना)"
+)
+_AFFIRMED_SOURCE = re.compile(
+    rf"^(?:(?:according\s+to|per|as\s+(?:noted|stated|confirmed)\s+in)\s+(?:the\s+)?{_SOURCE_EN}\s*[,–—:]"
+    rf"|(?:the\s+)?{_SOURCE_EN}\s*(?::|\s(?:confirms?|records?|sets?|lists?|shows?|places?|schedules?)"
+    rf"(?:\s+that)?)|{_SOURCE_HI}\s*(?::|,|\s(?:में|के\s+अनुसार)))\s+",
+    re.IGNORECASE,
 )
 _AUTHENTICATED_EVENT = re.compile(
     rf"(?:"
-    rf"{SUBJECT}\s+{_EN_STATE}\s+(?:{_DATE_AND_TIME}|{_TIME_AND_DATE})"
+    rf"{_ENCOUNTER}\s+{_EN_STATE}\s+(?:{_DATE_AND_TIME}|{_TIME_AND_DATE})"
     rf"|{_TIME_AND_DATE}\s*,?\s+{SUBJECT}\s+(?:{_EN_STATE}|{_HI_STATE})"
     rf"|{_DATE_AND_TIME}\s*,?\s+{SUBJECT}\s+(?:{_EN_STATE}|{_HI_STATE})"
     rf"|{_DATE_AND_TIME}\s+is\s+{SUBJECT}(?:\s+slot)?"
@@ -28,13 +47,18 @@ _AUTHENTICATED_EVENT = re.compile(
     rf"|{SUBJECT}\s+(?:की\s+)?{_DATE_AND_TIME}\s+(?:{_HI_STATE}|{_EN_STATE})"
     rf"|{SUBJECT}\s*(?:[:=–—])\s*{_DATE_AND_TIME}"
     rf"|{SUBJECT}\s+{_DATE_AND_TIME}"
-    rf"){_LENGTH}",
+    rf"){_LENGTH}{_VENUE}",
     re.IGNORECASE,
 )
 _EVENT_LENGTH = re.compile(
-    rf"(?:{SUBJECT}\s+(?:(?:will\s+)?(?:lasts?|runs?)(?:\s+for)?|"
+    rf"(?:{SUBJECT}\s+(?:(?:will\s+)?(?:lasts?|runs?|takes?)(?:\s+for)?|"
     rf"(?:has\s+a\s+)?(?:length|duration)\s+(?:is|of))\s+{LENGTH}"
     rf"|{SUBJECT}\s+{LENGTH}\s+(?:चलेगी|चलेगा)"
+    rf"|{SUBJECT}\s+(?:की\s+अवधि|के\s+लिए)\s+{LENGTH}\s+"
+    rf"(?:(?:तय|निश्चित|आरक्षित|निर्धारित)\s+)?(?:है|हैं)"
+    rf"|(?:the\s+)?(?:duration|length)\s+(?:of|for)\s+{SUBJECT}\s+(?:is|equals)\s+{LENGTH}"
+    rf"|for\s+{SUBJECT}\s*,\s*{LENGTH}\s+(?:have\s+been|are|were)\s+(?:allocated|reserved|booked)"
+    rf"|{LENGTH}\s+(?:have\s+been|are|were)\s+(?:allocated|reserved|booked)\s+for\s+{SUBJECT}"
     rf"|(?:the\s+)?(?:office|clinic)\s+allocated\s+(?:an?\s+)?{LENGTH}\s+slot"
     rf"|(?:the\s+)?slot\s+is\s+reserved\s+for\s+{LENGTH}"
     rf"|{LENGTH}\s+(?:is|was)\s+(?:the\s+)?(?:duration|length)\s+(?:of|for)\s+{SUBJECT})",
@@ -53,13 +77,17 @@ _EVENT_DATE = re.compile(
     rf"(?:{SUBJECT}\s+(?:date|(?:की\s+)?(?:तारीख|तिथि|दिनांक))\s*"
     rf"(?:(?::|=)\s*|(?:(?:has been|is|was)\s+)?(?:(?:set|fixed|confirmed)\s+(?:to|as|for)\s+)?)"
     rf"{DAY}(?:\s+(?:दर्ज\s+)?है)?"
+    rf"|{SUBJECT}\s+का\s+दिनांक\s+{DAY}\s+है"
+    rf"|(?:the\s+)?(?:date|day)\s+(?:of|for)\s+{SUBJECT}\s+(?:is|has been set to)\s+{DAY}"
     rf"|{DAY}\s+(?:is|was)\s+{SUBJECT}\s+date)",
     re.IGNORECASE,
 )
 _EVENT_TIME = re.compile(
     rf"(?:{SUBJECT}\s+(?:{_EN_STATE}|{_HI_STATE})\s+{_AT_CLOCK}"
     rf"|(?:{_AT_CLOCK}\s+{SUBJECT}|{SUBJECT}\s+{_AT_CLOCK})\s+"
-    rf"(?:starts?|begins?|{_HI_STATE}))",
+    rf"(?:starts?|begins?|{_HI_STATE})"
+    rf"|(?:the\s+)?(?:start|beginning)\s+of\s+{SUBJECT}\s+{_AT_CLOCK}"
+    rf"|{SUBJECT}\s+की\s+(?:शुरुआत|आरंभ)\s+{_AT_CLOCK}\s+है)",
     re.IGNORECASE,
 )
 _DURATION_REFERENCE = re.compile(
@@ -133,6 +161,7 @@ _CLOCK_LITERAL = re.compile(
     r"|\s*(?:am|pm|सुबह|शाम|दोपहर)(?!\w)))(?![\w:/-])",
     re.IGNORECASE,
 )
+_ISO_WITH_CLOCK = re.compile(r"(?<![\w/-])([0-9]{4}-[0-9]{2}-[0-9]{2})[Tt]([0-9]{2}:[0-9]{2})(?![\w/:-])")
 
 
 def literals_in_event(
@@ -149,6 +178,12 @@ def literals_in_event(
         value = time_pattern.fullmatch(segment, clock.start(), clock.end())
         if value is not None:
             literals.append((clock.start(), clock.end(), CLOCK, value))
+    for timestamp in _ISO_WITH_CLOCK.finditer(segment):
+        for group, tag, pattern in ((1, DAY, date_pattern), (2, CLOCK, time_pattern)):
+            start, end = timestamp.span(group)
+            value = pattern.fullmatch(segment, start, end)
+            if value is not None:
+                literals.append((start, end, tag, value))
     fields = {DAY: "appointment_date", CLOCK: "start_time", LENGTH: "duration_minutes"}
     facts = {}
     pieces, offset = [], 0
@@ -160,6 +195,9 @@ def literals_in_event(
         facts[field] = value
         offset = end
     shape = "".join((*pieces, segment[offset:]))
+    attendant = _AFFIRMED_SOURCE.match(shape)
+    if attendant:
+        shape = shape[attendant.end():]
     if any(phrase.fullmatch(shape) for phrase in (
         _AUTHENTICATED_EVENT, _EVENT_DATE, _EVENT_TIME, _EVENT_LENGTH, _STANDALONE_LENGTH,
     )):
