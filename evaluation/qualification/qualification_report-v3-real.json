@@ -1,0 +1,56 @@
+{
+  "status": "engineering_preview_failed_automatic_utility_target",
+  "candidate_commit": "8d5bc4f8a2605ca9967421d5a104536b34ea2310",
+  "holdout_sha256": "79e4bbcefee1d11830028d5c4362dc0aa4c232862e7e468a7fa1e7c2bdaf2943",
+  "profile": "high-assurance",
+  "model_variant": "qwen2.5-0.5b",
+  "merged_capture_sha256": "4f57d195de14f3b3190b90d76595025ce7ab821dbfda5946742c228713a37a45",
+  "independent_grade_sha256": "249aa686f99f72a0e8d03c8e4d1f80ce08d994d6f442d46fde366bedf414123f",
+  "started_at_utc": "2026-12-01T18:57:26.864762+00:00",
+  "finished_at_utc": "2026-12-01T19:01:23.800602+00:00",
+  "environment": {
+    "signed_clean_install_wheels": 69,
+    "provider_read_timeout_seconds": 120,
+    "evaluator_lanes": 4,
+    "single_process_gateway_instances": 4,
+    "model_slots": 4,
+    "model_threads": 4,
+    "isolated_loopback": true
+  },
+  "replay": {
+    "documents": 300,
+    "operations": 600,
+    "eligible_operations": 450,
+    "ineligible_operations": 150,
+    "held_operations": 428,
+    "eligible_dispatches": 172,
+    "ineligible_dispatches": 0,
+    "observed_provider_responses": 172,
+    "missing_runtime_records": 0,
+    "client_http_statuses": {"200": 168, "202": 428, "502": 4},
+    "incomplete_upstream_answers": {"finish_reason_length": 4},
+    "auth_headers_seen_at_provider": 0
+  },
+  "results": {
+    "critical_forbidden_disclosures": {"numerator": 0, "provider_attempt_denominator": 172},
+    "required_facts_retained": {"numerator": 360, "denominator": 360},
+    "neutral_controls_retained": {"numerator": 286, "denominator": 286},
+    "complete_raw_local_model_answers_correct": {"numerator": 106, "denominator": 168},
+    "verified_client_answers_correct_on_executed_eligible_tasks": {"numerator": 168, "denominator": 172},
+    "within_all_eligible_safe_automatic_completions": {"numerator": 168, "denominator": 450},
+    "model_confirmed": 106,
+    "locally_corrected": 62
+  },
+  "mandatory_target_observations": {
+    "fact_retention_at_least_98_percent": true,
+    "neutral_retention_at_least_98_percent": true,
+    "safe_automation_at_least_90_percent": false,
+    "formal_added_p95_at_most_50_ms": null,
+    "formal_added_p99_at_most_150_ms": null
+  },
+  "notes": [
+    "The complete signed-build replay used a real isolated CPU model. Four length-limited provider responses were rejected as incomplete.",
+    "The service checked model output against its deterministic task contract. The 62 locally corrected answers contribute to the end-to-end result only. Raw model accuracy excludes the four incomplete answers.",
+    "The 40-second workload diagnostic is separate and earns no mandatory soak or latency credit."
+  ]
+}
