@@ -1,0 +1,16 @@
+# Release checkpoints
+
+Use [the release goal](../../CLOUD_CODEX_GOAL.md) to resolve scope. The gateway and workbench use separate feature branches. Start against the current remote base of each repository and record the exact two SHAs when checking them together.
+
+| Checkpoint | Evidence to record |
+| --- | --- |
+| Baselines | Pinned MaskFlow smoke results, existing workbench `npm ci`, `npm test`, `npm run typecheck` and `NEXT_TELEMETRY_DISABLED=1 npm run build`. Record the optional `python3 evaluation/check_reference.py` result separately. |
+| First round trip | An ordinary OpenAI client sends synthetic text to loopback Chat Completions. A separate provider captures the serialized request with zero seeded protected values. The authenticated caller receives the exact text on echo. |
+| Persistence and routing | A real service replacement retains the test key and storage. Check expiry, concurrent requests and two tenants with the same conversation label. Count calls to independent local and simulated external listeners for success, outage, unknown policy and an allowed synthetic projection. |
+| Compatibility | Exercise each advertised endpoint and format over HTTP. Check split streamed placeholders, valid tool JSON, embeddings vectors, model listing, and scoped upload, reference and retrieval. Unsupported shapes must fail before a provider call. |
+| Workbench | Use its normal HTTP entry point to replay fictional tender File #8,412, recover ₹94.2 crore allowed and ₹17.8 crore excess, and exercise existing approvals. Check superseded or ambiguous rules, missing evidence, smallest supported discrepancy and provider outage. |
+| Release | Reproduce pinned install, test suite, and synthetic demo in clean checkouts. Review the integrated commits, then open linked draft PRs where access permits. Record actual results and explicitly label any environmental or unverified case. |
+
+For each completed checkpoint, record the commit SHA, UTC date, exact commands and results, the tests and formats covered, and the next runnable command. Keep any provider capture limited to synthetic fixtures. The gateway CI runs the standalone commands. For the final two-repository check, run `python -m evaluation.demo --workbench /path/to/kavach` against the checked-out workbench commit.
+
+Assign the shared service wiring and dispatch policy to an integrator. After interfaces are established, keep persistence, protocol, file formats and workbench edits in their own worktrees. Review each change against the interface it consumes before integrating it. The release owner merges and deploys.
