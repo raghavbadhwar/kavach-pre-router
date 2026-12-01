@@ -10,7 +10,7 @@ from datetime import date
 from decimal import Decimal
 from pathlib import Path
 
-from . import concept_facts, event_facts, evidence as source_evidence, field_labels, record_subjects, source_layout
+from . import concept_facts, event_facts, evidence as source_evidence, field_labels, record_subjects, source_authority, source_layout
 
 
 TASKS = {
@@ -1019,6 +1019,7 @@ class Policy:
             "event_facts_sha256": hashlib.sha256(Path(event_facts.__file__).read_bytes()).hexdigest(),
             "concept_facts_sha256": hashlib.sha256(Path(concept_facts.__file__).read_bytes()).hexdigest(),
             "source_evidence_sha256": hashlib.sha256(Path(source_evidence.__file__).read_bytes()).hexdigest(),
+            "source_authority_sha256": hashlib.sha256(Path(source_authority.__file__).read_bytes()).hexdigest(),
             "record_subjects_sha256": hashlib.sha256(Path(record_subjects.__file__).read_bytes()).hexdigest(),
             "field_labels_sha256": hashlib.sha256(Path(field_labels.__file__).read_bytes()).hexdigest(),
             "source_layout_sha256": hashlib.sha256(Path(source_layout.__file__).read_bytes()).hexdigest(),
@@ -1047,6 +1048,12 @@ class Policy:
         values: dict[str, str | int] = {}
         evidence: dict[str, list[tuple[int, int]]] = {}
         source = _operative_source(text, domain, required)
+        if source_authority.holds_use_limit(
+            EMAIL.sub("", source) if "@" in source else source, task,
+            lambda clause: bool(ANNOTATION.match(clause) or PRIVATE_HEADING.match(clause)
+                                or ATTACHMENT.match(clause) or PRIVATE_NARRATIVE.search(clause)),
+        ):
+            raise ReviewRequired
         try:
             source = source_layout.normalize_labeled_layout(
                 source, LAYOUT_ROLES[domain],
