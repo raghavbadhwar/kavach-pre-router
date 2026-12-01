@@ -10,7 +10,7 @@ from datetime import date
 from decimal import Decimal
 from pathlib import Path
 
-from . import concept_facts, event_facts, evidence as source_evidence, source_layout
+from . import concept_facts, event_facts, evidence as source_evidence, field_labels, source_layout
 
 
 TASKS = {
@@ -461,7 +461,9 @@ LAYOUT_ROLES = {
              for field in fields for alias in ALIASES[field]}
     for domain in ("banking", "legal")
 }
-LAYOUT_ROLES["personal"] = PERSONAL_LAYOUT_ROLES
+LAYOUT_ROLES["personal"] = PERSONAL_LAYOUT_ROLES.copy()
+for _domain, _labels in field_labels.LABELS.items():
+    LAYOUT_ROLES[_domain].update(_labels)
 REFERENCE_TO_DECISION = re.compile(
     r"\b(?:use|apply|accept|rely on)\s+(?:it|this|that|them)\b"
     r"|\b(?:it|this|that)\s+(?:is|was|has|could|might|may)\b"
@@ -534,6 +536,9 @@ FLEXIBLE_CUES = {
 
 def _role_cues(segment: str, domain: str) -> list[tuple[str, re.Match]]:
     exact = [(FIELD_BY_ALIAS[clue.group().casefold()], clue) for clue in CUES[domain].finditer(segment)]
+    assigned = field_labels.assigned_role(segment, domain)
+    if assigned is not None:
+        exact.append(assigned)
     flexible = [(field, clue) for field, expression in FLEXIBLE_CUES[domain]
                 for clue in expression.finditer(segment)]
     # Prefer a specific, longer role at the same location and avoid reusing
@@ -969,6 +974,7 @@ class Policy:
             "event_facts_sha256": hashlib.sha256(Path(event_facts.__file__).read_bytes()).hexdigest(),
             "concept_facts_sha256": hashlib.sha256(Path(concept_facts.__file__).read_bytes()).hexdigest(),
             "source_evidence_sha256": hashlib.sha256(Path(source_evidence.__file__).read_bytes()).hexdigest(),
+            "field_labels_sha256": hashlib.sha256(Path(field_labels.__file__).read_bytes()).hexdigest(),
             "source_layout_sha256": hashlib.sha256(Path(source_layout.__file__).read_bytes()).hexdigest(),
             "tasks": [(domain, task, TASKS[domain, task]) for domain, task in sorted(enabled)],
             "date_order": date_order,
