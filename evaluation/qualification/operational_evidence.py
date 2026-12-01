@@ -461,8 +461,10 @@ def gather(args):
     evidence = Evidence()
     inputs, complete = bind_replay(args.replay, args.checkout, candidate, fingerprint, args.workbench)
     restored_tests = {}
-    for phase, test_name in (("restored-tenants", RESTORED_OUTSIDER), ("file-expiry", FILE_EXPIRY)):
-        argument = phase.replace("-", "_")
+    for argument, phase, test_name in (
+        ("restored_tenants", "restored-tenants", RESTORED_OUTSIDER),
+        ("file_expiry", "restored-file-expiry", FILE_EXPIRY),
+    ):
         drill = getattr(args, argument)
         if drill:
             restored_tests.update(verify_drill(drill, getattr(args, argument + "_test"), candidate, fingerprint,
