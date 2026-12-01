@@ -18,6 +18,7 @@ from starlette.formparsers import MultiPartException, MultiPartParser
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 
+from . import structural_packs
 from .errors import GatewayError
 from .policy import ReviewRequired, TASKS
 from .review import Wire
@@ -169,10 +170,27 @@ def _pdf_worker():
     sys.stdout.buffer.write(b"\n\f\n".join(pages))
 
 
+def _protect_document(suffix, text, vault, scope):
+    required = set()
+    if suffix == ".csv":
+        rows = csv.reader(io.StringIO(text, newline=""), strict=True)
+        columns = [index for index, label in enumerate(next(rows, ())) if structural_packs.protected_field(label)]
+        if columns:
+            for row in rows:
+                if len(row) <= columns[-1]:
+                    raise GatewayError(422, "unverified_protected_value")
+                for index in columns:
+                    required.add(structural_packs.validated_value(row[index]))
+    protected = vault.mask(scope, text, required_values=required)
+    if required and structural_packs.exact_spans(protected, required):
+        raise GatewayError(422, "unverified_protected_value")
+    return protected
+
+
 async def upload(request: Request, scope, vault, sender) -> dict:
     filename, suffix, content_type, purpose, raw = await _read_upload(request)
     text = await run_in_threadpool(_parse_document, suffix, raw)
-    protected = await run_in_threadpool(vault.mask, scope, text)
+    protected = await run_in_threadpool(_protect_document, suffix, text, vault, scope)
     masked_bytes = protected.encode("utf-8")
     if len(masked_bytes) > MAX_MASKED_BYTES:
         raise GatewayError(413, "masked_document_too_large")

@@ -11,7 +11,7 @@ from starlette.datastructures import MutableHeaders
 from starlette.responses import JSONResponse, StreamingResponse
 from starlette.types import ASGIApp, Receive, Scope as ASGIScope, Send
 
-from . import documents, protocol, qualification, verified_stream
+from . import documents, protocol, qualification, structural_packs, verified_stream
 from .admission import Admission, AdmissionMiddleware, SLOT_DIRECTORY_ENV
 from .adviser import advise
 from .errors import GatewayError
@@ -70,6 +70,38 @@ async def read_json(request: Request) -> dict:
         return value
     except (ValueError, RecursionError):
         raise GatewayError(400, "invalid_json") from None
+
+
+def required_request_values(data):
+    """Collect explicit industry IDs across data before any provider field is built."""
+    values = set()
+
+    def visit(node, depth):
+        if depth > 64:
+            raise GatewayError(400, "invalid_request")
+        if isinstance(node, dict):
+            for label, value in node.items():
+                if structural_packs.protected_field(label):
+                    values.add(structural_packs.validated_value(value))
+                else:
+                    visit(value, depth + 1)
+        elif isinstance(node, list):
+            for item in node:
+                visit(item, depth + 1)
+        elif isinstance(node, str):
+            if node.lstrip().startswith(("{", "[")):
+                try:
+                    parsed = json.loads(node, object_pairs_hook=unique_object, parse_constant=reject_constant)
+                except (ValueError, RecursionError):
+                    pass
+                else:
+                    visit(parsed, depth + 1)
+                    return
+            values.update(structural_packs.required_values(node))
+
+    for field in ("messages", "input", "instructions"):
+        visit(data.get(field), 0)
+    return frozenset(values)
 
 
 def safe_json(response) -> dict:
@@ -310,6 +342,16 @@ def create_app() -> FastAPI:
             source = json.dumps(context, ensure_ascii=False)
         return operation, source, None
 
+    def prepare_structural_request(scope, path, payload):
+        protected = required_request_values(payload)
+        outbound = protocol.prepare(
+            path, payload, lambda text: vault.mask(scope, text, required_values=protected),
+            lambda file_id: documents.resolve_file(scope, file_id, vault),
+        )
+        if protected and structural_packs.exact_spans(json.dumps(outbound, ensure_ascii=False), protected):
+            raise GatewayError(422, "unverified_protected_value")
+        return outbound
+
     async def model_request(request: Request):
         scope = scope_for(request)
         path = request.url.path
@@ -323,10 +365,7 @@ def create_app() -> FastAPI:
                 return await hold(scope, operation, {"text": source})
             return await qualified_send(scope, operation, None, wire)
 
-        outbound = await admission.offload(
-            protocol.prepare, path, payload, lambda text: vault.mask(scope, text),
-            lambda file_id: documents.resolve_file(scope, file_id, vault),
-        )
+        outbound = await admission.offload(prepare_structural_request, scope, path, payload)
         stream = outbound.get("stream") is True
         response = await sender.request(scope, "POST", path, json=outbound, stream=stream)
         return await model_reply(scope, path, response, stream)
