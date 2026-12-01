@@ -1,0 +1,486 @@
+{
+  "source_commit": "20cda8f979d8c93cfa42552ccd51187bd6ba2fb4",
+  "gateway_source_sha256": "40b1a54c5bb12fa562c17f18ce8b0b8ecd190d46fdf42e8b415fd95d8fd6a866",
+  "observations": [
+    {
+      "domain": "banking",
+      "task": "payment-summary",
+      "varied_field": "monthly_income",
+      "source_values": [
+        52491,
+        89614
+      ],
+      "identical_request": false,
+      "provider_requests": [
+        {
+          "path": "/v1/chat/completions",
+          "headers": [
+            [
+              "Host",
+              "127.0.0.1:37697"
+            ],
+            [
+              "Accept",
+              "*/*"
+            ],
+            [
+              "Accept-Encoding",
+              "gzip, deflate"
+            ],
+            [
+              "Connection",
+              "keep-alive"
+            ],
+            [
+              "User-Agent",
+              "python-httpx/0.29.0"
+            ],
+            [
+              "Content-Length",
+              "286"
+            ],
+            [
+              "Content-Type",
+              "application/json"
+            ]
+          ],
+          "body_utf8": "{\"messages\":[{\"role\":\"system\",\"content\":\"Return a <KAVACH_e38a4d8277110cc958e6aa387e9dbbb2> object with currency and proposed_payment.\"},{\"role\":\"user\",\"content\":\"Monthly income: INR 52491. Existing payment: INR 5370. Proposed payment: INR 7321.\"}],\"model\":\"kavach-qualification-local\"}"
+        },
+        {
+          "path": "/v1/chat/completions",
+          "headers": [
+            [
+              "Host",
+              "127.0.0.1:37697"
+            ],
+            [
+              "Accept",
+              "*/*"
+            ],
+            [
+              "Accept-Encoding",
+              "gzip, deflate"
+            ],
+            [
+              "Connection",
+              "keep-alive"
+            ],
+            [
+              "User-Agent",
+              "python-httpx/0.29.0"
+            ],
+            [
+              "Content-Length",
+              "286"
+            ],
+            [
+              "Content-Type",
+              "application/json"
+            ]
+          ],
+          "body_utf8": "{\"messages\":[{\"role\":\"system\",\"content\":\"Return a <KAVACH_93596be244fdc234a0cc45df6f49d0a6> object with currency and proposed_payment.\"},{\"role\":\"user\",\"content\":\"Monthly income: INR 89614. Existing payment: INR 5370. Proposed payment: INR 7321.\"}],\"model\":\"kavach-qualification-local\"}"
+        }
+      ]
+    },
+    {
+      "domain": "banking",
+      "task": "affordability",
+      "varied_field": "monthly_income",
+      "source_values": [
+        52491,
+        89614
+      ],
+      "identical_request": false,
+      "provider_requests": [
+        {
+          "path": "/v1/chat/completions",
+          "headers": [
+            [
+              "Host",
+              "127.0.0.1:37697"
+            ],
+            [
+              "Accept",
+              "*/*"
+            ],
+            [
+              "Accept-Encoding",
+              "gzip, deflate"
+            ],
+            [
+              "Connection",
+              "keep-alive"
+            ],
+            [
+              "User-Agent",
+              "python-httpx/0.29.0"
+            ],
+            [
+              "Content-Length",
+              "403"
+            ],
+            [
+              "Content-Type",
+              "application/json"
+            ]
+          ],
+          "body_utf8": "{\"messages\":[{\"role\":\"system\",\"content\":\"Return a <KAVACH_e38a4d8277110cc958e6aa387e9dbbb2> object with remaining_income, total_payment, and currency. Total payment is existing plus proposed, and remaining income is monthly income minus total payment.\"},{\"role\":\"user\",\"content\":\"Monthly income: INR 52491. Existing payment: INR 5370. Proposed payment: INR 7321.\"}],\"model\":\"kavach-qualification-local\"}"
+        },
+        {
+          "path": "/v1/chat/completions",
+          "headers": [
+            [
+              "Host",
+              "127.0.0.1:37697"
+            ],
+            [
+              "Accept",
+              "*/*"
+            ],
+            [
+              "Accept-Encoding",
+              "gzip, deflate"
+            ],
+            [
+              "Connection",
+              "keep-alive"
+            ],
+            [
+              "User-Agent",
+              "python-httpx/0.29.0"
+            ],
+            [
+              "Content-Length",
+              "403"
+            ],
+            [
+              "Content-Type",
+              "application/json"
+            ]
+          ],
+          "body_utf8": "{\"messages\":[{\"role\":\"system\",\"content\":\"Return a <KAVACH_93596be244fdc234a0cc45df6f49d0a6> object with remaining_income, total_payment, and currency. Total payment is existing plus proposed, and remaining income is monthly income minus total payment.\"},{\"role\":\"user\",\"content\":\"Monthly income: INR 89614. Existing payment: INR 5370. Proposed payment: INR 7321.\"}],\"model\":\"kavach-qualification-local\"}"
+        }
+      ]
+    },
+    {
+      "domain": "legal",
+      "task": "filing-status",
+      "varied_field": "deadline_date",
+      "source_values": [
+        "2029-08-17",
+        "2029-09-25"
+      ],
+      "identical_request": false,
+      "provider_requests": [
+        {
+          "path": "/v1/chat/completions",
+          "headers": [
+            [
+              "Host",
+              "127.0.0.1:37697"
+            ],
+            [
+              "Accept",
+              "*/*"
+            ],
+            [
+              "Accept-Encoding",
+              "gzip, deflate"
+            ],
+            [
+              "Connection",
+              "keep-alive"
+            ],
+            [
+              "User-Agent",
+              "python-httpx/0.29.0"
+            ],
+            [
+              "Content-Length",
+              "255"
+            ],
+            [
+              "Content-Type",
+              "application/json"
+            ]
+          ],
+          "body_utf8": "{\"messages\":[{\"role\":\"system\",\"content\":\"Return a <KAVACH_eaddd8eea68089534b6a27e868c6b41f> object with filing_date in ISO YYYY-MM-DD.\"},{\"role\":\"user\",\"content\":\"Filing date: 2029-08-12. Deadline date: 2029-08-17.\"}],\"model\":\"kavach-qualification-local\"}"
+        },
+        {
+          "path": "/v1/chat/completions",
+          "headers": [
+            [
+              "Host",
+              "127.0.0.1:37697"
+            ],
+            [
+              "Accept",
+              "*/*"
+            ],
+            [
+              "Accept-Encoding",
+              "gzip, deflate"
+            ],
+            [
+              "Connection",
+              "keep-alive"
+            ],
+            [
+              "User-Agent",
+              "python-httpx/0.29.0"
+            ],
+            [
+              "Content-Length",
+              "255"
+            ],
+            [
+              "Content-Type",
+              "application/json"
+            ]
+          ],
+          "body_utf8": "{\"messages\":[{\"role\":\"system\",\"content\":\"Return a <KAVACH_34ea5a5afd25b85e261e95b5935aa021> object with filing_date in ISO YYYY-MM-DD.\"},{\"role\":\"user\",\"content\":\"Filing date: 2029-08-12. Deadline date: 2029-09-25.\"}],\"model\":\"kavach-qualification-local\"}"
+        }
+      ]
+    },
+    {
+      "domain": "legal",
+      "task": "deadline",
+      "varied_field": "deadline_date",
+      "source_values": [
+        "2029-08-17",
+        "2029-09-25"
+      ],
+      "identical_request": false,
+      "provider_requests": [
+        {
+          "path": "/v1/chat/completions",
+          "headers": [
+            [
+              "Host",
+              "127.0.0.1:37697"
+            ],
+            [
+              "Accept",
+              "*/*"
+            ],
+            [
+              "Accept-Encoding",
+              "gzip, deflate"
+            ],
+            [
+              "Connection",
+              "keep-alive"
+            ],
+            [
+              "User-Agent",
+              "python-httpx/0.29.0"
+            ],
+            [
+              "Content-Length",
+              "303"
+            ],
+            [
+              "Content-Type",
+              "application/json"
+            ]
+          ],
+          "body_utf8": "{\"messages\":[{\"role\":\"system\",\"content\":\"Return a <KAVACH_eaddd8eea68089534b6a27e868c6b41f> object with days_until_deadline. Count calendar days from the filing date to the deadline.\"},{\"role\":\"user\",\"content\":\"Filing date: 2029-08-12. Deadline date: 2029-08-17.\"}],\"model\":\"kavach-qualification-local\"}"
+        },
+        {
+          "path": "/v1/chat/completions",
+          "headers": [
+            [
+              "Host",
+              "127.0.0.1:37697"
+            ],
+            [
+              "Accept",
+              "*/*"
+            ],
+            [
+              "Accept-Encoding",
+              "gzip, deflate"
+            ],
+            [
+              "Connection",
+              "keep-alive"
+            ],
+            [
+              "User-Agent",
+              "python-httpx/0.29.0"
+            ],
+            [
+              "Content-Length",
+              "303"
+            ],
+            [
+              "Content-Type",
+              "application/json"
+            ]
+          ],
+          "body_utf8": "{\"messages\":[{\"role\":\"system\",\"content\":\"Return a <KAVACH_34ea5a5afd25b85e261e95b5935aa021> object with days_until_deadline. Count calendar days from the filing date to the deadline.\"},{\"role\":\"user\",\"content\":\"Filing date: 2029-08-12. Deadline date: 2029-09-25.\"}],\"model\":\"kavach-qualification-local\"}"
+        }
+      ]
+    },
+    {
+      "domain": "personal",
+      "task": "reminder",
+      "varied_field": "duration_minutes",
+      "source_values": [
+        29,
+        59
+      ],
+      "identical_request": false,
+      "provider_requests": [
+        {
+          "path": "/v1/chat/completions",
+          "headers": [
+            [
+              "Host",
+              "127.0.0.1:37697"
+            ],
+            [
+              "Accept",
+              "*/*"
+            ],
+            [
+              "Accept-Encoding",
+              "gzip, deflate"
+            ],
+            [
+              "Connection",
+              "keep-alive"
+            ],
+            [
+              "User-Agent",
+              "python-httpx/0.29.0"
+            ],
+            [
+              "Content-Length",
+              "276"
+            ],
+            [
+              "Content-Type",
+              "application/json"
+            ]
+          ],
+          "body_utf8": "{\"messages\":[{\"role\":\"system\",\"content\":\"Return a <KAVACH_acafe6057038dc30800c95eebc434a6a> object with appointment_date and start_time.\"},{\"role\":\"user\",\"content\":\"Appointment date: 2029-07-21. Start time: 17:09. Duration: 29 minutes.\"}],\"model\":\"kavach-qualification-local\"}"
+        },
+        {
+          "path": "/v1/chat/completions",
+          "headers": [
+            [
+              "Host",
+              "127.0.0.1:37697"
+            ],
+            [
+              "Accept",
+              "*/*"
+            ],
+            [
+              "Accept-Encoding",
+              "gzip, deflate"
+            ],
+            [
+              "Connection",
+              "keep-alive"
+            ],
+            [
+              "User-Agent",
+              "python-httpx/0.29.0"
+            ],
+            [
+              "Content-Length",
+              "276"
+            ],
+            [
+              "Content-Type",
+              "application/json"
+            ]
+          ],
+          "body_utf8": "{\"messages\":[{\"role\":\"system\",\"content\":\"Return a <KAVACH_d8041c89bb7c0d2056398e32c7c98e48> object with appointment_date and start_time.\"},{\"role\":\"user\",\"content\":\"Appointment date: 2029-07-21. Start time: 17:09. Duration: 59 minutes.\"}],\"model\":\"kavach-qualification-local\"}"
+        }
+      ]
+    },
+    {
+      "domain": "personal",
+      "task": "schedule",
+      "varied_field": "duration_minutes",
+      "source_values": [
+        29,
+        59
+      ],
+      "identical_request": false,
+      "provider_requests": [
+        {
+          "path": "/v1/chat/completions",
+          "headers": [
+            [
+              "Host",
+              "127.0.0.1:37697"
+            ],
+            [
+              "Accept",
+              "*/*"
+            ],
+            [
+              "Accept-Encoding",
+              "gzip, deflate"
+            ],
+            [
+              "Connection",
+              "keep-alive"
+            ],
+            [
+              "User-Agent",
+              "python-httpx/0.29.0"
+            ],
+            [
+              "Content-Length",
+              "331"
+            ],
+            [
+              "Content-Type",
+              "application/json"
+            ]
+          ],
+          "body_utf8": "{\"messages\":[{\"role\":\"system\",\"content\":\"Return a <KAVACH_acafe6057038dc30800c95eebc434a6a> object with appointment_date and end_time in 24-hour HH:MM, using start time plus duration minutes.\"},{\"role\":\"user\",\"content\":\"Appointment date: 2029-07-21. Start time: 17:09. Duration: 29 minutes.\"}],\"model\":\"kavach-qualification-local\"}"
+        },
+        {
+          "path": "/v1/chat/completions",
+          "headers": [
+            [
+              "Host",
+              "127.0.0.1:37697"
+            ],
+            [
+              "Accept",
+              "*/*"
+            ],
+            [
+              "Accept-Encoding",
+              "gzip, deflate"
+            ],
+            [
+              "Connection",
+              "keep-alive"
+            ],
+            [
+              "User-Agent",
+              "python-httpx/0.29.0"
+            ],
+            [
+              "Content-Length",
+              "331"
+            ],
+            [
+              "Content-Type",
+              "application/json"
+            ]
+          ],
+          "body_utf8": "{\"messages\":[{\"role\":\"system\",\"content\":\"Return a <KAVACH_d8041c89bb7c0d2056398e32c7c98e48> object with appointment_date and end_time in 24-hour HH:MM, using start time plus duration minutes.\"},{\"role\":\"user\",\"content\":\"Appointment date: 2029-07-21. Start time: 17:09. Duration: 59 minutes.\"}],\"model\":\"kavach-qualification-local\"}"
+        }
+      ]
+    }
+  ]
+}

@@ -112,3 +112,8 @@ contain both different values. Only the exact observed default HTTPX
 User-Agent can be excluded, and any body match, inference, or other header
 match still counts. For older captures without a source hash, pass the
 frozen gateway checkout via `--gateway-source`.
+
+The historical gateway ran the same public source-value pairs. Its complete
+wire differed in all six task groups, and every changed value appeared in
+the provider body. Those observations cannot approve an SDK-header
+exclusion. [Historical counterfactual captures](score-historical-counterfactual-observations.json)
