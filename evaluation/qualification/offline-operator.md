@@ -2,6 +2,8 @@
 
 Use a trusted checkout of the verifier, CPython 3.12 on Linux x86_64, and OpenSSL with Ed25519 support. The disconnected runner also uses Bash, `ip`, `unshare`, procfs and `strace`. The archive supplies the pinned wheels, publisher model and native CPU runtime. Reproduce qualification on a compatible host before relying on its results.
 
+The qualification transfer archive uses the operator's Ed25519 public-key fingerprint `3f8a39bb0b3dd22965464f277aee87f2e48193206d3862e0f92003bf4505deff`. Obtain this expected fingerprint through the qualification release record and verify the separately supplied public key before extraction.
+
 ## Build with staged public artifacts
 
 The [asset manifest](model-assets.json) names the upstream revisions, licenses, URLs and approved SHA-256 values. Staging verifies the GGUF and llama.cpp binaries against the corresponding Hugging Face LFS and GitHub Release digests and retains their licenses. The optional staging command transfers public files only. It is the networked step.
@@ -52,6 +54,10 @@ evaluation/disconnected.sh -m evaluation.qualification.egress \
   -m evaluation.qualification.offline model-smoke --asset-dir "$kavach_qual_root/assets" \
   --model-variant qwen2.5-0.5b \
   --output /path/to/model-utility.json
+evaluation/disconnected.sh -m evaluation.qualification.egress \
+  --phase real-model-review --output /path/to/review-egress.json -- \
+  -m evaluation.qualification.review_smoke --assets "$kavach_qual_root/assets" \
+  --output /path/to/review-observed.json
 ```
 
 The fixture runtime exercises the gateway through code that returns scripted synthetic responses. The real-model smoke runs live CPU inference on three fictional tasks and records the actual model outputs before marking answers correct or incorrect. Use the frozen qualification scorer for the larger task-disposition and utility claims.
