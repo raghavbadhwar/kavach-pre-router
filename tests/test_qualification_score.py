@@ -123,6 +123,9 @@ def test_replay_shards_reject_overlap_and_preserve_settings():
     setup = {
         "case_sha256": "test-only", "case_count": 2, "case_task_count": 2, "profile": "high-assurance",
         "source_commit": "test-revision", "model": "test-model", "model_provenance": {}, "workers": 2,
+        "gateway_source_sha256": "a" * 64,
+        "gateway_instances": 2, "gateway_processes_per_instance": 1,
+        "evaluator_lanes": 2, "runtime_parallel_slots": 2,
         "runtime_threads": 2, "requested_gateway_provider_read_timeout_seconds": 120,
         "model_requests": 1, "started_at_utc": "2031-01-04", "finished_at_utc": "2031-01-04",
     }
@@ -135,6 +138,16 @@ def test_replay_shards_reject_overlap_and_preserve_settings():
         merge_captures([one, one])
     with pytest.raises(ValueError):
         merge_captures([one, {**two, "runtime_threads": 4}])
+    with pytest.raises(ValueError):
+        merge_captures([one, {**two, "gateway_processes_per_instance": 2}])
+    with pytest.raises(ValueError):
+        merge_captures([one, {**two, "gateway_source_sha256": "b" * 64}])
+    legacy = {key: value for key, value in one.items() if key != "gateway_source_sha256"}
+    with pytest.raises(ValueError):
+        merge_captures([legacy, two])
+    attested = merge_captures([legacy, two], verified_legacy_source_hash="a" * 64)
+    assert attested["legacy_metadata_verified_shards"] == [0]
+    assert "gateway_source_sha256" not in legacy
 
 
 def test_same_wire_counterfactual_excludes_only_the_proven_sdk_header():

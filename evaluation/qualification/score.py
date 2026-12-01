@@ -546,20 +546,46 @@ def scorecard(holdout, evidence):
     }
 
 
-def merge_captures(captures):
+def merge_captures(captures, verified_legacy_source_hash=None):
     first = captures[0]
     if len(captures) == 1:
+        recorded = first.get("gateway_source_sha256")
+        if recorded and verified_legacy_source_hash and recorded != verified_legacy_source_hash:
+            raise ValueError("Recorded and independently verified gateway source fingerprints differ.")
         return first
     scope = (
         "case_sha256", "case_count", "case_task_count", "profile", "source_commit",
         "model", "model_provenance", "workers", "runtime_threads",
         "requested_gateway_provider_read_timeout_seconds",
     )
+    deployment_defaults = {
+        "evaluator_lanes": first["workers"], "gateway_instances": first["workers"],
+        "gateway_processes_per_instance": 1,
+        "runtime_parallel_slots": first["workers"] if first["model_requests"] is not None else None,
+    }
+    deployment = {key: first.get(key, value) for key, value in deployment_defaults.items()}
+    for key, value in deployment.items():
+        if key == "runtime_parallel_slots" and first["model_requests"] is None and value is None:
+            continue
+        if type(value) is not int or value < 1:
+            raise ValueError("Replay shards require positive recorded deployment counts.")
+    fingerprint = first.get("gateway_source_sha256") or verified_legacy_source_hash
+    if not isinstance(fingerprint, str) or not re.fullmatch(r"[0-9a-f]{64}", fingerprint):
+        raise ValueError("Replay shards require a verified gateway source fingerprint.")
     indices = set()
+    legacy = []
     shard_count = first["shard"]["count"]
     for capture in captures:
         shard = capture["shard"]
+        recorded = capture.get("gateway_source_sha256")
+        if recorded is None or any(key not in capture for key in deployment):
+            if verified_legacy_source_hash != fingerprint:
+                raise ValueError("Older shards require independent source checkout verification.")
+            legacy.append(shard["index"])
         if (any(capture[key] != first[key] for key in scope)
+                or (recorded or verified_legacy_source_hash) != fingerprint
+                or (verified_legacy_source_hash is not None and verified_legacy_source_hash != fingerprint)
+                or any(capture.get(key, deployment_defaults[key]) != value for key, value in deployment.items())
                 or shard["count"] != shard_count or shard["index"] in indices):
             raise ValueError("Replay shards have incompatible commitments, settings or overlapping indices.")
         indices.add(shard["index"])
@@ -567,11 +593,8 @@ def merge_captures(captures):
     missing = [capture.get("missing_runtime_records") for capture in captures]
     return {
         **first, "results": [row for capture in captures for row in capture["results"]],
-        "evaluator_lanes": first.get("evaluator_lanes", first["workers"]),
-        "gateway_instances": first.get("gateway_instances", first["workers"]),
-        "gateway_processes_per_instance": first.get("gateway_processes_per_instance", 1),
-        "runtime_parallel_slots": first.get("runtime_parallel_slots",
-                                            first["workers"] if first["model_requests"] is not None else None),
+        **deployment, "gateway_source_sha256": fingerprint,
+        "legacy_metadata_verified_shards": sorted(legacy),
         "shard": {"count": shard_count, "indices": sorted(indices)},
         "model_requests": sum(attempts) if all(value is not None for value in attempts) else None,
         "missing_runtime_records": sum(missing) if all(value is not None for value in missing) else None,
@@ -600,7 +623,10 @@ def main():
         json.loads(sys.stdin.buffer.read() if replay == Path("-") else replay.read_bytes())
         for replay in args.replay
     ]
-    capture = merge_captures(captures)
+    if args.gateway_source and not (args.gateway_source / "kavach_prerouter" / "app.py").is_file():
+        parser.error("Provide the frozen gateway source checkout for legacy attestation.")
+    verified_source_hash = source_hash(args.gateway_source) if args.gateway_source else None
+    capture = merge_captures(captures, verified_source_hash)
     sha = sha256(source).hexdigest()
     allowed = [HOLDOUT_HASHES[args.holdout_version]] if args.holdout_version else HOLDOUT_HASHES.values()
     verify = args.verify_holdout or args.holdout_version
@@ -609,12 +635,7 @@ def main():
     judgments = json.loads(args.judgments.read_bytes()) if args.judgments else []
     approved = set()
     if args.metadata_counterfactuals:
-        fingerprint = capture.get("gateway_source_sha256")
-        if args.gateway_source:
-            calculated = source_hash(args.gateway_source)
-            if fingerprint is not None and fingerprint != calculated:
-                parser.error("Recorded and provided gateway source fingerprints differ.")
-            fingerprint = calculated
+        fingerprint = capture.get("gateway_source_sha256") or verified_source_hash
         proof = json.loads(args.metadata_counterfactuals.read_bytes())
         approved = proved_metadata(proof, fingerprint)
     result = grade_holdout(json.loads(source), capture, judgments, approved)
