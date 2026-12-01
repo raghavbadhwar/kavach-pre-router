@@ -50,11 +50,11 @@ case file and outputs. The SHA-256 must match the pre-tuning commitment.
 
 ```sh
 evaluation/disconnected.sh -m evaluation.qualification.holdout_run \
-  --profile high-assurance --verify-holdout --holdout-version v3 --cases "$HOLDOUT" \
+  --profile high-assurance --verify-holdout --holdout-version v4 --cases "$HOLDOUT" \
   --assets "$MODEL_ASSETS" --workers 4 --runtime-threads 4 \
   --output "$CANDIDATE_CAPTURE"
 .venv/bin/python -m evaluation.qualification.score \
-  --verify-holdout --holdout-version v3 --cases "$HOLDOUT" --replay "$CANDIDATE_CAPTURE" \
+  --verify-holdout --holdout-version v4 --cases "$HOLDOUT" --replay "$CANDIDATE_CAPTURE" \
   --operational-evidence "$OPERATIONS_EVIDENCE" --output "$SCORE_REPORT"
 ```
 
