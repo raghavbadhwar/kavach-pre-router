@@ -352,8 +352,21 @@ _DISCLAIMED_SOURCE = re.compile(
 )
 
 
+_WITHDRAWN_SOURCE = re.compile(
+    r"\b(?:superseded|withdrawn|rescinded|revoked|retracted|voided|obsolete|"
+    r"no longer (?:current|operative|valid)|for (?:illustration|reference|training) only)\b"
+    r"|निरस्त|निष्प्रभावी|अमान्य|केवल उदाहरण", re.IGNORECASE,
+)
+_DENIED_USE = re.compile(
+    r"\b(?:do not|never|must not|cannot|may not|not to be)\s+(?:be\s+)?"
+    r"(?:use[ds]?|share[ds]?|disclose[ds]?|transmit(?:ted)?|rely|relied)\b"
+    r"|इस्तेमाल न करें|उपयोग न करें|साझा न करें", re.IGNORECASE,
+)
+
+
 def _disclaimed_source(segment: str) -> bool:
-    return bool((_DISCLAIMED_SOURCE.search(segment) or
+    return bool((_DISCLAIMED_SOURCE.search(segment) or _WITHDRAWN_SOURCE.search(segment)
+                 or _DENIED_USE.search(segment) or
                  (_EXPLICIT_DENIAL.search(segment) and _AUTHORITY_ACTION.search(segment)))
                 and _AUTHORITY_SOURCE.search(segment))
 

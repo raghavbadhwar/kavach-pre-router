@@ -14,6 +14,9 @@ from kavach_prerouter.policy import Policy, ReviewRequired
     "The source custodian declined to endorse this copy.",
     "Authorization for these figures is pending.",
     "The record has never been verified.",
+    "The custodian withdrew consent. This record is no longer operative.",
+    "This transcript is for illustration only.",
+    "Do not use these figures for an automated decision.",
     "अभिलेख के स्वामी ने इस दस्तावेज की पुष्टि नहीं की।",
     "इस extract का सत्यापन pending है।",
 ])
