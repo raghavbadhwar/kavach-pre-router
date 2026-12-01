@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 
 import pytest
 
@@ -89,3 +90,49 @@ def test_foreign_after_live_replacement_is_insufficient_for_restored_scope_block
     assert "cross_tenant_reveal" not in evidence.blockers
     ops.release_checks(evidence, tmp_path, inventory, {"regression"}, {ops.RESTORED_OUTSIDER: regression})
     assert evidence.blockers["cross_tenant_reveal"] == "pass"
+
+
+def test_v4_comparison_requires_observed_preregistered_fields_on_each_shard(tmp_path):
+    plan = Path(ops.__file__).with_name("scorecard-v4-run-settings.json")
+    declared = ops.read(plan)
+    deploy = ops.v4_deployment(plan, declared["holdout_sha256"], declared["candidate_commit"], declared["model_variant"])
+    assert deploy["candidate"] == deploy["historical"]
+    assert deploy["candidate"]["requested_gateway_provider_read_timeout_seconds"] == 15
+    assert deploy["candidate"]["effective_gateway_provider_read_timeout_seconds"] == 15
+    assert deploy["candidate"]["gateway_processes_per_instance"] == 1
+    assert deploy["candidate"]["runtime_parallel_slots"] == 4
+    wrong = {**deploy["historical"], "effective_gateway_provider_read_timeout_seconds": 120}
+    path = write(tmp_path / "wrong.json", {"gateway_source_sha256": "fixture", **wrong})
+    with pytest.raises(ValueError, match="effective deployment"):
+        ops.matching_capture([path], [], "fixture", declared["historical_commit"], "structural",
+                             declared["model_variant"], source="fixture", deployment=deploy["historical"])
+    altered = write(tmp_path / "altered-plan.json", declared)
+    with pytest.raises(ValueError, match="exact preregistered"):
+        ops.v4_deployment(altered, declared["holdout_sha256"], declared["candidate_commit"], declared["model_variant"])
+
+
+def test_equal_requested_deadlines_do_not_make_effective_settings_comparable():
+    primary = {**dict.fromkeys(ops.DEPLOYMENT_FIELDS, 4), "model": "fixture", "model_provenance": {}}
+    primary["requested_gateway_provider_read_timeout_seconds"] = 15
+    primary["effective_gateway_provider_read_timeout_seconds"] = 15
+    assert ops.same_deployment(primary, primary)
+    assert not ops.same_deployment(primary, {**primary, "effective_gateway_provider_read_timeout_seconds": 120})
+    assert not ops.same_deployment(primary, {**primary, "runtime_parallel_slots": 2})
+    del primary["gateway_processes_per_instance"]
+    assert not ops.same_deployment(primary, primary)
+
+
+def test_review_digest_binds_pre_operations_grade_and_recomputed_pairs(tmp_path):
+    grade = write(tmp_path / "grade.json", {"complete_capture": True})
+    pairs = write(tmp_path / "pairs.jsonl", {"fixture": True})
+    review = write(tmp_path / "review.json", {
+        "candidate_commit": "candidate", "gateway_source_sha256": "source", "holdout_sha256": "corpus",
+        "candidate_grade_sha256": ops.sha256(grade), "soak_pairs_sha256": ops.sha256(pairs),
+        "reviewer": "Independent evidence reviewer", "scope": "Recorded tests",
+        "variance": "Per-domain stream", "limitations": "Single host", "prior_contributions": "None",
+        "failed_checks": [], "missing_checks": [],
+    })
+    ops.verify_review(review, "candidate", "source", "corpus", grade, pairs)
+    write(grade, {"complete_capture": False})
+    with pytest.raises(ValueError, match="same candidate, grade and formal workload"):
+        ops.verify_review(review, "candidate", "source", "corpus", grade, pairs)

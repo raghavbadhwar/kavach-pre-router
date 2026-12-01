@@ -659,6 +659,12 @@ def main():
         raw_evidence = args.operational_evidence.read_bytes()
         result["scored_inputs"]["operational_evidence_sha256"] = sha256(raw_evidence).hexdigest()
         evidence = json.loads(raw_evidence)
+        if args.holdout_version == "v4" or "candidate_commit" in evidence:
+            if (evidence.get("candidate_commit") != capture["source_commit"]
+                    or evidence.get("gateway_source_sha256") != (capture.get("gateway_source_sha256")
+                                                                 or verified_source_hash)
+                    or evidence.get("holdout_sha256", sha) != sha):
+                parser.error("Operational evidence belongs to a different gateway build or holdout.")
         result["scorecard"] = scorecard(result, evidence)
     serial = json.dumps(result, indent=2, ensure_ascii=False, sort_keys=True) + "\n"
     if args.output == Path("-"):
