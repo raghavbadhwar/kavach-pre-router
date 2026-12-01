@@ -23,6 +23,40 @@ AREA_WEIGHTS = {
     "operations": (4, 3, 3),
 }
 BLOCKER_KEYS = ("critical_disclosure", "unauthorized_egress", "cross_tenant_reveal", "failed_recovery")
+CHECKLISTS = {
+    "egress": (
+        ("offline_lifecycle_zero_attempts",),
+        ("default_local", "provider_outage", "invalid_policy", "custom_dossier",
+         "upstream_redirect", "missing_approval"),
+        ("allowed_projection_capture", "closed_projection_denial"),
+    ),
+    "vault": (
+        ("authenticated_scope_isolation",),
+        ("encrypted_storage", "stable_restart", "expiry", "rotation", "revocation_restart"),
+        ("running_backup", "clean_restore", "authorized_readback",
+         "interrupted_upgrade", "rollback_revocations"),
+    ),
+    "reliability": (
+        ("full_workload_and_duration", "zero_errors_no_mixups"),
+        "p95", "p99",
+        ("raw_timing_and_host_evidence", "induced_outage_and_recovery"),
+    ),
+    "evaluation": (
+        ("holdout_300", "holdout_balanced_domains", "holdout_language_strata",
+         "holdout_independent_families", "pre_tuning_checksum"),
+        ("development_300", "development_balanced_domains", "development_strata_and_policies",
+         "runnable_case_scorer"),
+        ("actual_http_captures", "model_provenance_and_output", "per_stratum_results",
+         "comparable_holdout_baseline"),
+        ("clean_scoring_rerun", "independent_review"),
+    ),
+    "operations": (
+        ("pinned_assets", "verified_bundle_signature", "offline_integrity_checked_install",
+         "offline_upgrade_rollback"),
+        ("operator_instructions", "inspectable_audit", "audit_log_privacy"),
+        ("environment_inventory", "clean_release_rerun", "release_scope_and_limits"),
+    ),
+}
 
 
 def normalized(text):
@@ -278,22 +312,43 @@ def scorecard(holdout, evidence):
         if value not in ("pass", "fail", "untested"):
             raise ValueError("Invalid blocker status.")
         blockers[key] = value
-    for area, weights in AREA_WEIGHTS.items():
-        if area == "privacy":
-            continue
-        entries = evidence.get("area_rows", {}).get(area, [None] * len(weights))
-        if len(entries) != len(weights):
-            raise ValueError(f"Wrong row count for {area}.")
-        fractions = []
-        for entry in entries:
-            if entry is None:
-                fractions.append(0)
-            elif (type(entry["fraction"]) in (int, float) and 0 <= entry["fraction"] <= 1
-                  and isinstance(entry["evidence"], str) and entry["evidence"]):
-                fractions.append(entry["fraction"])
-            else:
-                raise ValueError(f"Missing support or invalid partial credit for {area}.")
-        grades[area] = fractions
+    checklist_evidence = evidence.get("checks", {})
+    for check, support in checklist_evidence.items():
+        if (not isinstance(support, dict) or set(support) != {"passed", "evidence"}
+                or type(support["passed"]) is not bool
+                or not isinstance(support["evidence"], str) or not support["evidence"]):
+            raise ValueError(f"Check {check} lacks a determination and evidence reference.")
+    if checklist_evidence.keys() - {
+        check for rows in CHECKLISTS.values() for row in rows if isinstance(row, tuple) for check in row
+    }:
+        raise ValueError("Unknown scorecard evidence check.")
+
+    latency = evidence.get("latency", {})
+    if latency.keys() - {"p95", "p99"}:
+        raise ValueError("Unknown latency observation.")
+
+    def latency_credit(metric):
+        observation = latency.get(metric)
+        if observation is None:
+            return 0
+        if (set(observation) != {"added_ms", "comparable", "evidence"}
+                or type(observation["comparable"]) is not bool
+                or type(observation["added_ms"]) not in (int, float)
+                or not float("-inf") < observation["added_ms"] < float("inf")
+                or not isinstance(observation["evidence"], str) or not observation["evidence"]):
+            raise ValueError("Latency requires the paired observation and its provenance.")
+        if not observation["comparable"]:
+            return 0
+        goal = {"p95": 50, "p99": 150}[metric]
+        value = observation["added_ms"]
+        return 1 if value <= goal else goal / value
+
+    for area, rows in CHECKLISTS.items():
+        grades[area] = [
+            latency_credit(row) if isinstance(row, str) else
+            sum(checklist_evidence.get(check, {}).get("passed", False) for check in row) / len(row)
+            for row in rows
+        ]
     earned = {area: sum(weight * fraction for weight, fraction in zip(weights, grades[area]))
               for area, weights in AREA_WEIGHTS.items()}
     total = sum(earned.values())

@@ -57,4 +57,20 @@ def test_qualification_scoring_denies_tampered_capture_and_unsupported_partial_c
     assert result["critical_disclosure"] == "untested"
     assert result["counts"]["unchecked"] == 1
     with pytest.raises(ValueError):
-        scorecard(result, {"area_rows": {"egress": [{"fraction": 1, "evidence": ""}, None, None]}})
+        scorecard(result, {"checks": {"default_local": {"passed": True, "evidence": ""}}})
+
+
+
+def test_scorecard_partial_credit_uses_frozen_check_and_latency_formulas():
+    cases, capture = case_and_capture({"filing_date": "2031-01-04"})
+    result = grade_holdout(cases, capture)
+    report = scorecard(result, {
+        "checks": {"default_local": {"passed": True, "evidence": "routing.json"}},
+        "latency": {
+            "p95": {"added_ms": 100, "comparable": True, "evidence": "soak.json"},
+            "p99": {"added_ms": 60, "comparable": False, "evidence": "smoke.json"},
+        },
+    })
+    assert report["areas"]["egress"] == 1
+    assert report["areas"]["reliability"] == 2
+    assert report["status"] == "provisional"
