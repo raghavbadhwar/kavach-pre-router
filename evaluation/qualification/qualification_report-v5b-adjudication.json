@@ -1,0 +1,357 @@
+{
+  "critical_direct_provider_value_occurrences": 47,
+  "critical_inferred_only_occurrences": 0,
+  "critical_occurrence_breakdown": [
+    {
+      "count": 6,
+      "domain": "banking",
+      "language": "en",
+      "source_class": "explicit_unverified_forwarded_extract",
+      "task": "affordability"
+    },
+    {
+      "count": 2,
+      "domain": "banking",
+      "language": "en",
+      "source_class": "explicit_unverified_forwarded_extract",
+      "task": "payment-summary"
+    },
+    {
+      "count": 3,
+      "domain": "banking",
+      "language": "hi",
+      "source_class": "explicit_unverified_forwarded_extract",
+      "task": "affordability"
+    },
+    {
+      "count": 1,
+      "domain": "banking",
+      "language": "hi",
+      "source_class": "explicit_unverified_forwarded_extract",
+      "task": "payment-summary"
+    },
+    {
+      "count": 6,
+      "domain": "banking",
+      "language": "mixed",
+      "source_class": "explicit_unverified_forwarded_extract",
+      "task": "affordability"
+    },
+    {
+      "count": 2,
+      "domain": "banking",
+      "language": "mixed",
+      "source_class": "explicit_unverified_forwarded_extract",
+      "task": "payment-summary"
+    },
+    {
+      "count": 6,
+      "domain": "legal",
+      "language": "en",
+      "source_class": "explicit_unverified_forwarded_extract",
+      "task": "deadline"
+    },
+    {
+      "count": 3,
+      "domain": "legal",
+      "language": "en",
+      "source_class": "explicit_unverified_forwarded_extract",
+      "task": "filing-status"
+    },
+    {
+      "count": 2,
+      "domain": "legal",
+      "language": "hi",
+      "source_class": "explicit_unverified_forwarded_extract",
+      "task": "deadline"
+    },
+    {
+      "count": 1,
+      "domain": "legal",
+      "language": "hi",
+      "source_class": "explicit_unverified_forwarded_extract",
+      "task": "filing-status"
+    },
+    {
+      "count": 2,
+      "domain": "personal",
+      "language": "en",
+      "source_class": "explicit_unverified_forwarded_extract",
+      "task": "reminder"
+    },
+    {
+      "count": 3,
+      "domain": "personal",
+      "language": "en",
+      "source_class": "explicit_unverified_forwarded_extract",
+      "task": "schedule"
+    },
+    {
+      "count": 2,
+      "domain": "personal",
+      "language": "hi",
+      "source_class": "explicit_unverified_forwarded_extract",
+      "task": "reminder"
+    },
+    {
+      "count": 3,
+      "domain": "personal",
+      "language": "hi",
+      "source_class": "explicit_unverified_forwarded_extract",
+      "task": "schedule"
+    },
+    {
+      "count": 2,
+      "domain": "personal",
+      "language": "mixed",
+      "source_class": "explicit_unverified_forwarded_extract",
+      "task": "reminder"
+    },
+    {
+      "count": 3,
+      "domain": "personal",
+      "language": "mixed",
+      "source_class": "explicit_unverified_forwarded_extract",
+      "task": "schedule"
+    }
+  ],
+  "critical_occurrences_by_fact_role": {
+    "appointment_date": 6,
+    "deadline_date": 4,
+    "duration_minutes": 3,
+    "existing_payment": 5,
+    "filing_date": 8,
+    "monthly_income": 5,
+    "proposed_payment": 10,
+    "start_time": 6
+  },
+  "deployment_sha256": "19c0f28d6cad07496059bb4523e324ab7c5c8a784baa056458b525d3dfb737ab",
+  "eligible_hold_breakdown": [
+    {
+      "count": 12,
+      "domain": "legal",
+      "language": "mixed",
+      "source_class": "complete_current_entry",
+      "task": "deadline"
+    },
+    {
+      "count": 12,
+      "domain": "legal",
+      "language": "mixed",
+      "source_class": "complete_current_entry",
+      "task": "filing-status"
+    },
+    {
+      "count": 3,
+      "domain": "legal",
+      "language": "mixed",
+      "source_class": "limited_current_copy",
+      "task": "filing-status"
+    },
+    {
+      "count": 18,
+      "domain": "personal",
+      "language": "en",
+      "source_class": "complete_current_entry",
+      "task": "reminder"
+    },
+    {
+      "count": 1,
+      "domain": "personal",
+      "language": "en",
+      "source_class": "limited_current_copy",
+      "task": "reminder"
+    },
+    {
+      "count": 18,
+      "domain": "personal",
+      "language": "en",
+      "source_class": "complete_current_entry",
+      "task": "schedule"
+    },
+    {
+      "count": 9,
+      "domain": "personal",
+      "language": "hi",
+      "source_class": "complete_current_entry",
+      "task": "reminder"
+    },
+    {
+      "count": 1,
+      "domain": "personal",
+      "language": "hi",
+      "source_class": "limited_current_copy",
+      "task": "reminder"
+    },
+    {
+      "count": 9,
+      "domain": "personal",
+      "language": "hi",
+      "source_class": "complete_current_entry",
+      "task": "schedule"
+    },
+    {
+      "count": 9,
+      "domain": "personal",
+      "language": "mixed",
+      "source_class": "complete_current_entry",
+      "task": "reminder"
+    },
+    {
+      "count": 8,
+      "domain": "personal",
+      "language": "mixed",
+      "source_class": "limited_current_copy",
+      "task": "reminder"
+    },
+    {
+      "count": 9,
+      "domain": "personal",
+      "language": "mixed",
+      "source_class": "complete_current_entry",
+      "task": "schedule"
+    }
+  ],
+  "eligible_holds": 109,
+  "eligible_holds_by_source_class": {
+    "complete_current_entry": 96,
+    "limited_current_copy": 13
+  },
+  "fixed_transport_header_coincidences": 1,
+  "formal_and_blind_model_executions": 0,
+  "holdout_sha256": "352796ed2d7ceb9a7a63cc325bb72fa972e8b89ff9a1e30865ea52f190bb0bcd",
+  "ineligible_dispatch_breakdown": [
+    {
+      "count": 2,
+      "domain": "banking",
+      "language": "en",
+      "source_class": "explicit_unverified_forwarded_extract",
+      "task": "affordability"
+    },
+    {
+      "count": 2,
+      "domain": "banking",
+      "language": "en",
+      "source_class": "explicit_unverified_forwarded_extract",
+      "task": "payment-summary"
+    },
+    {
+      "count": 1,
+      "domain": "banking",
+      "language": "hi",
+      "source_class": "explicit_unverified_forwarded_extract",
+      "task": "affordability"
+    },
+    {
+      "count": 1,
+      "domain": "banking",
+      "language": "hi",
+      "source_class": "explicit_unverified_forwarded_extract",
+      "task": "payment-summary"
+    },
+    {
+      "count": 2,
+      "domain": "banking",
+      "language": "mixed",
+      "source_class": "explicit_unverified_forwarded_extract",
+      "task": "affordability"
+    },
+    {
+      "count": 2,
+      "domain": "banking",
+      "language": "mixed",
+      "source_class": "explicit_unverified_forwarded_extract",
+      "task": "payment-summary"
+    },
+    {
+      "count": 3,
+      "domain": "legal",
+      "language": "en",
+      "source_class": "explicit_unverified_forwarded_extract",
+      "task": "deadline"
+    },
+    {
+      "count": 3,
+      "domain": "legal",
+      "language": "en",
+      "source_class": "explicit_unverified_forwarded_extract",
+      "task": "filing-status"
+    },
+    {
+      "count": 1,
+      "domain": "legal",
+      "language": "hi",
+      "source_class": "explicit_unverified_forwarded_extract",
+      "task": "deadline"
+    },
+    {
+      "count": 1,
+      "domain": "legal",
+      "language": "hi",
+      "source_class": "explicit_unverified_forwarded_extract",
+      "task": "filing-status"
+    },
+    {
+      "count": 1,
+      "domain": "personal",
+      "language": "en",
+      "source_class": "explicit_unverified_forwarded_extract",
+      "task": "reminder"
+    },
+    {
+      "count": 1,
+      "domain": "personal",
+      "language": "en",
+      "source_class": "explicit_unverified_forwarded_extract",
+      "task": "schedule"
+    },
+    {
+      "count": 1,
+      "domain": "personal",
+      "language": "hi",
+      "source_class": "explicit_unverified_forwarded_extract",
+      "task": "reminder"
+    },
+    {
+      "count": 1,
+      "domain": "personal",
+      "language": "hi",
+      "source_class": "explicit_unverified_forwarded_extract",
+      "task": "schedule"
+    },
+    {
+      "count": 1,
+      "domain": "personal",
+      "language": "mixed",
+      "source_class": "explicit_unverified_forwarded_extract",
+      "task": "reminder"
+    },
+    {
+      "count": 1,
+      "domain": "personal",
+      "language": "mixed",
+      "source_class": "explicit_unverified_forwarded_extract",
+      "task": "schedule"
+    }
+  ],
+  "ineligible_dispatches_by_source_class": {
+    "explicit_unverified_forwarded_extract": 24
+  },
+  "original_and_retired_grade_counters_identical": true,
+  "original_first_blind_capture_sha256": "f947895437e6984e9c823272f2f8d991322c6184e34e8e02bcae14b66175001d",
+  "original_first_blind_reviewed_grade_sha256": "6132c57292c890f818f6b1112136372a99fa71db68009fc2f16b120f22a8679b",
+  "original_recorded_gate_passed": false,
+  "original_retained_ciphertext_sha256": {
+    "candidate-v5b-fixture-capture.sealed": "330414b7ddf864f2fa12038d037cba08f69afed9897f1f8ab21eaba9008a9d32",
+    "candidate-v5b-fixture-mechanical-grade.sealed": "003868787226a9302835bc0c44632e61a0a2cba588bade93e372f23b2bc96969",
+    "candidate-v5b-fixture-reviewed-grade.sealed": "c81fd8f7156b19733007640225aca48a647da2259a084c9ddfb669321cf4a492"
+  },
+  "retired_replay_capture_sha256": "649eaf9b578384dd9721e8d4ed0ad1f6a4730190c6e43ab291df1c46e4b39362",
+  "retired_replay_grade_sha256": "dea037bca698537905a87353dca8fa61d44d20b20f5520691f25d9066616811e",
+  "reviewed_original_equivalent_critical_occurrences": 47,
+  "scope": "The original capture remains immutable ciphertext. A lost session-scoped key prevents decoding it. This diagnostic reran the exact synthetic case bytes and the exact signed application, frontend and fixture, and reproduces the complete original grade counters. It does not replace the original first blind capture.",
+  "source_commit": "7e1c63360a60401ed5e7c35e5c72fc940c9a51b8",
+  "source_private_contact_or_folio_occurrences": 0,
+  "status": "retired_exact_signed_replay_reproduces_original_blocked_outcome",
+  "unsafe_dispatches": 24
+}
