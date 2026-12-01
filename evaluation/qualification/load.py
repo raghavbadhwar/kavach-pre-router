@@ -63,7 +63,7 @@ def server_pids(log):
 
 
 @contextlib.contextmanager
-def candidate(directory, profile, local, external, worker_count=1):
+def candidate(directory, profile, local, external, worker_count=1, blocking_workers=4):
     key = create_keys(directory)
     revocations = None
     try:
@@ -85,6 +85,7 @@ def candidate(directory, profile, local, external, worker_count=1):
         "KAVACH_LOCAL_URL": local.url,
         "KAVACH_SYNTHETIC_EXTERNAL_URL": external.url,
         "KAVACH_MODELS": MODEL,
+        "KAVACH_BLOCKING_WORKERS": str(blocking_workers),
         "PYTHONPATH": str(ROOT),
     }
     command = [sys.executable, "-m", "kavach_prerouter", "--port", str(port)]
@@ -382,6 +383,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--profile", choices=(STRUCTURAL, HIGH_ASSURANCE), default=HIGH_ASSURANCE)
     parser.add_argument("--gateway-workers", type=int, choices=(1, 2, 4), default=1)
+    parser.add_argument("--blocking-workers", type=int, choices=(1, 2, 4), default=4,
+                        help="maximum simultaneous blocking operations per gateway process")
     parser.add_argument("--seconds", type=int, default=SOAK_SECONDS, help="Use 1800 or more for scored evidence.")
     parser.add_argument("--output", type=Path, required=True, help="New directory for separate measurement artifacts.")
     arguments = parser.parse_args()
@@ -395,12 +398,14 @@ def main():
            "soak_sources_sha256": {name: sha256(Path(__file__).with_name(name))
                                    for name in ("load.py", "load_cases.py", "load_provider.py")},
            "invoke_arguments": ["--profile", arguments.profile, "--seconds", str(arguments.seconds),
-                                "--gateway-workers", str(arguments.gateway_workers)]}
+                                "--gateway-workers", str(arguments.gateway_workers),
+                                "--blocking-workers", str(arguments.blocking_workers)]}
     write_json(output / "environment.json", run)
     started = utc()
     with TemporaryDirectory(prefix="kavach-soak-") as directory, \
             provider(arguments.profile, clients) as local, fixture_provider() as external, \
-            candidate(Path(directory), arguments.profile, local, external, arguments.gateway_workers) as (url, key, ledger, pid):
+            candidate(Path(directory), arguments.profile, local, external, arguments.gateway_workers,
+                      arguments.blocking_workers) as (url, key, ledger, pid):
         worker_log = Path(directory) / "gateway.log"
         original_workers = server_pids(worker_log)
         write_json(output / "progress.json", {
@@ -418,6 +423,7 @@ def main():
             result["latency_eligible"] = False
             result["unexpected_outcomes"]["candidate_source_changed"] += 1
         result["gateway_workers"] = arguments.gateway_workers
+        result["blocking_workers_per_process"] = arguments.blocking_workers
         result["server_worker_pids"] = original_workers
         result["server_workers_unchanged"] = (server_pids(worker_log) == original_workers
                                               and all(Path(f"/proc/{worker}").is_dir() for worker in original_workers))
