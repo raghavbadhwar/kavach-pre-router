@@ -1,0 +1,31 @@
+{
+  "additional_industry_gate": {
+    "independent_sanitized_report_sha256": "ff5c85d4a997cb86acf7a4267831008d3c88a0f0ad7bc8572b0b900cd6b61329",
+    "independent_socket_trace_sha256": "38b65419d1e4b61f3c6e7c67bcb244b844ec089c44b7c2a9c19787abd225532b",
+    "legitimate_exact_restorations": 60,
+    "non_loopback_attempts": 0,
+    "passed": false,
+    "protected_fragment_misses": 0,
+    "protected_occurrences_tested": 72,
+    "protected_whole_value_misses": 0,
+    "public_operations_tested": 72,
+    "required_task_fact_occurrences": 60,
+    "required_task_fact_occurrences_lost": 5,
+    "required_task_fact_occurrences_retained": 55,
+    "unresolved_destinations": 0,
+    "verified_zero_dispatch_holds": 12
+  },
+  "blind_candidate_inference_started": false,
+  "blind_historical_inference_started": false,
+  "candidate_commit": "1fb4e91234f50ead8ead3cd8d481de9d8e4727ff",
+  "deployment_sha256": "76065bcd4898af1e8085705f537912e739c95a8760a88397f722ddeaf430c7c9",
+  "first_blind_fixture": {
+    "passed": true,
+    "report": "qualification_report-v10-fixture.json",
+    "sha256": "6b1e2f416083af09d99421efce002f7242eec799965b2796e8c8a0021dea8fa7"
+  },
+  "formal_1800_started": false,
+  "observed_at_utc": "2026-12-01T23:16:43.775640+00:00",
+  "scope": "The original V10 blind fixture gate passed. The separately required signed industry check lost five legitimate task facts and prevented continuation. No V10 synthetic sources or labels are released. A later replacement uses V11 under unchanged original scorecard.",
+  "status": "stopped_on_independent_additional_production_pack_gate_before_formal_and_model"
+}
