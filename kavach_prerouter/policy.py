@@ -119,11 +119,12 @@ ROLE_PATTERNS = {
         r"(?:registry|court|tribunal)\s+acknowledged\s+receipt\s+of\s+(?:the\s+)?"
         r"(?:petition|filing|submission|application)",
         r"(?:दाखिल|दायर)\s+(?:की\s+गई|हो\s+चुकी|हुई|हुआ|किया(?:\s+गया)?)",
+        r"(?:दाखिला|दाखिले|प्रस्तुति|दायर करने)\s+(?:की\s+)?(?:दिनांक|तिथि|तारीख)",
     ),
     "deadline_date": (
         r"(?:reply|answer|response|documents?)\s+(?:must|shall)\s+"
         r"(?:(?:be\s+)?(?:filed|submitted|received)|(?:reach|arrive)(?:\s+(?:the\s+)?(?:court|registry))?)\s+by",
-        r"(?:उत्तर|जवाब)(?:\s+(?:देने|भेजने))?\s+की\s+(?:अंतिम|आखिरी)\s+(?:तिथि|तारीख|दिन)",
+        r"(?:उत्तर|जवाब)(?:\s+(?:देने|भेजने))?\s+की\s+(?:अंतिम|आखिरी)\s+(?:तिथि|तारीख|दिनांक|दिन)",
         r"समय\s*(?:सीमा|सीमा की तारीख)",
     ),
     "appointment_date": (
@@ -189,11 +190,13 @@ DURATION = re.compile(
     re.IGNORECASE,
 )
 JOINER = re.compile(
-    r"^\s*[:=–—]?\s*(?:(?:is|was|were|are|on|at|as|by|for|of|total|totals|equals|per|"
+    r"^\s*[:=–—]?\s*(?:(?:is|was|were|are|has\s+been|have\s+been|had\s+been|on|at|as|by|for|of|total|totals|equals|per|"
     r"month|monthly|to|come|comes|would|will|be|set|booked|scheduled|recorded|received|reads|"
-    r"debited|add|expires|हर|महीने|माह|है|था|थी|को|पर|तक|का|की|के|लिए)\s+){0,7}",
+    r"debited|add|expires|falls\s+(?:due\s+)?on|हर|महीने|माह|कुल|है|था|थी|को|पर|तक|का|की|के|लिए)\s+){0,7}",
     re.IGNORECASE,
 )
+ASSIGNMENT_SUBJECT = re.compile(r"for\s+(?:the\s+)?", re.IGNORECASE)
+ASSIGNMENT_VALUE = re.compile(r"\s*[,–—]\s*(?:use|enter|record)\s+", re.IGNORECASE)
 DATE_TIME_JOINER = re.compile(
     r"^\s*,?\s*(?:(?:at|को)\s+)?(?=(?:[0-9]{1,2}(?::[0-9]{2}|\s*(?:am|pm))|सुबह|शाम|दोपहर))",
     re.IGNORECASE,
@@ -244,7 +247,8 @@ NONOPERATIVE_HEADING = re.compile(
     re.IGNORECASE,
 )
 PRIVATE_HEADING = re.compile(
-    r"^(?:(?:private|confidential|privileged|incidental)[ \t_-]+(?:(?:sidebar|margin|personal)[ \t_-]+)?"
+    r"^(?:(?:private|confidential|privileged|incidental|(?:access[- ]?)?restricted)[ \t_-]+"
+    r"(?:(?:sidebar|margin|personal)[ \t_-]+)?"
     r"(?:note|annotation|comment|aside|context|background)|(?:निजी|गोपनीय)\s+(?:हाशिया\s+)?(?:टिप्पणी|नोट))"
     r"(?:\s*,\s*निजी टिप्पणी)?\s*[:=：–—]",
     re.IGNORECASE,
@@ -265,7 +269,15 @@ PRIVATE_NARRATIVE = re.compile(
     r"\b(?:private aside|separate (?:confidential|restricted|private|personal) (?:record|note|message)|"
     r"(?:private|confidential|restricted|personal) (?:record|note|aside|context|background|contact)|"
     r"contact for the aside|not relevant to (?:this|the) (?:task|matter))\b"
-    r"|निजी रूप से|केवल निजी|निजी संपर्क|की बात सिर्फ",
+    r"|निजी रूप से|केवल निजी|निजी संपर्क|की बात सिर्फ"
+    r"|(?:निजी|गोपनीय|प्रतिबंधित)\s+(?:विवरण|पृष्ठभूमि|टिप्पणी|संदर्भ)\s+में",
+    re.IGNORECASE,
+)
+ARTIFACT_TITLE = re.compile(
+    r"(?:(?:(?:(?:work|task|intake)\s+)?(?:record|note|log)|कार्य अभिलेख)\s*[:–—]\s*)?"
+    r"(?:(?:synthetic|fictional|practice|internal|local)\s+)?"
+    r"(?:appointment|visit|meeting|session|payment|filing|response)\s+"
+    r"(?:reminder|notice|notification|invitation|announcement)\s+(?:draft|copy|template)",
     re.IGNORECASE,
 )
 UNATTESTED_SOURCE = re.compile(
@@ -583,6 +595,10 @@ def _extract_fact(
     # plausible literal in the same clause requires a local review.
     pattern = _literal_pattern(field)
     offset = JOINER.match(after).end()
+    if ASSIGNMENT_SUBJECT.fullmatch(before):
+        assignment = ASSIGNMENT_VALUE.match(after)
+        if assignment:
+            offset = assignment.end()
     match = pattern.match(after, offset)
     if match is None:
         reverse = [candidate for candidate in pattern.finditer(before)
@@ -698,6 +714,8 @@ def _event_pair(segment: str, date_order: str | None) -> tuple[str, str] | None:
 
 
 def _background_requires_review(segment: str, domain: str) -> bool:
+    if ARTIFACT_TITLE.fullmatch(segment):
+        return False
     content = EMAIL.sub("", SIDE_DATUM.sub("", MARKER.sub("", segment)))
     risky = UNCERTAIN.search(content)
     subject = TARGET_LIKE[domain].search(content)

@@ -235,12 +235,44 @@ def test_completed_registry_action_and_due_obligation_with_distinct_subjects():
     }
 
 
+def test_reading_a_role_assignment_instead_of_uncued_amount():
+    body = "Existing payment: ₹4200; Proposed payment: ₹5600."
+    for assignment in ("For net monthly income, enter ₹46,200.", "मासिक आय कुल ₹४६२००।"):
+        assert project(f"{assignment} {body}", "banking", "affordability") == {
+            "currency": "INR", "monthly_income": 46200, "existing_payment": 4200, "proposed_payment": 5600,
+        }
+
+
+def test_bilingual_date_nouns_and_inflected_value_links():
+    assert project(
+        "याचिका का दाखिला दिनांक १७ मई २०२८ के रूप में दर्ज हुआ। "
+        "The response deadline falls on 2028-06-05.",
+        "legal", "deadline",
+    ) == {"filing_date": "2028-05-17", "deadline_date": "2028-06-05"}
+
+
+def test_private_scope_and_artifact_title_do_not_carry_task_values():
+    assert project(
+        "Internal payment notice draft. Proposed payment ₹7318. "
+        "Access-restricted background: old clerical filing fee is undecided at ₹535.",
+        "banking", "payment-summary",
+    ) == {"currency": "INR", "proposed_payment": 7318}
+    assert project(
+        "Filed 2028-07-17. गोपनीय विवरण में भुगतान अभी ₹४३२० तय नहीं है।",
+        "legal", "filing-status",
+    ) == {"filing_date": "2028-07-17"}
+
+
 @pytest.mark.parametrize(("source", "domain", "task"), [
     ("An intern guessed the petition was lodged on 2028-07-18.", "legal", "filing-status"),
     ("The courier signed for a brochure on 18 April 2028.", "legal", "filing-status"),
     ("On 18 April 2028 the previous client's court registry stamped the petition as received.", "legal", "filing-status"),
     ("The petition will be presented to the registry on 18 April 2028.", "legal", "filing-status"),
     ("The lender offered a recurring loan installment of 7300 rupees weekly.", "banking", "payment-summary"),
+    ("Proposed payment: ₹7000. Access-restricted background: the proposed payment was revised to ₹7400.", "banking", "payment-summary"),
+    ("दाखिला दिनांक 2028-07-17 था। गोपनीय विवरण में दाखिला दिनांक 2028-07-19 संशोधित है।", "legal", "filing-status"),
+    ("Deadline date: 2028-06-05. Draft filing record: 2028-05-17.", "legal", "deadline"),
+    ("Payment notice draft. For proposed payment, use ₹6700 if accepted.", "banking", "payment-summary"),
 ])
 def test_role_composition_keeps_attribution_and_unit_guards(source, domain, task):
     with pytest.raises(ReviewRequired):
