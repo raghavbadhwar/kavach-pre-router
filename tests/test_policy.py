@@ -214,6 +214,39 @@ def test_v2_fingerprint_binds_date_order_and_active_helper(tmp_path, monkeypatch
     assert project("Filed on 05/06/2028.", "legal", "filing-status") == {"filing_date": "2028-06-05"}
 
 
+def test_recurring_financial_roles_with_english_and_hindi_word_order():
+    text = (
+        "हर महीने हाथ में शुद्ध ₹86,400 आते हैं। "
+        "इस समय मौजूदा मासिक किस्त INR 4100 है। "
+        "The lender offered a recurring loan installment of 7300 rupees."
+    )
+    assert project(text, "banking", "affordability") == {
+        "currency": "INR", "monthly_income": 86400, "existing_payment": 4100, "proposed_payment": 7300,
+    }
+
+
+def test_completed_registry_action_and_due_obligation_with_distinct_subjects():
+    text = (
+        "On 18 April 2028 the court registry stamped the petition as received. "
+        "जवाब ०७ मई २०२८ तक दाखिल होना है।"
+    )
+    assert project(text, "legal", "deadline") == {
+        "filing_date": "2028-04-18", "deadline_date": "2028-05-07",
+    }
+
+
+@pytest.mark.parametrize(("source", "domain", "task"), [
+    ("An intern guessed the petition was lodged on 2028-07-18.", "legal", "filing-status"),
+    ("The courier signed for a brochure on 18 April 2028.", "legal", "filing-status"),
+    ("On 18 April 2028 the previous client's court registry stamped the petition as received.", "legal", "filing-status"),
+    ("The petition will be presented to the registry on 18 April 2028.", "legal", "filing-status"),
+    ("The lender offered a recurring loan installment of 7300 rupees weekly.", "banking", "payment-summary"),
+])
+def test_role_composition_keeps_attribution_and_unit_guards(source, domain, task):
+    with pytest.raises(ReviewRequired):
+        project(source, domain, task)
+
+
 def test_v2_hint_can_only_agree_with_independent_grounding():
     source = "Filing date: 2028-06-05. Private note: picnic date 2028-06-05."
     policy = Policy.from_env()

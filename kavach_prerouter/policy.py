@@ -68,7 +68,7 @@ ALIASES = {
         "answer is due", "respond by", "must respond by", "last day to respond", "अंतिम_तिथि", "अंतिम तिथि",
         "अंतिम तारीख", "आखिरी तारीख", "जवाब देने की अंतिम तिथि", "जवाब की आखिरी तारीख",
         "उत्तर की अंतिम तिथि", "अंतिम समयसीमा", "उत्तर भेजने की आखिरी तारीख",
-        "आखिरी तारीख", "न्यायालय को जवाब", "उत्तर",
+        "आखिरी तारीख", "न्यायालय को जवाब", "उत्तर", "जवाब",
     ),
     "appointment_date": (
         "appointment_date", "appointment date", "date of appointment", "appointment is scheduled",
@@ -98,6 +98,7 @@ ROLE_PATTERNS = {
         r"(?:monthly|net|after[- ]tax|take[- ]home)\s+(?:(?:monthly|net|disposable)\s+)?"
         r"(?:income|salary|pay|wages?|earnings)",
         r"(?:मासिक|प्रतिमाह|प्रतिमास)\s+(?:आय|आमदनी|कमाई|वेतन)",
+        r"(?:प्रति\s+माह|हर\s+महीने|प्रति\s+महीना)\s+हाथ\s+में(?:\s+(?:शुद्ध|net))?",
     ),
     "existing_payment": (
         r"(?:current|existing|ongoing|regular|standing|committed)\s+"
@@ -106,12 +107,17 @@ ROLE_PATTERNS = {
     ),
     "proposed_payment": (
         r"(?:proposed|offered|requested|new|additional|incremental|prospective)\s+"
-        r"(?:(?:monthly|loan|installment|instalment)\s+){0,2}(?:instal+ments?|repayments?|payments?|charges?|emi)",
+        r"(?:(?:a|an|the)\s+)?(?:(?:monthly|recurring|loan|instal+ment)\s+){0,2}"
+        r"(?:instal+ments?|repayments?|payments?|charges?|emi)",
         r"(?:नई|नया|नए|आगामी|प्रस्तावित|अतिरिक्त)\s+(?:(?:मासिक|monthly)\s+)?"
         r"(?:किस्त|भुगतान|ईएमआई|instal+ments?|payments?|repayments?|emi)",
     ),
     "filing_date": (
         r"(?:received|accepted|registered|recorded)\s+(?:the\s+)?(?:filing|petition|submission|application)",
+        r"(?:court\s+)?registry\s+(?:stamped|marked|logged)\s+(?:the\s+)?"
+        r"(?:petition|filing|submission|application)\s+(?:as\s+)?(?:received|filed|lodged|accepted)",
+        r"(?:registry|court|tribunal)\s+acknowledged\s+receipt\s+of\s+(?:the\s+)?"
+        r"(?:petition|filing|submission|application)",
         r"(?:दाखिल|दायर)\s+(?:की\s+गई|हो\s+चुकी|हुई|हुआ|किया(?:\s+गया)?)",
     ),
     "deadline_date": (
@@ -203,7 +209,8 @@ INSTRUCTIONS = re.compile(
 UNCERTAIN = re.compile(
     r"(?<![\w\u0900-\u0963])(?:not|never|no|isn['’]t|wasn['’]t|weren['’]t|"
     r"doesn['’]t|didn['’]t|can['’]t|cannot|or|maybe|perhaps|around|approximately|roughly|about|"
-    r"estimate[d]?|tentative(?:ly)?|pending|unconfirmed|unknown|unverified|alleged(?:ly)?|"
+    r"estimate[d]?|guess(?:ed|es|ing)?|speculat(?:ed|es|ing|ion)|hypothetical|putative|"
+    r"tentative(?:ly)?|pending|unconfirmed|unknown|unverified|alleged(?:ly)?|"
     r"unless|if|supersed(?:e[ds]|ing)|amend(?:ed|ment)|revis(?:ed|ion)|corrected|"
     r"replac(?:ed|ement)|changed|conflict(?:ing|s)?|contradict(?:ory|ion|s)?|"
     r"disputed|invalid|stale|void|unsigned|unofficial|untrusted|unattested|uncorroborated|"
@@ -211,7 +218,7 @@ UNCERTAIN = re.compile(
     r"different\s+(?:loan|party|case|matter|appointment|offer)|new\s+slot|uncertain|"
     r"(?:may|might|could)\s+(?:be|change|move|increase|decrease|differ)|"
     r"next\s+(?:week|month|year|monday|tuesday|wednesday|thursday|friday|saturday|sunday)|"
-    r"नहीं|न था|न हो|या|लगभग|शायद|अनुमानित|अस्थायी|अपुष्ट|रद्द|अगर|सशर्त|अमान्य|"
+    r"नहीं|न था|न हो|या|लगभग|शायद|अनुमानित|अंदाज़ा|अंदाजा|कयास|अस्थायी|अपुष्ट|रद्द|अगर|सशर्त|अमान्य|"
     r"बदला|बदली|संशोधित|संशोधन|विरोधाभासी|अप्रमाणित)(?![\w\u0900-\u0963])",
     re.IGNORECASE,
 )
@@ -319,6 +326,7 @@ TARGET_CONTEXT = re.compile(
 )
 MONTHLY = re.compile(r"\b(?:per month|each month|every month|monthly|a month)\b|मासिक|हर माह|हर महीने",
                      re.IGNORECASE)
+REPLY_DUE = re.compile(r"तक\s+(?:जमा|भेज|पहुँच|पहुंच|(?:दाखिल|दायर)\s+(?:होना|करना|करनी|किया जाना))")
 ROLE_REQUIREMENTS = {
     "takes home": MONTHLY,
     "currently pay": MONTHLY,
@@ -326,12 +334,13 @@ ROLE_REQUIREMENTS = {
     "further payment": re.compile(r"\b(?:proposed|requested|offered)\b", re.IGNORECASE),
     "अभी हर माह": re.compile(r"किस्त|भुगतान|ईएमआई"),
     "पहले से हर महीने": re.compile(r"दिए जाते|किस्त|भुगतान|ईएमआई"),
-    "उत्तर": re.compile(r"तक\s+(?:जमा|भेज|पहुँच|पहुंच)"),
-    "न्यायालय को जवाब": re.compile(r"तक\s+(?:जमा|भेज|पहुँच|पहुंच)"),
+    "उत्तर": REPLY_DUE,
+    "जवाब": REPLY_DUE,
+    "न्यायालय को जवाब": REPLY_DUE,
 }
 CONTEXTUAL_ID = re.compile(r"(?<![\w\u0900-\u0963])[^\W\d_][\w\u0900-\u0963]*-[0-9a-f]{6,}(?!\w)",
                            re.IGNORECASE)
-WEAK_ROLE_NAMES = {"appointment", "मुलाकात", "अपॉइंटमेंट", "भेंट", "समय", "उत्तर"}
+WEAK_ROLE_NAMES = {"appointment", "मुलाकात", "अपॉइंटमेंट", "भेंट", "समय", "उत्तर", "जवाब"}
 REFERENCE_TO_DECISION = re.compile(
     r"\b(?:use|apply|accept|rely on)\s+(?:it|this|that|them)\b"
     r"|\b(?:it|this|that)\s+(?:is|was|has|could|might|may)\b"
@@ -364,7 +373,7 @@ TARGET_LIKE = {
         re.IGNORECASE,
     ),
 }
-PARSER_VERSION = 8
+PARSER_VERSION = 9
 INVALID_CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\u202a-\u202e\u2066-\u2069]")
 
 
