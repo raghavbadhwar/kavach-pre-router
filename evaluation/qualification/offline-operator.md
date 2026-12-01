@@ -79,6 +79,14 @@ The public replay covers MaskFlow, the full gateway suite, routed disclosures, t
 
 ## Deliver the archive and released evidence
 
+Use the lifecycle runner from the trusted checkout to produce the install, fixture, reviewed inference, recovery and upgrade records in a new staging directory. It verifies the archive before invoking the extracted installer.
+
+```sh
+evaluation/qualification/offline-lifecycle.sh \
+  /path/to/kavach-qualification-linux-x86_64-cp312.tar.gz /path/to/kavach-public.pem \
+  "$kavach_qual_fingerprint" /path/to/lifecycle-output
+```
+
 The runtime delivery command re-verifies the exact frozen candidate, the signed historical baseline, and the detached manifest before publishing them with the lifecycle observations. Use a new output directory. The runtime delivery contains the reproducible install artifact and its own checksums.
 
 ```sh

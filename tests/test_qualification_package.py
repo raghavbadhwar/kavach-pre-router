@@ -1,6 +1,9 @@
 import json
+import os
 import shutil
 import subprocess
+import sys
+from pathlib import Path
 
 import httpx
 import pytest
@@ -81,6 +84,15 @@ def test_bundle_reproducibility_fingerprint_and_tamper_detection(tmp_path, monke
     assert archive_a.read_bytes() == archive_b.read_bytes()
     with pytest.raises(ValueError, match="trusted fingerprint"):
         pack.verify_archive(archive_a, public_key, "0" * 64)
+
+    lifecycle = Path(__file__).resolve().parents[1] / "evaluation/qualification/offline-lifecycle.sh"
+    untrusted_stage = tmp_path / "untrusted-stage"
+    attempt = subprocess.run([
+        "bash", str(lifecycle), str(archive_a), str(public_key), "0" * 64, str(untrusted_stage),
+    ], env={**os.environ, "KAVACH_LAB_PYTHON": sys.executable}, text=True, capture_output=True)
+    assert attempt.returncode != 0 and "separately trusted fingerprint" in attempt.stderr
+    assert not (untrusted_stage / "extracted").exists()
+    assert not (untrusted_stage / "install.log").exists()
 
     extracted = tmp_path / "extracted"
     manifest = pack.verify_archive(archive_a, public_key, trusted, extracted)
