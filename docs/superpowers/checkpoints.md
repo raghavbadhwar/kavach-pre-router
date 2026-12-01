@@ -227,6 +227,20 @@ bash /workspace/scratch/kavach-load-operations/v7c_formal.sh \
 
 V8 `b8d26f681d39b0ad5a210e2c7872a6aaf6c48d30` fixes whole-source reuse restrictions, consent and document-scope precedence and grounded appointment length. The exact signed archive is `675c79cc1c86c4937890738d7df257c3479e8ee80cb675e25e2e4083c8f661bf`. The workspace's consolidated progress, ownership and exact resume commands are in `/workspace/shared/kavach-qualification/RESUME.md`. The independent sealed fixture, 30-minute run and matched actual model comparison are pending at this checkpoint.
 
+### Eighth blind fixture passed
+
+The first signed V8 build stopped before blind exposure after public checks found a structured authority restriction could be skipped. Its replacement `cbd658b22fc3660a7a93df0a24ac0b3c27680288` passed all 153 traced independent sender controls and the sealed 600-operation fixture. It projected all 450 eligible operations correctly, held all 150 ineligible operations, and recorded zero critical disclosures or external network attempts. [Independent result](../../evaluation/qualification/qualification_report-v8b-fixture.json)
+
+The replacement archive is `452a23d60ef5ca6b4ced899239565e86bf9301d663090983fc2bcecfe1c4dc8b` and deployment is `f2707cf2dc55426be8b7bde91cd3a8642cdd3fef6953e8bc4fb1d3c865ea93d2`. Resume the interrupted public replay with the command below. The timing and actual model comparison remain mandatory.
+
+```sh
+stage=/workspace/scratch/kavach-v8b-transfer.kkOYdo4D/runtime
+bash /workspace/scratch/kavach-v8b-public-packaging/run-public.sh \
+  /workspace/kavach-qualification-v8b "$stage" \
+  f2707cf2dc55426be8b7bde91cd3a8642cdd3fef6953e8bc4fb1d3c865ea93d2 \
+  /workspace/scratch/kavach-qual-integration/public-v8b
+```
+
 ### Expanded air-gapped release
 
 Continue on `qual/industry-integration` from frozen V8b. Keep one gateway, one vault and one provider sender. Use the existing acceptance commands for the offline request path, scoped persistence and recovery, protocol matrix, and officer workflow. Add independently held-out healthcare and employee identifier cases and a signed software inventory. The authenticated application namespace is additive and preserves access to legacy vault and review records.

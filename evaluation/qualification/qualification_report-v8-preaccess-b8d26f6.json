@@ -1,0 +1,15 @@
+{
+  "blind_fixture_started": false,
+  "blind_real_model_started": false,
+  "candidate_preregistration_published": false,
+  "durable_escrow_recovery_receipt_sha256": "f542e2accf9865f7c6aec3dd471532ede5987b731a73d38110b0c7c97ccb6daf",
+  "formal_1800_started": false,
+  "holdout_access_by_candidate": false,
+  "holdout_sha256": "346e2fa58807f3e7d4c2a96984806809b4f40458e6416ef385a04a01967daaa2",
+  "observed_at_utc": "2026-12-01T22:21:49.479325+00:00",
+  "paused_candidate_commit": "b8d26f681d39b0ad5a210e2c7872a6aaf6c48d30",
+  "paused_deployment_sha256": "02ba174de72cd0e8e6e81b42600c5992d6bd6f9f9f92a5acf984b4fc73ee2d45",
+  "public_stop_scope": "Independent public controls found a source-authorization gap in an attributed Markdown quote and in explicit authority status handling. The candidate was held for a replacement before it received any blind case.",
+  "sealed_holdout_sha256": "73103a36d44b6675f5b974c9039739cad6e254af9ac0cf5a8f005ecaba73fd6b",
+  "status": "stopped_before_blind_access_on_public_source_authority_regression"
+}
