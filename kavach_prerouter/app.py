@@ -7,7 +7,9 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, Request
+from starlette.datastructures import MutableHeaders
 from starlette.responses import JSONResponse, StreamingResponse
+from starlette.types import ASGIApp, Receive, Scope as ASGIScope, Send
 
 from . import documents, protocol, qualification, verified_stream
 from .admission import Admission, AdmissionMiddleware
@@ -84,6 +86,44 @@ def error_body(code: str) -> dict:
     return {"error": {"message": code.replace("_", " ") + ".", "type": "kavach_error", "code": code}}
 
 
+class ResponsePolicy:
+    """Apply cache and error policy directly to ASGI frames, including streams."""
+
+    def __init__(self, app: ASGIApp, qualified: bool):
+        self.app = app
+        self.qualified = qualified
+
+    async def __call__(self, scope: ASGIScope, receive: Receive, send: Send):
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        started = False
+
+        async def send_checked(message):
+            nonlocal started
+            if message["type"] == "http.response.start":
+                started = True
+                if self.qualified:
+                    MutableHeaders(scope=message)["Cache-Control"] = "no-store"
+            await send(message)
+
+        try:
+            if scope.get("query_string"):
+                raise GatewayError(400, "unsupported_query")
+            await self.app(scope, receive, send_checked)
+            return
+        except GatewayError as error:
+            status, code = error.status, error.code
+        except Exception:
+            status, code = 500, "internal_error"
+        if started:
+            # A partial stream cannot take a second header frame. Aborting the
+            # transport lets the client detect truncation without logging input.
+            raise RuntimeError("Gateway response interrupted")
+        response = JSONResponse(error_body(code), status_code=status, headers={"Cache-Control": "no-store"})
+        await response(scope, receive, send)
+
+
 def create_app() -> FastAPI:
     profile = os.getenv("KAVACH_PROFILE", "high-assurance")
     if profile not in {"high-assurance", "structural"}:
@@ -131,20 +171,7 @@ def create_app() -> FastAPI:
 
     app = FastAPI(lifespan=lifetime, docs_url=None, redoc_url=None, openapi_url=None)
 
-    @app.middleware("http")
-    async def safe_errors(request: Request, call_next):
-        if request.url.query:
-            return JSONResponse(error_body("unsupported_query"), status_code=400)
-        try:
-            response = await call_next(request)
-            if qualified:
-                response.headers["Cache-Control"] = "no-store"
-            return response
-        except GatewayError as error:
-            return JSONResponse(error_body(error.code), status_code=error.status,
-                                headers={"Cache-Control": "no-store"})
-        except Exception:
-            return JSONResponse(error_body("internal_error"), status_code=500)
+    app.add_middleware(ResponsePolicy, qualified=qualified)
 
     @app.exception_handler(GatewayError)
     async def gateway_error(request, error):
