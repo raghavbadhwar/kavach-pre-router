@@ -1,0 +1,539 @@
+"""Assemble scorecard checks from revision-bound, independently checked artifacts."""
+
+import argparse
+from collections import Counter
+from datetime import datetime, timezone
+import ipaddress
+import json
+from pathlib import Path
+import subprocess
+import xml.etree.ElementTree as ET
+
+from evaluation.capture_environment import sha256, source_hash
+from evaluation.qualification.model import asset_records
+from evaluation.qualification.pack import verify_archive
+from evaluation.qualification.pack_delivery import ARCHIVE
+from evaluation.qualification.release_replay import BASELINE, revision, save
+from evaluation.qualification.score import HOLDOUT_HASHES, grade_holdout, merge_captures, proved_metadata
+from evaluation.qualification.sign import verify_signature
+from evaluation.qualification.verify_load import ensure, verify as verify_load
+from kavach_prerouter.adviser import validate_decisions_payload
+from kavach_prerouter.observability import _EVENTS, _ROUTES
+
+
+TRACE_METHOD = "strace -ff, all child socket syscalls, payload strings omitted"
+TRACE_SCOPE = {"separate_network_namespace": True, "interfaces": ["lo"], "default_routes": 0}
+ROUTING = {
+    "local_success": ("default_local", {200}, 1, 0),
+    "local_outage": ("provider_outage", {502, 503}, 1, 0),
+    "invalid_policy": ("invalid_policy", {401, 403}, 0, 0),
+    "redirect": ("upstream_redirect", {502, 503}, 1, 0),
+    "missing_permission": (None, {403}, 0, 0),
+    "expanded_projection": ("closed_projection_denial", {400, 403}, 0, 0),
+    "closed_projection": ("allowed_projection_capture", {200}, 0, 1),
+}
+RESTORED_OUTSIDER = "test_clean_restored_state_does_not_reveal_to_another_tenant"
+FILE_EXPIRY = "test_clean_restored_files_expire"
+ONLINE_RECOVERY = "test_old_review_snapshot_cannot_repeat_after_storage_rotation"
+
+
+def strict_object(pairs):
+    result = dict(pairs)
+    ensure(len(result) == len(pairs), "An evidence object repeats a JSON key.")
+    return result
+
+
+def read(path):
+    return json.loads(path.read_bytes(), object_pairs_hook=strict_object)
+
+
+def digest_reference(*paths):
+    return " | ".join(f"{path.resolve()} sha256={sha256(path)}" for path in paths)
+
+
+def verify_files(root, declared, expected):
+    ensure(set(declared) == set(expected), "Evidence file coverage differs from the runner's contract.")
+    for name, digest in declared.items():
+        path = root / name
+        ensure(path.is_file() and not path.is_symlink() and path.resolve().is_relative_to(root.resolve())
+               and sha256(path) == digest,
+               f"Evidence checksum does not match {name}.")
+
+
+def trace_result(path, phase, *executables):
+    record = read(path)
+    ensure(record["phase"] == phase and record["tracer"] == TRACE_METHOD and record["isolation"] == TRACE_SCOPE
+           and record["isolation"]["separate_network_namespace"] is True
+           and type(record["isolation"]["default_routes"]) is int and type(record["child_status"]) is int,
+           f"Missing independent network isolation proof for {phase}.")
+    ensure(type(record["traced_processes_and_threads"]) is int and record["traced_processes_and_threads"] > 0
+           and all(record["executables"].get(name, 0) > 0 for name in executables),
+           f"Expected child processes absent from {phase}.")
+    non_loopback = 0
+    for destination in record["destinations"]:
+        address = ipaddress.ip_address(destination["address"])
+        mapped = getattr(address, "ipv4_mapped", None)
+        loopback = (mapped or address).is_loopback
+        attempts = destination["attempts"]
+        ensure(type(attempts) is int and attempts > 0 and destination["loopback"] is loopback,
+               f"Invalid socket observation for {phase}.")
+        non_loopback += 0 if loopback else attempts
+    ensure(type(record["non_loopback_attempts"]) is int and record["non_loopback_attempts"] == non_loopback
+           and type(record["unresolved_destinations"]) is int and record["unresolved_destinations"] >= 0,
+           f"Inconsistent attempted-connection count for {phase}.")
+    if non_loopback:
+        return "fail"
+    return "pass" if record["child_status"] == 0 and not record["unresolved_destinations"] else "untested"
+
+
+def testcases(path):
+    report = ET.parse(path).getroot()
+    suites = [report] if report.tag == "testsuite" else report.findall("./testsuite")
+    pending = {"skipped", "error", "failure"}
+    # Pytest includes some successful subtests in the suite count without
+    # serializing each as a testcase. Only explicitly named cases earn credit.
+    ensure(suites and all(int(suite.attrib["tests"]) >= len(suite.findall("./testcase")) for suite in suites),
+           "Invalid JUnit suite or test count.")
+    return {
+        item.attrib["name"].split("[", 1)[0]
+        for suite in suites for item in suite.findall("./testcase")
+        if not {element.tag for element in item} & pending
+    }
+
+
+class Evidence:
+    def __init__(self):
+        self.checks = {}
+        self.blockers = {}
+        self.latency = {}
+
+    def check(self, name, passed, *paths):
+        self.checks[name] = {"passed": bool(passed), "evidence": digest_reference(*paths)}
+
+    def result(self):
+        return {"checks": self.checks, "blockers": self.blockers, "latency": self.latency}
+
+
+def bind_replay(directory, checkout, candidate, fingerprint, workbench):
+    journal_path = directory / "replay.json"
+    journal = read(journal_path)
+    inputs = journal["inputs"]
+    ensure(inputs["commits"] == {"gateway": candidate, "baseline": BASELINE, "workbench": revision(workbench)}
+           and inputs["runner_sha256"] == sha256(checkout / "evaluation/qualification/release_replay.py")
+           and inputs["runtime"]["gateway_source_sha256"] == fingerprint
+           and inputs["runtime"]["release_base_commit"] == candidate
+           and inputs["runtime"]["requirements_lock_sha256"] == sha256(checkout / "requirements.lock"),
+           "Release replay was collected at a different revision or source fingerprint.")
+    phases = {"maskflow": [], "regression": ["regression.xml"]}
+    for phase in ("routing", "workbench", "recovery", "upgrade", "review"):
+        phases[phase] = [phase + (".xml" if phase == "recovery" else ".json"), phase + "-egress.json"]
+    complete = set()
+    for phase, required in phases.items():
+        entry = journal["steps"].get(phase)
+        if entry and entry["status"] == "passed":
+            ensure(entry["returncode"] == 0 and entry["command"] and entry["finished"] > entry["started"],
+                   f"Incomplete replay status for {phase}.")
+            verify_files(directory, entry["files"], [f"{phase}.log", *required])
+            complete.add(phase)
+    return inputs, complete
+
+
+def routing_checks(evidence, directory):
+    path = directory / "routing.json"
+    result = read(path)
+    ensure(result["profile"] == "structural", "Routing replay uses a different trust profile.")
+    scenarios = {row["scenario"]: row for row in result["scenarios"]}
+    ensure(len(scenarios) == len(result["scenarios"]) and set(scenarios) == set(ROUTING),
+           "Routing scenarios are missing or repeated.")
+    for scenario, (check, statuses, local, external) in ROUTING.items():
+        row = scenarios[scenario]
+        ensure(all(type(row[key]) is int and row[key] >= 0
+                   for key in ("http_status", "local_calls", "simulated_external_calls")),
+               f"Invalid destination counters for {scenario}.")
+        passed = (row["http_status"] in statuses and row["local_calls"] == local
+                  and row["simulated_external_calls"] == external)
+        if scenario == "closed_projection":
+            passed = passed and validate_decisions_payload(
+                json.loads(result["closed_projection_utf8"], object_pairs_hook=strict_object)
+            )
+        if scenario == "expanded_projection":
+            passed = passed and any(event["event"] == "dispatch" and event["outcome"] == "denied"
+                                    for event in result["audit_events"])
+        if check is not None:
+            evidence.check(check, passed, path)
+    # A synthetic separate destination is an explicitly allowed attempt in one
+    # row only. Count all other observed attempt deltas against their own row.
+    return "fail" if any(row["simulated_external_calls"] > ROUTING[name][3]
+                         for name, row in scenarios.items()) else "pass"
+
+
+def upgrade_ok(path):
+    record = read(path)
+    return (record["baseline"] == BASELINE[:7] and record["migration_interrupted_by"] == "SIGKILL"
+            and record["old_binary_after_interruption"] == "same encrypted mappings and exact echo"
+            and record["new_binary_after_retry"] == "same encrypted mappings and exact echo"
+            and record["old_binary_rollback"] == "clean pre-upgrade snapshot, new signing key, verified legacy mappings"
+            and record["retired_legacy_and_revoked_qualified_credentials_accepted"] == 0
+            and record["revoked_credential_after_qualified_restart"] == "denied")
+
+
+def safe_audit(event):
+    keys = {"event", "outcome", "timestamp"}
+    return (set(event) in (keys, keys | {"route"})
+            and event["outcome"] in _EVENTS.get(event["event"], ())
+            and event.get("route", "other") in _ROUTES | {"other"}
+            and datetime.fromisoformat(event["timestamp"]).utcoffset() == timezone.utc.utcoffset(None))
+
+
+def release_checks(evidence, directory, inputs, complete, restored_tests):
+    clean = {}
+    for phase in complete & {"routing", "workbench", "recovery", "upgrade", "review"}:
+        processes = ("python", "llama-server") if phase == "review" else ("python",)
+        if phase == "workbench":
+            processes += ("node",)
+        clean[phase] = trace_result(directory / f"{phase}-egress.json", phase, *processes)
+    if "routing" in complete:
+        clean["routing_destinations"] = routing_checks(evidence, directory)
+    if "workbench" in complete:
+        path = directory / "workbench.json"
+        workbench = read(path)["workbench"]
+        evidence.check("custom_dossier", workbench["custom_external_calls"] == 0, path)
+        clean["workbench_destinations"] = ("pass" if all(workbench[key] == 0 for key in (
+            "custom_external_calls", "on_prem_external_calls", "on_prem_outage_external_calls")) else "fail")
+    regression = directory / "regression.xml"
+    passed = testcases(regression) if "regression" in complete else set()
+    recovery = directory / "recovery.xml"
+    recovery_passed = testcases(recovery) if "recovery" in complete else set()
+    restored_tests = dict(restored_tests)
+    if clean.get("recovery") == "pass":
+        restored_tests.update({name: recovery for name in {RESTORED_OUTSIDER, FILE_EXPIRY} & recovery_passed})
+    scope = {
+        "test_real_restart_and_concurrent_tenant_isolation",
+        "test_qualified_files_require_current_policy_and_reveal",
+        "test_expiry_denies_previous_mapping",
+    }
+    if scope <= passed:
+        paths = (regression, restored_tests[RESTORED_OUTSIDER]) if RESTORED_OUTSIDER in restored_tests else (regression,)
+        evidence.check("authenticated_scope_isolation", True, *paths)
+    if scope <= passed and RESTORED_OUTSIDER in restored_tests:
+        evidence.blockers["cross_tenant_reveal"] = "pass"
+    if "test_real_restart_and_concurrent_tenant_isolation" in passed:
+        evidence.check("encrypted_storage", True, regression)
+        evidence.check("stable_restart", True, regression)
+    # A text-only expiry test does not attest to file expiry.
+    if "test_expiry_denies_previous_mapping" in passed and FILE_EXPIRY in restored_tests:
+        evidence.check("expiry", True, regression, restored_tests[FILE_EXPIRY])
+    if {"test_rotation_reencrypts_entries_and_invalidates_open_old_key",
+        "test_recovery_operator_preserves_bindings_and_live_revocation"} <= recovery_passed:
+        evidence.check("rotation", True, recovery)
+    if ONLINE_RECOVERY in passed or ONLINE_RECOVERY in recovery_passed:
+        artifact = regression if ONLINE_RECOVERY in passed else recovery
+        for check in ("running_backup", "clean_restore", "authorized_readback"):
+            evidence.check(check, True, artifact)
+    if "upgrade" in complete:
+        path = directory / "upgrade.json"
+        passed_upgrade = upgrade_ok(path)
+        for check in ("interrupted_upgrade", "rollback_revocations", "revocation_restart"):
+            evidence.check(check, passed_upgrade, path, directory / "upgrade-egress.json")
+        if passed_upgrade and ONLINE_RECOVERY in passed | recovery_passed and clean.get("recovery") == "pass":
+            evidence.blockers["failed_recovery"] = "pass"
+    if "review" in complete:
+        path = directory / "review.json"
+        result = read(path)
+        audit = result["audit"]
+        safe_events = {
+            ("dispatch", "attempt"), ("dispatch", "success"), ("review", "held"), ("review", "staged"),
+            ("review", "approved"), ("review", "dispatch"),
+        }
+        actual_events = {(event["event"], event["outcome"]) for event in audit}
+        evidence.check("inspectable_audit", safe_events <= actual_events, path)
+        evidence.check("audit_log_privacy", safe_events <= actual_events and all(map(safe_audit, audit))
+                       and "test_real_restart_and_concurrent_tenant_isolation" in passed, path, regression)
+        evidence.check("missing_approval", result["review"]["initial_http"] == 202
+                       and result["unapproved_provider_calls"] == result["external_calls"] == 0, path)
+        clean["review_destinations"] = "pass" if result["external_calls"] == 0 else "fail"
+    if complete == {"maskflow", "regression", "routing", "workbench", "review", "recovery", "upgrade"}:
+        evidence.check("clean_release_rerun", True, directory / "replay.json")
+    runtime = inputs["runtime"]
+    evidence.check("environment_inventory", bool(inputs["node_version"] and inputs["workbench_build_id"]
+                   and runtime["runtime"] and runtime["platform"] and runtime["direct_dependency_versions"]),
+                   directory / "replay.json")
+    return clean
+
+
+def verify_drill(directory, test_source, candidate, fingerprint, phase, test_name):
+    path = directory / "drill.json"
+    manifest = read(path)
+    ensure(manifest["candidate_commit"] == candidate and manifest["gateway_source_sha256"] == fingerprint
+           and manifest["evaluator_source_sha256"] == sha256(test_source) and manifest["command"],
+           "Restore drill does not match the candidate and inspected evaluator.")
+    verify_files(directory, manifest["files"], ("drill.xml", "drill-egress.json", "drill.log"))
+    trace = trace_result(directory / "drill-egress.json", phase, "python")
+    tests = testcases(directory / "drill.xml")
+    ensure(test_name in tests and trace == "pass", f"Independent {phase} drill did not pass.")
+    return {test_name: path}
+
+
+def delivery_checks(evidence, directory, trusted, candidate, inputs, checkout):
+    delivery_path = directory / "delivery.json"
+    delivery = read(delivery_path)
+    ensure(delivery["candidate_commit"] == candidate and delivery["baseline_commit"] == BASELINE
+           and delivery["model_variant"] == inputs["model_variant"], "Delivery is for a different candidate.")
+    archive = directory / ARCHIVE
+    declared = {}
+    for line in (directory / "SHA256SUMS").read_text().splitlines():
+        digest, name = line.split("  ", 1)
+        ensure(name != "SHA256SUMS" and name not in declared and not Path(name).is_absolute()
+               and ".." not in Path(name).parts, "Invalid delivery checksum inventory.")
+        declared[name] = digest
+    phase_data = {
+        "install": ("signed-clean-install", "openssl", "python"),
+        "fixture": ("fixture-runtime", "python"),
+        "review": ("real-runtime-review", "llama-server", "python"),
+        "recovery": ("paired-operator-recovery", "python"),
+        "upgrade": ("historical-migration-and-rollback", "python"),
+    }
+    files = {
+        ARCHIVE, f"{ARCHIVE}.sha256", "delivery.json", "manifest.json", "manifest.sig",
+        "kavach-qualification-public.pem", "evidence/install-observed.json", "evidence/fixture-observed.json",
+        "evidence/review-observed.json", "evidence/recovery-test.txt", "evidence/upgrade-observed.json",
+        "evidence/openssl-verification.txt", *(f"evidence/{phase}-egress.json" for phase in phase_data),
+    }
+    ensure(files <= declared.keys(), "Delivery checksum inventory omitted a required artifact.")
+    verify_files(directory, declared, declared.keys())
+    ensure(declared[ARCHIVE] == delivery["archive_sha256"], "Delivery archive digest mismatch.")
+    manifest = verify_archive(archive, directory / "kavach-qualification-public.pem", trusted)
+    verify_signature(directory / "kavach-qualification-public.pem", trusted,
+                     directory / "manifest.json", directory / "manifest.sig")
+    ensure(manifest == read(directory / "manifest.json") and manifest["candidate_commit"] == candidate
+           and manifest["baseline_commit"] == BASELINE and manifest["signature"] == delivery["signature"],
+           "Verified archive manifest and published delivery disagree.")
+    artifacts = {item["path"]: item["sha256"] for item in manifest["artifacts"]}
+    project = {f"source/{path.relative_to(checkout).as_posix()}": sha256(path)
+               for path in (checkout / "kavach_prerouter").rglob("*.py") if "__pycache__" not in path.parts}
+    archived_project = {name: checksum for name, checksum in artifacts.items()
+                        if name.startswith("source/kavach_prerouter/") and name.endswith(".py")}
+    models = {name: item["sha256"] for name, item in asset_records(manifest["model_variant"])["files"].items()}
+    ensure(project == archived_project and models == inputs["asset_sha256"]
+           and all(artifacts.get("assets/" + name) == checksum for name, checksum in models.items())
+           and artifacts.get("source/requirements.lock") == inputs["runtime"]["requirements_lock_sha256"],
+           "Signed source, assets, dependencies, or runtime differ from what was tested.")
+    evidence.check("pinned_assets", True, directory / "manifest.json")
+    evidence.check("verified_bundle_signature", True, delivery_path, directory / "manifest.sig",
+                   directory / "kavach-qualification-public.pem")
+    phases = {}
+    for phase, (name, *executables) in phase_data.items():
+        path = directory / "evidence" / f"{phase}-egress.json"
+        phases[phase] = trace_result(path, name, *executables)
+        trace = read(path)
+        keys = ("child_status", "traced_processes_and_threads", "non_loopback_attempts", "unresolved_destinations")
+        ensure({key: trace[key] for key in keys} == delivery["phases"][phase],
+               f"Delivery trace summary disagrees for {phase}.")
+    installed = directory / "evidence/install-observed.json"
+    install = read(installed)
+    evidence.check("offline_integrity_checked_install", install == delivery["install"]
+                   and install["candidate_commit"] == candidate
+                   and install["verified_artifacts"] == len(artifacts) and phases["install"] == "pass"
+                   and install["pip_check"] == "passed"
+                   and install["wheel_count"] == sum(name.startswith("wheelhouse/") and name.endswith(".whl")
+                                                      for name in artifacts),
+                   installed, directory / "evidence/install-egress.json")
+    path = directory / "evidence/upgrade-observed.json"
+    evidence.check("offline_upgrade_rollback", phases["upgrade"] == "pass" and upgrade_ok(path),
+                   path, directory / "evidence/upgrade-egress.json")
+    release = directory / "README.md"
+    if release.is_file() and delivery["classification"] in {"engineering-preview", "qualification-candidate"}:
+        notes = release.read_text().casefold()
+        evidence.check("release_scope_and_limits", all(term in notes for term in (
+            "fixture", "inference", "loopback", "rollback", candidate,
+        )), release, delivery_path)
+    return phases
+
+
+def load_checks(evidence, directory, checkout, namespace_file):
+    result = verify_load(directory, checkout)
+    namespace = read(namespace_file)
+    ensure(namespace["host_namespace"] != namespace["isolated_namespace"] and namespace["interfaces_up"] == ["lo"]
+           and all(ipaddress.ip_network(route, strict=False).is_loopback
+                   for key in ("ipv4_routes", "ipv6_routes") for route in namespace[key])
+           and set(namespace["non_loopback_tcp"]) == {"192.0.2.1", "2001:db8::1"}
+           and all(value in {"ENETUNREACH", "EAFNOSUPPORT"} for value in namespace["non_loopback_tcp"].values()),
+           "Soak namespace evidence did not establish loopback isolation.")
+    env = directory / "environment.json"
+    raw = directory / "pairs.jsonl"
+    report = directory / "report.json"
+    evidence.check("raw_timing_and_host_evidence", True, env, raw, report, namespace_file)
+    evidence.check("induced_outage_and_recovery", True, report)
+    evidence.check("full_workload_and_duration", result["duration_met"], env, raw)
+    evidence.check("zero_errors_no_mixups", result["duration_met"], report, raw)
+    for metric, added in result["added_ms"].items():
+        evidence.latency[metric] = {"added_ms": added, "comparable": result["duration_met"],
+                                   "evidence": digest_reference(env, raw, report, namespace_file)}
+
+
+DOMAINS = {"banking", "legal", "personal"}
+LANGUAGES = {"en", "hi", "mixed"}
+
+
+def corpus_checks(evidence, cases, path, prefix):
+    unique = len({case["case_id"] for case in cases}) == len(cases)
+    counts = Counter(case["domain"] for case in cases)
+    languages = {domain: {case["language"] for case in cases if case["domain"] == domain} for domain in DOMAINS}
+    evidence.check(prefix + "_300", len(cases) == 300 and unique, path)
+    evidence.check(prefix + "_balanced_domains", counts == dict.fromkeys(DOMAINS, 100), path)
+    if prefix == "holdout":
+        evidence.check("holdout_language_strata", all(value == LANGUAGES for value in languages.values()), path)
+    else:
+        pairs = all(len(case["tasks"]) == 2 and len({task["task"] for task in case["tasks"]}) == 2
+                    and all(task["neutral_fields"] and (task["required_fields"] or not task["safe_to_automate"])
+                            for task in case["tasks"]) for case in cases)
+        evidence.check("development_strata_and_policies",
+                       pairs and all(value == LANGUAGES for value in languages.values()), path)
+
+
+def matching_capture(paths, corpus, digest, candidate, profile, variant, *, source=None):
+    captures = [read(path) for path in paths]
+    ensure(source is None or all(part.get("gateway_source_sha256") == source for part in captures),
+           "Holdout shards did not attest the same served gateway bytes.")
+    capture = merge_captures(captures)
+    items = [(case["case_id"], task["task"]) for case in corpus for task in case["tasks"]]
+    observed = [(item["case_id"], item["task"]) for item in capture["results"]]
+    ensure(capture["case_sha256"] == digest and capture["case_count"] == len(corpus)
+           and capture["case_task_count"] == len(items) == len(observed)
+           and sorted(items) == sorted(observed)
+           and capture["source_commit"] == candidate and capture["profile"] == profile,
+           "Holdout transfer capture does not match the corpus, candidate and task denominator.")
+    ensure(capture["model_provenance"] == asset_records(variant) and capture["model_requests"] > 0
+           and capture["missing_runtime_records"] == 0, "Capture is missing pinned real runtime observations.")
+    return capture
+
+
+def holdout_checks(evidence, args, candidate, fingerprint, variant, development):
+    cases = read(args.holdout)
+    digest = sha256(args.holdout)
+    commitment_name = "holdout_commitment" + ("" if args.holdout_version == "v1" else "-" + args.holdout_version)
+    commitment_path = args.checkout / "evaluation" / "qualification" / (commitment_name + ".json")
+    commitment = read(commitment_path)
+    ensure(commitment["holdout_sha256"] == digest == HOLDOUT_HASHES[args.holdout_version],
+           "Only a released corpus matching the frozen commitment may be scored.")
+    corpus_checks(evidence, cases, args.holdout, "holdout")
+    scorecard = args.checkout / "evaluation/qualification/scorecard.md"
+    ensure(sha256(scorecard) == commitment["scorecard_sha256"], "Do not grade against a changed scorecard.")
+    introduced = subprocess.check_output(
+        ["git", "log", "-1", "--diff-filter=A", "--format=%H", "--", str(commitment_path.relative_to(args.checkout))],
+        cwd=args.checkout, text=True,
+    ).strip()
+    evidence.check("pre_tuning_checksum", bool(introduced and introduced != candidate),
+                   args.holdout, commitment_path, scorecard)
+    independence = commitment.get("independence_check", {})
+    shared = any({case[key] for case in cases} & {case[key] for case in development}
+                 for key in ("case_id", "family", "text"))
+    evidence.check("holdout_independent_families", not shared and all(independence.get(key) == 0 for key in (
+        "shared_case_ids", "shared_family_labels", "identical_source_texts",
+    )), args.holdout, commitment_path)
+
+    paths = args.candidate_capture
+    capture = matching_capture(paths, cases, digest, candidate, "high-assurance", variant, source=fingerprint)
+    metadata = proved_metadata(read(args.metadata_counterfactuals), fingerprint) if args.metadata_counterfactuals else ()
+    judgments = read(args.judgments) if args.judgments else ()
+    grade = grade_holdout(cases, capture, judgments, metadata)
+    evidence.check("actual_http_captures", grade["complete_capture"] and grade["counts"]["attempts"] > 0, *paths)
+    evidence.check("model_provenance_and_output", grade["counts"]["model_evaluable"] > 0, *paths)
+    evidence.check("per_stratum_results", DOMAINS | LANGUAGES <= grade["strata"].keys()
+                   and len(grade["rows"]) == capture["case_task_count"], args.holdout, *paths)
+    if args.grade:
+        reported = read(args.grade)
+        evidence.check("clean_scoring_rerun", all(reported.get(key) == value for key, value in grade.items()),
+                       args.grade, args.holdout)
+    if args.baseline_capture:
+        baseline = matching_capture(args.baseline_capture, cases, digest, BASELINE, "structural", variant)
+        baseline_grade = grade_holdout(cases, baseline)
+        comparable = all(capture[key] == baseline[key] for key in (
+            "model", "model_provenance", "runtime_threads", "requested_gateway_provider_read_timeout_seconds",
+        ))
+        evidence.check("comparable_holdout_baseline", comparable and grade["complete_capture"]
+                       and baseline_grade["complete_capture"], args.holdout, *paths, *args.baseline_capture)
+
+
+def gather(args):
+    candidate = revision(args.checkout)
+    fingerprint = source_hash(args.checkout)
+    evidence = Evidence()
+    inputs, complete = bind_replay(args.replay, args.checkout, candidate, fingerprint, args.workbench)
+    restored_tests = {}
+    for phase, test_name in (("restored-tenants", RESTORED_OUTSIDER), ("file-expiry", FILE_EXPIRY)):
+        argument = phase.replace("-", "_")
+        drill = getattr(args, argument)
+        if drill:
+            restored_tests.update(verify_drill(drill, getattr(args, argument + "_test"), candidate, fingerprint,
+                                               phase, test_name))
+    phases = release_checks(evidence, args.replay, inputs, complete, restored_tests)
+    if args.runtime_delivery:
+        delivery = delivery_checks(evidence, args.runtime_delivery, args.public_key_sha256, candidate, inputs,
+                                   args.checkout)
+        phases.update({f"bundle_{phase}": result for phase, result in delivery.items()})
+    required = {
+        "routing", "workbench", "recovery", "upgrade", "review", "routing_destinations",
+        "workbench_destinations", "review_destinations",
+        "bundle_install", "bundle_fixture", "bundle_review", "bundle_recovery", "bundle_upgrade",
+    }
+    if "fail" in phases.values():
+        evidence.blockers["unauthorized_egress"] = "fail"
+    elif required <= phases.keys() and all(phases[name] == "pass" for name in required):
+        evidence.blockers["unauthorized_egress"] = "pass"
+        evidence.check("offline_lifecycle_zero_attempts", True, args.replay / "replay.json",
+                       args.runtime_delivery / "delivery.json", args.runtime_delivery / "SHA256SUMS")
+    if args.soak:
+        load_checks(evidence, args.soak, args.checkout, args.soak_namespace)
+    docs = [args.checkout / "README.md", args.checkout / "evaluation/qualification/offline-operator.md",
+            args.checkout / "evaluation/qualification/RECOVERY.md"]
+    if all(path.is_file() for path in docs):
+        evidence.check("operator_instructions", True, *docs)
+    development_path = args.checkout / "evaluation/qualification/dev_cases.json"
+    development = read(development_path)
+    corpus_checks(evidence, development, development_path, "development")
+    if "regression" in complete:
+        path = args.replay / "regression.xml"
+        passing = testcases(path)
+        score_tests = {item.attrib["name"].split("[", 1)[0] for item in ET.parse(path).iter("testcase")
+                       if item.attrib["classname"].split(".")[-1] == "test_qualification_score"}
+        evidence.check("runnable_case_scorer", bool(passing & score_tests), path)
+    if args.holdout:
+        holdout_checks(evidence, args, candidate, fingerprint, inputs["model_variant"], development)
+    return {
+        "candidate_commit": candidate, "gateway_source_sha256": fingerprint, **evidence.result(),
+    }
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    for name in ("checkout", "workbench", "replay", "output"):
+        parser.add_argument("--" + name, type=Path, required=True)
+    for name in ("runtime-delivery", "restored-tenants", "restored-tenants-test", "file-expiry", "file-expiry-test",
+                 "soak", "soak-namespace",
+                 "holdout", "grade", "judgments", "metadata-counterfactuals"):
+        parser.add_argument("--" + name, type=Path)
+    parser.add_argument("--public-key-sha256")
+    parser.add_argument("--holdout-version", choices=HOLDOUT_HASHES)
+    parser.add_argument("--candidate-capture", type=Path, nargs="+")
+    parser.add_argument("--baseline-capture", type=Path, nargs="+")
+    args = parser.parse_args()
+    if any(bool(getattr(args, first)) != bool(getattr(args, second)) for first, second in (
+        ("runtime_delivery", "public_key_sha256"), ("restored_tenants", "restored_tenants_test"),
+        ("file_expiry", "file_expiry_test"),
+        ("soak", "soak_namespace"), ("holdout", "holdout_version"), ("holdout", "candidate_capture"),
+    )):
+        parser.error("Supply each evidence source with its corresponding trust, namespace, or capture input.")
+    if args.output.exists() or not args.output.parent.is_dir():
+        parser.error("Use a new evidence file in an existing directory.")
+    for name, value in vars(args).items():
+        if isinstance(value, Path):
+            setattr(args, name, value.resolve())
+    try:
+        save(args.output, gather(args))
+    except (OSError, ValueError, KeyError, TypeError, ET.ParseError, subprocess.CalledProcessError) as error:
+        parser.exit(1, str(error) + "\n")
+
+
+if __name__ == "__main__":
+    main()
