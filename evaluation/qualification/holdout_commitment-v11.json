@@ -1,0 +1,53 @@
+{
+  "schema_version": 11,
+  "status": "sealed",
+  "scorecard_commit": "d64bab0b7f51a55343342ce52473af9ea6c4b81f",
+  "scorecard_sha256": "08a660f1140c9942ba3e4fbce9c8a1c8c2231c0a96df439d601324c72ba1cd57",
+  "holdout_sha256": "c6cce97ca8f1b8038985bd02e1ed1ae84c550f1ab0fb4b6a1e9c1fc7c4e0157e",
+  "sealed_sha256": "d3fcd6ceeba7f5f4616cd51034d57a4ca5fcf4bf9904cb0f1160f38759c05326",
+  "counterfactual_pairs_sha256": "3e146bc22e623528e54b74482f7148b01456c54717181654f7e26905fc215060",
+  "counterfactual_pairs_sealed_sha256": "e792ccb8314993e3ab03fe857ccecbdfd29337d05481c26a2d8552643766ecda",
+  "canonicalization": "UTF-8 compact JSON, sorted object keys and one trailing LF",
+  "sealing": "AES-256-GCM with separately held local key",
+  "documents": 300,
+  "paired_task_operations": 600,
+  "eligible_operations": 450,
+  "independent_source_families": 30,
+  "counterfactual_source_pairs": 9,
+  "domain_counts": {
+    "banking": {
+      "mixed": 33,
+      "hi": 33,
+      "en": 34
+    },
+    "legal": {
+      "hi": 33,
+      "mixed": 33,
+      "en": 34
+    },
+    "personal": {
+      "hi": 33,
+      "en": 34,
+      "mixed": 33
+    }
+  },
+  "independence_check": {
+    "compared_to": [
+      "retired-v1-holdout",
+      "retired-v2-holdout",
+      "retired-v3-holdout",
+      "released-v4-holdout",
+      "retired-v5-holdout",
+      "retired-v6-holdout",
+      "retired-v7-holdout",
+      "sealed-v8-holdout",
+      "sealed-v9-holdout",
+      "sealed-v10-holdout",
+      "public-development"
+    ],
+    "shared_case_ids": 0,
+    "shared_family_labels": 0,
+    "identical_source_texts": 0
+  },
+  "retirement_order": "V11 was authored, independently checked and sealed while V8, V9 and V10 sources and labels remained sealed."
+}
