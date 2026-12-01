@@ -92,3 +92,24 @@ def test_deterministic_success_never_invokes_the_model():
     assert SemanticPolicy(deterministic, OfflineProposals(model)).project(
         TEXT, "banking", "payment-summary") == projection
     assert model.calls == []
+
+
+def test_busy_helper_holds_without_queuing_another_model():
+    model = FixtureModel()
+    helper = OfflineProposals(model)
+    assert helper.available.acquire(blocking=False)
+    try:
+        with pytest.raises(ReviewRequired):
+            helper.propose(TEXT, "banking", "payment-summary")
+    finally:
+        helper.available.release()
+    assert model.calls == []
+
+
+def test_helper_identity_changes_effective_policy_version():
+    policy = SimpleNamespace(enabled={("banking", "payment-summary")}, version="a" * 64)
+    first, second = FixtureModel(), FixtureModel()
+    second.identity = "b" * 64
+    active = SemanticPolicy(policy, OfflineProposals(first)).version
+    assert active != policy.version
+    assert active != SemanticPolicy(policy, OfflineProposals(second)).version

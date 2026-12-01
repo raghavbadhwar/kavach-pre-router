@@ -155,7 +155,8 @@ class OfflineProposals:
 
     def propose(self, text, domain, task):
         _validate_source(text)
-        if (domain, task) not in TASKS or not self.available.acquire(blocking=False):
+        if (type(domain) is not str or type(task) is not str or (domain, task) not in TASKS
+                or not self.available.acquire(blocking=False)):
             raise ReviewRequired
         try:
             fields = tuple(field for field in TASKS[domain, task] if field != "currency")
@@ -180,7 +181,9 @@ class SemanticPolicy:
         self.deterministic = deterministic
         self.helper = helper
         self.enabled = deterministic.enabled
-        self.version = deterministic.version
+        self.version = hashlib.sha256(_json([
+            "kavach-offline-proposals-policy-v1", deterministic.version, helper.identity,
+        ]).encode("utf-8")).hexdigest()
 
     def project(self, text, domain, task):
         try:
@@ -198,6 +201,7 @@ class SemanticPolicy:
 def _private_input(value):
     descriptor = os.memfd_create("kavach-local-inference", os.MFD_CLOEXEC)
     try:
+        os.fchmod(descriptor, 0o600)
         with os.fdopen(os.dup(descriptor), "wb") as output:
             output.write(value.encode("utf-8"))
         os.lseek(descriptor, 0, os.SEEK_SET)
