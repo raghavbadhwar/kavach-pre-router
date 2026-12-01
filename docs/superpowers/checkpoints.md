@@ -226,3 +226,9 @@ bash /workspace/scratch/kavach-load-operations/v7c_formal.sh \
 ### Eighth selected build
 
 V8 `b8d26f681d39b0ad5a210e2c7872a6aaf6c48d30` fixes whole-source reuse restrictions, consent and document-scope precedence and grounded appointment length. The exact signed archive is `675c79cc1c86c4937890738d7df257c3479e8ee80cb675e25e2e4083c8f661bf`. The workspace's consolidated progress, ownership and exact resume commands are in `/workspace/shared/kavach-qualification/RESUME.md`. The independent sealed fixture, 30-minute run and matched actual model comparison are pending at this checkpoint.
+
+### Expanded air-gapped release
+
+Continue on `qual/industry-integration` from frozen V8b. Keep one gateway, one vault and one provider sender. Use the existing acceptance commands for the offline request path, scoped persistence and recovery, protocol matrix, and officer workflow. Add independently held-out healthcare and employee identifier cases and a signed software inventory. The authenticated application namespace is additive and preserves access to legacy vault and review records.
+
+Keep the completed V8b evidence bound to its original commit. The expanded final candidate must rerun affected checks before release. Run focused tests after each repair and one mandatory whole-release replay at freeze. Preserve measured results and report performance and size comparisons only on named matched baselines.
