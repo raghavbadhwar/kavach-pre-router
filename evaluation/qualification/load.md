@@ -24,3 +24,5 @@ evaluation/disconnected.sh -m evaluation.qualification.load \
 ```
 
 The structural runner checks exact authorized echoes and scans gateway provider bytes for the seeded email addresses. Both profiles probe a provider outage followed by recovery and exercise an owned reference under the same matter and session labels in different tenants. High assurance also checks that the 17th request receives a sanitized 429 while readiness remains available.
+
+Recompute the measured round order, per-client differences, sample counts, status counts and nearest-rank percentiles against the frozen product checkout with `python -m evaluation.qualification.verify_load /path/to/results --checkout /path/to/frozen-gateway`. The verifier records the SHA-256 of the raw pairs and reports the duration and latency targets independently. It also accepts a short diagnostic run and labels its duration accordingly.
