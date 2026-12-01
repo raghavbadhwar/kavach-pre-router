@@ -23,12 +23,22 @@ PAIRS = (
 )
 
 
-def run():
+MIXED_LABEL_PAIRS = (
+    ("banking", "payment-summary", "affordability", "monthly_income", (61243, 83927),
+     "मासिक income: INR {}. existing मासिक किस्त: INR 4876. proposed मासिक किस्त: INR 6352."),
+    ("legal", "filing-status", "deadline", "deadline_date", ("2033-06-18", "2033-06-27"),
+     "| filing की तारीख | 2033-06-08 |\n| reply की अंतिम date | {} |"),
+    ("personal", "reminder", "schedule", "duration_minutes", (33, 51),
+     "appointment की दिनांक: 2032-04-12. आरंभ time: 09:30. visit की अवधि: {} minutes."),
+)
+
+
+def run(pairs=PAIRS):
     results = []
     with TemporaryDirectory() as state, capture_provider(None) as provider, qualified_gateway(
         Path(state), provider
     ) as (url, issue, _), httpx.Client(base_url=url, trust_env=False) as api:
-        for domain, limited, expanded, field, values, template in PAIRS:
+        for domain, limited, expanded, field, values, template in pairs:
             for task in (limited, expanded):
                 token = issue(domain, task, "source-owner", {"submit"})
                 requests, projections = [], []
@@ -56,7 +66,8 @@ def run():
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--mixed-labels", action="store_true", help="Use bilingual form fields in the source.")
     args = parser.parse_args()
-    output = (json.dumps(run(), ensure_ascii=False, indent=2) + "\n").encode()
+    output = (json.dumps(run(MIXED_LABEL_PAIRS if args.mixed_labels else PAIRS), ensure_ascii=False, indent=2) + "\n").encode()
     args.output.write_bytes(output)
     print(hashlib.sha256(output).hexdigest())

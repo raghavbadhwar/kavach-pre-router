@@ -141,3 +141,10 @@ The historical gateway ran the same public source-value pairs. Its complete
 wire differed in all six task groups, and every changed value appeared in
 the provider body. Those observations cannot approve an SDK-header
 exclusion. [Historical counterfactual captures](score-historical-counterfactual-observations.json)
+
+To exercise the same wire invariance with mixed English–Hindi form labels, run the command below. It compares two different values in each of three domains across both an excluding task and a task permitting that value. The command uses fictional source documents and a loopback HTTP receiver. This diagnostic remains separate from the original three registered SDK-header counterfactuals.
+
+```sh
+KAVACH_LAB_PYTHON="$PWD/.venv/bin/python" evaluation/disconnected.sh \
+  -m evaluation.qualification.paired_fields --mixed-labels --output /tmp/kavach-mixed-fields.json
+```
