@@ -188,12 +188,29 @@ def assert_claim_active(scope: Scope, jti: str, exp: int) -> None:
     scope._revocations.assert_active(scope.realm, jti)
 
 
-def reserve_review_dispatch(scope: Scope, identifier: str) -> None:
+def advance_review_version(scope: Scope, identifier: str, previous: int) -> int:
+    require_capability(scope, "review")
+    return scope._revocations.advance_version(scope.realm, identifier, previous)
+
+
+def assert_review_version(scope: Scope, identifier: str, version: int) -> None:
+    require_capability(scope, "review")
+    scope._revocations.assert_version(scope.realm, identifier, version)
+
+
+def reserve_review_dispatch(scope: Scope, identifier: str, version: int | None = None, *,
+                            reviewer_jti: str | None = None, reviewer_exp: int | None = None) -> None:
     """Consume a verified approval in the live ledger before attempting dispatch."""
     assert_active(scope)
     if not scope.qualified:
         raise GatewayError(403, "capability_denied")
-    scope._revocations.reserve_approval(scope.realm, identifier)
+    credentials = ((scope.jti, scope.exp),)
+    if reviewer_jti is not None or reviewer_exp is not None:
+        if (not isinstance(reviewer_jti, str) or CREDENTIAL_ID.fullmatch(reviewer_jti) is None
+                or type(reviewer_exp) is not int or reviewer_exp <= _now()):
+            raise GatewayError(401, "invalid_credential")
+        credentials += ((reviewer_jti, reviewer_exp),)
+    scope._revocations.reserve_approval(scope.realm, identifier, version, credentials=credentials)
 
 
 def require_capability(scope: Scope, capability: str, *, domain: str | None = None,

@@ -8,7 +8,8 @@ import pytest
 
 from kavach_prerouter.errors import GatewayError
 from kavach_prerouter.security import (
-    Revocations, Scope, Sender, Vault, assert_claim_active, authenticate, issue_token,
+    Revocations, Scope, Sender, Vault, advance_review_version, assert_claim_active, assert_review_version,
+    authenticate, issue_token,
     require_capability, reserve_review_dispatch,
 )
 
@@ -80,6 +81,48 @@ def test_spent_approval_is_shared_by_scope_and_survives_ledger_reopen(tmp_path):
     second_scope = resolve(reopened, signed_scope(reopened, "submit", actor="another-actor"))
     with pytest.raises(GatewayError, match="approval_spent"):
         reserve_review_dispatch(second_scope, "approval-1")
+
+
+def test_older_approved_version_cannot_dispatch_after_an_edit_and_ledger_reopen(tmp_path):
+    path = tmp_path / "revocations.sqlite"
+    ledger = Revocations.initialize(path)
+    submit = resolve(ledger, signed_scope(ledger, "submit", actor="submitter"))
+    review = resolve(ledger, signed_scope(ledger, "review"))
+    identifier = "pending-review-1"
+    saved_version = advance_review_version(review, identifier, 1)
+    assert saved_version == 2
+    assert_review_version(review, identifier, saved_version)
+    edited_version = advance_review_version(review, identifier, saved_version)
+    assert edited_version == 3
+
+    fresh = Revocations(path)
+    new_submit = resolve(fresh, signed_scope(fresh, "submit", actor="submitter"))
+    new_review = resolve(fresh, signed_scope(fresh, "review"))
+    with pytest.raises(GatewayError, match="approval_stale"):
+        reserve_review_dispatch(new_submit, identifier, saved_version)
+    with pytest.raises(GatewayError, match="approval_stale"):
+        assert_review_version(new_review, identifier, saved_version)
+    with pytest.raises(GatewayError, match="approval_stale"):
+        reserve_review_dispatch(new_submit, identifier)
+    assert advance_review_version(new_review, identifier, saved_version) == 4
+    assert_review_version(new_review, identifier, 4)
+    reserve_review_dispatch(new_submit, identifier, 4, reviewer_jti=new_review.jti,
+                            reviewer_exp=new_review.exp)
+    with pytest.raises(GatewayError, match="approval_spent"):
+        reserve_review_dispatch(new_submit, identifier, 4)
+
+
+def test_live_credential_revocation_is_checked_when_reserving_approval(tmp_path):
+    path = tmp_path / "revocations.sqlite"
+    ledger = Revocations.initialize(path)
+    submit = resolve(ledger, signed_scope(ledger, "submit", actor="submitter"))
+    reviewer = resolve(ledger, signed_scope(ledger, "review"))
+    version = advance_review_version(reviewer, "approval-1", 1)
+    ledger.revoke(reviewer.jti)
+    with pytest.raises(GatewayError, match="credential_revoked"):
+        reserve_review_dispatch(submit, "approval-1", version, reviewer_jti=reviewer.jti,
+                                reviewer_exp=reviewer.exp)
+    reserve_review_dispatch(submit, "approval-1", version)
 
 
 def test_missing_corrupt_or_recreated_ledger_fails_closed(tmp_path):
