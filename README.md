@@ -87,3 +87,5 @@ The gateway uses one policy-checked HTTP sender with no redirects, environment p
 - [Dependency notices](docs/THIRD_PARTY_NOTICES.md)
 - [Review checkpoints](docs/superpowers/checkpoints.md)
 - [Authorized AgentCloak reference](reference/agentcloak-1.0.0/README.md)
+
+[Decision-model choices for air-gapped banking, legal and personal use](evaluation/qualification/decision-models.md) covers the local model measurements, Perplexity Decider and Ollama adviser contracts, and the boundaries of the AgentCloak comparison.
