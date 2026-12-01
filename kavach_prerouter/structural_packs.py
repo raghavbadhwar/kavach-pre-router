@@ -38,9 +38,9 @@ _QUOTES = {'"': '"', "'": "'", "`": "`", "“": "”", "‘": "’", "«": "»",
 
 
 _MONTH_FIELD = re.compile(
-    r"(?:(?:^|[.,;।|])[ \t]*(?P<label>(?:[A-Za-z-]+[ \t]+){0,3}month)"
+    r"(?:^|[.,;।|])[ \t]*(?:(?P<label>(?:[A-Za-z-]+[ \t]+){0,3}month)"
     r"(?:[ \t]*[:=：|][ \t]*|[ \t]+is[ \t]+)"
-    r"|(?<![\w-])(?:renewal|billing|reporting|appointment|filing|coverage|statement)[ \t]+month[ \t]+)"
+    r"|(?:the[ \t]+)?(?:renewal|billing|reporting|appointment|filing|coverage|statement)[ \t]+month[ \t]+)"
     r"(?P<month>January|February|March|April|May|June|July|August|September|October|November|December)"
     r"(?=[ \t]*(?:[.,;।|]|$))",
     re.IGNORECASE | re.MULTILINE,

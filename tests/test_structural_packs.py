@@ -95,6 +95,7 @@ def test_calendar_month_exception_is_local_to_typed_fields(tmp_path):
     assert vault.restore(scope, masked) == source
     assert "November" not in vault.mask(scope, "Renewal month November.", required_values={"November"})
     assert "November" not in vault.mask(scope, "Renewal month\n\nNovember.")
+    assert "November" not in vault.mask(scope, "Patient renewal month November.")
 
 
 
