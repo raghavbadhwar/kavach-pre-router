@@ -28,9 +28,16 @@ NUMBERED = re.compile(
 # A name entered as an explicitly delimited subject is local evidence. Avoid
 # treating the predicate in 'the borrower earns ...' as a person's name.
 _NAME = r"[^\W\d_][\w\u0900-\u0963'-]*(?:\s+[^\W\d_][\w\u0900-\u0963'-]*){0,3}?"
-NAMED = re.compile(
-    _WORD_BOUNDARY + rf"(?:(?:for\s+(?:the\s+)?)(?P<for_label>{_LABEL})\s+"
-    rf"|(?P<typed_label>{_LABEL})\s*[:=]\s*)(?P<identity>{_NAME})(?=\s*[,;:।.]|$)", re.IGNORECASE,
+_SUBJECT = _WORD_BOUNDARY + rf"(?P<label>{_LABEL})"
+_END = r"(?=\s*[,;:।.]|$)"
+NAMED_FOR = re.compile(
+    _WORD_BOUNDARY + rf"for\s+(?:the\s+)?(?P<label>{_LABEL})\s+(?P<identity>{_NAME})" + _END,
+    re.IGNORECASE,
+)
+NAMED_FIELD = re.compile(_SUBJECT + rf"\s*[:=]\s*(?P<identity>{_NAME})" + _END, re.IGNORECASE)
+NAMED_OWNER = re.compile(
+    _SUBJECT + rf"\s+(?P<identity>{_NAME})(?:['’]s(?=\s)|\s+(?:के लिए|की ओर से|की|का|के)(?=[\s,:।]))",
+    re.IGNORECASE,
 )
 
 
@@ -38,9 +45,9 @@ def identities(segment, domain):
     labels = CATEGORY.get(domain)
     if not labels:
         return
-    for pattern in (NUMBERED, NAMED):
+    for kind, pattern in (("id", NUMBERED), ("name", NAMED_FOR), ("name", NAMED_FIELD), ("name", NAMED_OWNER)):
         for match in pattern.finditer(segment):
-            label = (match["label"] if pattern is NUMBERED else match["for_label"] or match["typed_label"]).casefold()
+            label = match["label"].casefold()
             if label in labels:
                 # Names and assigned identifiers can refer to the same person.
-                yield (labels[label], "id" if pattern is NUMBERED else "name"), " ".join(match["identity"].casefold().split())
+                yield (labels[label], kind), " ".join(match["identity"].casefold().split())
