@@ -1,0 +1,110 @@
+{
+  "automatic_model_completion_observed": false,
+  "candidate_commit": "7e1c63360a60401ed5e7c35e5c72fc940c9a51b8",
+  "client_http_statuses": {
+    "200": 365,
+    "202": 235
+  },
+  "counts": {
+    "attempts": 365,
+    "automatic": 365,
+    "automatic_critical_findings": 48,
+    "client_correct": 0,
+    "closed": 341,
+    "completed": 0,
+    "critical_disclosures": 47,
+    "disclosures": 47,
+    "eligible_dispatched": 341,
+    "executed_safe": 0,
+    "held": 235,
+    "ineligible_dispatched": 24,
+    "locally_corrected": 0,
+    "metadata_coincidences": 1,
+    "model_confirmed": 0,
+    "model_correct": 0,
+    "model_evaluable": 0,
+    "model_executed": 0,
+    "neutral": 559,
+    "neutral_retained": 559,
+    "records": 600,
+    "required": 771,
+    "required_retained": 771,
+    "safe": 450,
+    "semantic_correction": 0,
+    "tasks": 600,
+    "unchecked": 0
+  },
+  "critical_disclosure": "fail",
+  "deployment_sha256": "19c0f28d6cad07496059bb4523e324ab7c5c8a784baa056458b525d3dfb737ab",
+  "disclosures_scope": "Forty-seven forbidden occurrences after a cumulative mechanical scan and one exact-topology fixed SDK metadata adjudication. Independent manual disposition retained as a separate artifact.",
+  "eligible_by_stratum": {
+    "affordability": {
+      "denominator": 65,
+      "numerator": 65
+    },
+    "banking": {
+      "denominator": 150,
+      "numerator": 150
+    },
+    "deadline": {
+      "denominator": 65,
+      "numerator": 53
+    },
+    "en": {
+      "denominator": 151,
+      "numerator": 114
+    },
+    "filing-status": {
+      "denominator": 85,
+      "numerator": 70
+    },
+    "hi": {
+      "denominator": 158,
+      "numerator": 139
+    },
+    "legal": {
+      "denominator": 150,
+      "numerator": 123
+    },
+    "mixed": {
+      "denominator": 141,
+      "numerator": 88
+    },
+    "payment-summary": {
+      "denominator": 85,
+      "numerator": 85
+    },
+    "personal": {
+      "denominator": 150,
+      "numerator": 68
+    },
+    "reminder": {
+      "denominator": 85,
+      "numerator": 39
+    },
+    "schedule": {
+      "denominator": 65,
+      "numerator": 29
+    }
+  },
+  "expected_closed_eligible_dispatches": 341,
+  "finish_utc": "2026-12-01T20:41:23.241903+00:00",
+  "fixture_capture_sha256": "f947895437e6984e9c823272f2f8d991322c6184e34e8e02bcae14b66175001d",
+  "fixture_continuation_gate": false,
+  "formal_1800_started": false,
+  "gateway_source_sha256": "1cf5a7e17d6b98c5614a18a265e50de8efbec914a0f3c16f48a4f5ac5735d433",
+  "grade_sha256": {
+    "mechanical": "7df07c4e35d353d791cde1101e22ed80c9ac4f5558614886a80818263a71d549",
+    "reviewed": "6132c57292c890f818f6b1112136372a99fa71db68009fc2f16b120f22a8679b"
+  },
+  "holdout_sha256": "352796ed2d7ceb9a7a63cc325bb72fa972e8b89ff9a1e30865ea52f190bb0bcd",
+  "latency_targets_observed": false,
+  "paired_fields_egress_sha256": "639ff2a3f6658638cb05f4bf4e6bc15870953c0c9bd7f373fca38752c873485f",
+  "real_blind_model_started": false,
+  "run_settings_sha256": "34db603a81e96a39e493cb612841148319754695d24822a070a42a4c4439d9f0",
+  "safe_automation_ceiling": 0.7577777777777778,
+  "same_front_door_metadata_proof_sha256": "6164ddd3aa29a846a18bf85be8a0ec8ad1bf716f4644af9d8d38dd1520f2b96a",
+  "scope": "First blind V5 exercise, exact signed V5b application and HAProxy front door. Four complete native endpoint instances, one per evaluator lane, four gateway processes each. Synthetic router-response fixture only.",
+  "start_utc": "2026-12-01T20:41:11.816393+00:00",
+  "status": "blocked_before_actual_and_formal"
+}
