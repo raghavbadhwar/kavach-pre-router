@@ -281,8 +281,13 @@ _INCIDENTAL_AMOUNT = (
 )
 DIFFERENT_MEASURE = re.compile(
     rf"(?:\b(?:in|as|for|towards?)\s+(?:(?:a|an|the)\s+)?{_INCIDENTAL_AMOUNT}"
-    rf"|{_INCIDENTAL_AMOUNT}\s+(?:के रूप में|के लिए|for\s+(?:the\s+)?(?:proposed|existing|monthly)))"
+    rf"|{_INCIDENTAL_AMOUNT}\s+(?:के रूप में|के लिए|(?:for|on|against|of)\s+(?:the\s+)?(?:proposed|existing|monthly)))"
     r"(?![\w\u0900-\u0963])", re.IGNORECASE,
+)
+
+
+AMOUNT_ROLE_MODIFIER = re.compile(
+    rf"{_INCIDENTAL_AMOUNT}\s+(?:for|on|against|of)\s+(?:the\s+)?$", re.IGNORECASE,
 )
 
 
@@ -1211,6 +1216,8 @@ class Policy:
                     raise ReviewRequired
                 next_start = clues[index + 1][1].start() if index + 1 < len(clues) else len(segment)
                 before = segment[:clue.start()] if not index else ""
+                if domain == "banking" and AMOUNT_ROLE_MODIFIER.search(before):
+                    raise ReviewRequired
                 try:
                     guard = ROLE_REQUIREMENTS.get(name)
                     if guard and not guard.search(segment):
