@@ -130,7 +130,7 @@ def assistant_content(response):
         return None
 
 
-def replay(worker, items, args, state, upstream, model):
+def replay(worker, items, args, state, upstream, model, verified_runtime):
     directory = state / str(worker)
     directory.mkdir()
     key = create_keys(directory)
@@ -176,7 +176,7 @@ def replay(worker, items, args, state, upstream, model):
                     results.append({
                         "case_id": case["case_id"], "task": task["task"],
                         "http_status": status, "provider_attempts": records,
-                        "real_model": upstream is not None,
+                        "real_model": verified_runtime,
                         "model_content": assistant_content(reply) if status == 200 else None,
                         "disposition": "automatic" if records else ("held" if status == 202 else "error"),
                         "elapsed_ms": (time.monotonic_ns() - start) / 1e6,
@@ -215,26 +215,33 @@ def main():
     with TemporaryDirectory(prefix="kavach-qualification-") as temp:
         state = Path(temp)
         if args.assets:
-            from evaluation.qualification.model import MODEL_NAME, real_model
+            from evaluation.qualification.model import MODEL_NAME, asset_records, real_model
 
             runtime = real_model(args.assets.resolve(), state / "model", slots=args.workers,
                                  threads=args.runtime_threads)
             model = MODEL_NAME
+            provenance = asset_records()
         else:
             runtime, model = nullcontext(None), args.model
+            provenance = None
 
         with runtime as provider, ThreadPoolExecutor(max_workers=args.workers) as pool:
             upstream = provider.url if provider else args.provider
             futures = [
-                pool.submit(replay, worker, jobs[worker::args.workers], args, state, upstream, model)
+                pool.submit(replay, worker, jobs[worker::args.workers], args, state, upstream,
+                            model, provider is not None)
                 for worker in range(args.workers)
             ]
             entries = [row for future in futures for row in future.result()]
-            provenance = getattr(provider, "provenance", None) if provider else None
+            provider_count = len(provider.requests) if provider else None
+            if provider and provider_count != sum(len(row["provider_attempts"]) for row in entries):
+                raise RuntimeError("Model and gateway observations recorded different attempt counts.")
 
     report = {
         "case_sha256": digest, "case_count": len(cases), "profile": args.profile,
         "source_commit": args.source_commit, "model": model, "model_provenance": provenance,
+        "model_requests": provider_count, "workers": args.workers,
+        "runtime_threads": args.runtime_threads if provider_count is not None else None,
         "results": sorted(entries, key=lambda row: (row["case_id"], row["task"])),
     }
     serialized = (json.dumps(report, ensure_ascii=False, sort_keys=True) + "\n").encode()

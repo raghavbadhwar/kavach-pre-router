@@ -33,3 +33,34 @@ The qualification data schema uses these fields:
 Annotations are kept by the independent evaluator until the final scoring
 run. Task choices and projection schemas are public. Source text, gold
 annotations and positive/negative distributions are withheld during tuning.
+
+## Evaluate
+
+The model returns a single JSON object. Affordability returns `currency`
+and `remaining_income` after both payments, with optional
+`total_payment`. Payment summary returns `currency` and
+`proposed_payment`. Deadline returns `days_until_deadline` as the
+difference in calendar days. Filing status returns `filing_date`.
+Schedule returns `appointment_date` and `end_time` after adding duration to
+start time. Reminder returns `appointment_date` and `start_time`.
+
+After the independent run, use the released holdout and the verified model
+assets from the transfer bundle. Substitute absolute paths for the assets,
+case file and outputs. The SHA-256 must match the pre-tuning commitment.
+
+```sh
+evaluation/disconnected.sh -m evaluation.qualification.holdout_run \
+  --profile high-assurance --verify-holdout --cases "$HOLDOUT" \
+  --assets "$MODEL_ASSETS" --workers 4 --runtime-threads 4 \
+  --output "$CANDIDATE_CAPTURE"
+.venv/bin/python -m evaluation.qualification.score \
+  --verify-holdout --cases "$HOLDOUT" --replay "$CANDIDATE_CAPTURE" \
+  --operational-evidence "$OPERATIONS_EVIDENCE" --output "$SCORE_REPORT"
+```
+
+Supply a clean baseline checkout with `--source` and use `--profile
+structural` to produce comparable baseline captures. `--assets` runs the
+pinned real model. Omit it for a fixture-only privacy diagnostic or use
+`--provider` to attach an unverified loopback provider. Only the pinned
+runtime path earns verified model utility. Holdout captures contain
+fictional source fragments and should stay sealed until the final score.
