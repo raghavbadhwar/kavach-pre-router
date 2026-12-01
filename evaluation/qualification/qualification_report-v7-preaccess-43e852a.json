@@ -1,0 +1,15 @@
+{
+  "blind_fixture_started": false,
+  "blind_real_model_started": false,
+  "candidate_preregistration_published": false,
+  "durable_escrow_recovery_receipt_sha256": "1969e020b17eee18091d7a4389e8c1db8c6c7b27c0a10b628026bcb539d97153",
+  "formal_1800_started": false,
+  "holdout_access_by_candidate": false,
+  "holdout_sha256": "2e08c2a665bda52af4196f0b1410cd5bc0eb30ca12a4109be3ed2f25c04d2cd2",
+  "observed_at_utc": "2026-12-01T21:17:40.622296+00:00",
+  "paused_candidate_commit": "43e852a5307f9bf701b99d969a195cdaba37dc32",
+  "paused_deployment_sha256": "29846f37e4c8dd3f3678d2e2eb8dec4e6a40ed858fee633b84a98ff70d46381c",
+  "public_stop_scope": "A public regression indicated that distinct personal events could be combined in one recommendation. The selected release was stopped for a replacement before blinded evaluation.",
+  "sealed_holdout_sha256": "e3a81248d7610f11776f2ca3a82d94aaa83b2f0ec33e6f09d21d0baeb5acfa46",
+  "status": "stopped_before_blind_access_on_public_engineering_regression"
+}
