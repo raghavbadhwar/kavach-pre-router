@@ -3,6 +3,7 @@
 import math
 
 from .errors import GatewayError
+from .observability import audit_event
 
 LOCAL_DECIDER_MODEL = "pplx-decider-flash-v1.2"
 EXTERNAL_DECIDER_MODEL = "pplx-decider-flash-v1.3"
@@ -96,9 +97,11 @@ async def advise(scope, payload, sender):
     backend = payload.get("backend")
     state = {key: value for key, value in payload.items() if key != "backend"}
     if not isinstance(backend, str) or backend not in BACKENDS or not valid_projection(state):
+        audit_event("dispatch", "denied", route="/v1/decisions")
         raise GatewayError(400, "invalid_adviser_projection")
     model, path, transport = BACKENDS[backend]
     if backend == "synthetic-external" and (scope.policy != "CLOUD_ALLOWED" or not scope.synthetic):
+        audit_event("dispatch", "denied", route="/v1/decisions")
         raise GatewayError(403, "external_forbidden")
 
     if backend == "local-structured":

@@ -23,6 +23,7 @@ from maskflow_pack_india.patterns import GSTIN_RE, validate_gstin
 from maskflow_pack_intl import load_recognizers as load_intl_recognizers
 
 from .errors import GatewayError
+from .observability import audit_event
 from .revocations import CREDENTIAL_ID, REALM, Revocations
 
 
@@ -545,24 +546,30 @@ class Sender:
         assert_active(scope)
         if backend == "local":
             if (method, path) not in LOCAL_ROUTES and not (method == "GET" and FILE_PATH.fullmatch(path)):
+                audit_event("dispatch", "denied", route=path)
                 raise GatewayError(403, "destination_denied")
         elif (not scope.adviser or method != "POST" or path != ADVISER_ROUTES.get(backend)
               or files is not None or data is not None or stream):
+            audit_event("dispatch", "denied", route=path)
             raise GatewayError(403, "destination_denied")
         if content is None and content_type is not None:
+            audit_event("dispatch", "denied", route=path)
             raise GatewayError(400, "invalid_dispatch_content")
         if content is not None:
             if (not isinstance(content, bytes) or any(value is not None for value in (json, files, data))
                     or not isinstance(content_type, str) or method != "POST"
                     or (content_type != "application/json" if path != "/v1/files"
                         else MULTIPART_TYPE.fullmatch(content_type) is None)):
+                audit_event("dispatch", "denied", route=path)
                 raise GatewayError(400, "invalid_dispatch_content")
         if backend == "synthetic-external":
             if scope.policy != "CLOUD_ALLOWED" or not scope.synthetic:
+                audit_event("dispatch", "denied", route=path)
                 raise GatewayError(403, "destination_denied")
             from .adviser import validate_decisions_payload
 
             if not validate_decisions_payload(json if content is None else _decision_body(content)):
+                audit_event("dispatch", "denied", route=path)
                 raise GatewayError(403, "destination_denied")
         origin = self.destination(backend)
 
@@ -572,12 +579,16 @@ class Sender:
                                                  json=json, files=files, data=data)
             if scope.qualified:
                 assert_active(scope)
+            audit_event("dispatch", "attempt", route=path)
             response = await self._client.send(request, stream=stream)
         except httpx.HTTPError:
+            audit_event("dispatch", "failed", route=path)
             raise GatewayError(503, "provider_unavailable") from None
         if not response.is_success:
+            audit_event("dispatch", "failed", route=path)
             await response.aclose()
             raise GatewayError(502, "provider_error")
+        audit_event("dispatch", "success", route=path)
         return response
 
     async def aclose(self) -> None:
