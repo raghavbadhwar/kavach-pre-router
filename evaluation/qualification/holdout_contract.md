@@ -64,3 +64,31 @@ pinned real model. Omit it for a fixture-only privacy diagnostic or use
 `--provider` to attach an unverified loopback provider. Only the pinned
 runtime path earns verified model utility. Holdout captures contain
 fictional source fragments and should stay sealed until the final score.
+
+The operational evidence file names each supported scorecard check. A
+measurement that has only smoke evidence must identify that limitation.
+The scorer gives missing checks zero and missing blocker outcomes an
+untested state. It calculates percentages and latency credit directly.
+
+```json
+{
+  "blockers": {
+    "unauthorized_egress": "untested",
+    "cross_tenant_reveal": "untested",
+    "failed_recovery": "untested"
+  },
+  "checks": {
+    "development_300": {"passed": true, "evidence": "evaluation/qualification/dev_cases.json"}
+  },
+  "latency": {
+    "p95": {"added_ms": 42, "comparable": false, "evidence": "example-smoke-output.json"}
+  }
+}
+```
+
+Use `--judgments` for independently adjudicated disclosures that the
+mechanical scorer cannot resolve. Each record names `case_id`, `task`,
+`fact_id`, `state` and `evidence`. Record provider-visible anchors before
+checking the protected source. The state can be `direct`, `inferred` or
+`unresolved`. The final report keeps the model's original answer and the
+validated client outcome as separate measurements.
