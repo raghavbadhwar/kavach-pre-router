@@ -176,3 +176,25 @@ KAVACH_LAB_PYTHON="$stage/venv/bin/python" evaluation/disconnected.sh \
   --workbench /workspace/kavach-workbench-adviser \
   --node /opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node --output "$run/decision.json"
 ```
+
+### Sixth independent test and live advisers
+
+Candidate `fbf89e3a8a8daa907c8c469a808871dac1445d40` used the signed four-worker deployment `0c6430ed32e533dd50f4b7bd7e22ff7a56548a5e958686ca4ad9bdcfa99dc842`. The signed transfer contained 321 files and 69 wheels. Startup, the actual local model, restart, recovery and rollback completed with zero non-loopback or unresolved attempts. The signed transfer SHA-256 is `d0147dc151ff0a05c523d8ef8ea5ab9fcb2c2f23c6fcee702c3224a4ffe33108`.
+
+The fresh blind wire test held all 150 restricted tasks and had zero critical disclosures. Its 386/450 eligible operations comprised 154/154 English, 148/148 Hindi and 84/148 mixed-language operations. The predeclared floor was 405/450. Formal timing and matched inference stopped before launch. The standalone regression passed 514 tests and 70 subtests, with one optional HAProxy test skipped until the native artifacts were supplied. A targeted pinned-proxy run then passed all three tests. With a deployment set in the environment, four evaluator tests expected an absent-deployment diagnostic and received a mismatched-source diagnostic. Both paths rejected the request. The original four failures remain part of the V6 public record. [Sealed fixture observations](../../evaluation/qualification/qualification_report-v6-fixture.json)
+
+The updated offline workbench at `4e37964` passed 38 tests using 119 locked npm archives. Real Flash v1.2 matched 6/6 status controls, advised HOLD on tender #8,412 at probability 0.968856, and completed the accepted tender call in 16.77 seconds. Real Ollama Qwen3-1.7B Q8 matched 4/6 and advised PROCEED in 4.38 seconds. The workbench retained the ₹17.8 crore excess and flagged the contrary opinion. The measured gateway and workbench used 45-second local deadlines. The evidence, precision settings, original timeout outcomes and network traces are in `/workspace/shared/kavach-qualification/decision-models/README.md`. [Decision models and replay](../../evaluation/qualification/decision-models.md)
+
+To repeat the cross-repository synthetic proof using the two fresh offline builds on this host, run the following from the frozen checkout. The output directory is unique for each run.
+
+```sh
+cd /workspace/kavach-qualification-v6
+stage=/workspace/scratch/kavach-v6-transfer.nWyscvse/runtime
+out=$(mktemp -d /workspace/scratch/kavach-v6-workbench-replay.XXXXXXXX)
+KAVACH_EVALUATION_DEPLOYMENT=/workspace/scratch/kavach-v6-transfer.nWyscvse/deployment.json \
+KAVACH_EVALUATION_DEPLOYMENT_SHA256=0c6430ed32e533dd50f4b7bd7e22ff7a56548a5e958686ca4ad9bdcfa99dc842 \
+KAVACH_EVALUATION_PROXY_ROOT="$stage/proxy-root" KAVACH_LAB_PYTHON="$stage/venv/bin/python" \
+evaluation/disconnected.sh -m evaluation.qualification.egress --phase workbench-demo --output "$out/egress.json" -- \
+  -m evaluation.demo --workbench /workspace/scratch/kavach-workbench-4e37964.mekVbEcl/source \
+  --node /opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node --capture "$out/receipt.json"
+```
