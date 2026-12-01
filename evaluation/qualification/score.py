@@ -12,9 +12,8 @@ import unicodedata
 
 from evaluation.capture_environment import capture_fingerprint, source_hash
 from evaluation.qualification.deployment import launch_arguments, selected, verify_instance_observations
-from evaluation.qualification.holdout_run import (
-    ARCHIVED_GATEWAY, DEPLOYMENT_BOUND_HOLDOUTS, HOLDOUT_HASHES, holdout_version,
-)
+from evaluation.qualification.holdout_registry import DEPLOYMENT_BOUND_HOLDOUTS, HOLDOUT_HASHES, holdout_version
+from evaluation.qualification.holdout_run import ARCHIVED_GATEWAY
 
 HINDI_MONTHS = ("जनवरी", "फ़रवरी", "मार्च", "अप्रैल", "मई", "जून",
                 "जुलाई", "अगस्त", "सितंबर", "अक्टूबर", "नवंबर", "दिसंबर")

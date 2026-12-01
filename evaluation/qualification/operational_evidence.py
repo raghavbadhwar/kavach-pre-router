@@ -16,7 +16,7 @@ from evaluation.qualification.model import asset_records
 from evaluation.qualification.pack import verify_archive
 from evaluation.qualification.pack_delivery import ARCHIVE
 from evaluation.qualification.release_replay import BASELINE, revision, save
-from evaluation.qualification.holdout_run import DEPLOYMENT_BOUND_HOLDOUTS, HOLDOUT_HASHES
+from evaluation.qualification.holdout_registry import DEPLOYMENT_BOUND_HOLDOUTS, FUTURE_COMMITMENT_HASHES, HOLDOUT_HASHES
 from evaluation.qualification.score import grade_holdout, merge_captures, proved_metadata
 from evaluation.qualification.sign import verify_signature
 from evaluation.qualification.verify_load import ensure, verify as verify_load
@@ -556,6 +556,10 @@ def holdout_checks(evidence, args, candidate, fingerprint, variant, development)
     commitment = read(commitment_path)
     ensure(commitment["holdout_sha256"] == digest == HOLDOUT_HASHES[args.holdout_version],
            "Only a released corpus matching the frozen commitment may be scored.")
+    registered = FUTURE_COMMITMENT_HASHES.get(args.holdout_version)
+    if registered:
+        ensure(sha256(commitment_path) == registered,
+               "The frozen candidate must contain the exact public commitment registered by the evaluator.")
     corpus_checks(evidence, cases, args.holdout, "holdout")
     scorecard = args.checkout / "evaluation/qualification/scorecard.md"
     ensure(sha256(scorecard) == commitment["scorecard_sha256"], "Do not grade against a changed scorecard.")

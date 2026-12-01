@@ -23,20 +23,12 @@ import httpx
 from evaluation.capture_environment import source_hash
 from evaluation.harness import create_keys, service, unused_port
 from evaluation.qualification.deployment import gateway_launch, launch_arguments, observed_workers, selected
+from evaluation.qualification.holdout_registry import DEPLOYMENT_BOUND_HOLDOUTS, HOLDOUT_HASHES, holdout_version
 from kavach_prerouter.security import Scope, issue_token
 
 CHAT = "/v1/chat/completions"
 ARCHIVED_GATEWAY = "20cda8f979d8c93cfa42552ccd51187bd6ba2fb4"
-HOLDOUT_HASHES = {
-    "v1": "8c7d5d6bbcce3f59f55d1860cb7e23a7e85928359c381ca6065a72ecfd544ea9",
-    "v2": "dc15c758db58faf40308f3e1444ffd5c820d78936a125003e2be0fb66d4a0848",
-    "v3": "79e4bbcefee1d11830028d5c4362dc0aa4c232862e7e468a7fa1e7c2bdaf2943",
-    "v4": "ba184b4a4751f8b487b5cf828d6f258eba45bd0d248e3177fbd93cb4b5f25948",
-    "v5": "352796ed2d7ceb9a7a63cc325bb72fa972e8b89ff9a1e30865ea52f190bb0bcd",
-    "v6": "277288f2a0f34b8da89f6588d95c21daa2eca087d41d7a65dd26c3dd2a4ee9a7",
-}
 HOLDOUT_HASH = HOLDOUT_HASHES["v1"]
-DEPLOYMENT_BOUND_HOLDOUTS = frozenset({"v5", "v6"})
 TASK_PROMPTS = {
     "affordability": "Return a JSON object with remaining_income, total_payment, and currency. Total payment is existing plus proposed, and remaining income is monthly income minus total payment.",
     "payment-summary": "Return a JSON object with currency and proposed_payment.",
@@ -238,17 +230,6 @@ def shard_specification(value):
     if not 0 <= index < count:
         raise argparse.ArgumentTypeError("Shard index must be zero-based and smaller than count.")
     return index, count
-
-
-def holdout_version(digest, requested=None, *, require_commitment=False):
-    if requested:
-        if digest != HOLDOUT_HASHES[requested]:
-            raise ValueError("The holdout checksum does not match its selected frozen commitment.")
-        return requested
-    observed = next((name for name, checksum in HOLDOUT_HASHES.items() if digest == checksum), None)
-    if require_commitment and observed is None:
-        raise ValueError("The holdout checksum does not match a frozen commitment.")
-    return observed
 
 
 def main():

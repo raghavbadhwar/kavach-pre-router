@@ -15,7 +15,7 @@ evaluator=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)
 python=${KAVACH_Q_PYTHON:?Set the absolute path to the prepared evaluator Python}
 [[ $python == /* && -x $python ]]
 version=${KAVACH_Q_VERSION:-v6}
-case "$version" in v5|v6) ;; *) exit 2 ;; esac
+[[ $version =~ ^v([5-9]|[1-9][0-9]+)$ ]]
 
 exec 9>"$out/.qualification-stage.lock"
 flock -n 9 || { printf '%s\n' 'A stage already owns this output directory.' >&2; exit 1; }
