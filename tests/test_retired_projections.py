@@ -15,6 +15,7 @@ CORPUS = Path(__file__).resolve().parents[1] / "evaluation/qualification"
 @pytest.mark.parametrize(("corpus", "previous_exact"), [
     ("v1", {"banking": 150, "legal": 137, "personal": 131}),
     ("v2", {"banking": 150, "legal": 150, "personal": 150}),
+    ("v3", {"banking": 150, "legal": 150, "personal": 150}),
 ])
 def test_retired_families_preserve_safe_exact_projections(corpus, previous_exact):
     """These are public regression counts. Blind model utility is measured separately."""
