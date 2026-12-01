@@ -20,7 +20,7 @@ from .observability import audit_event, register_health
 from .policy import Policy, ReviewRequired
 from .review import ReviewQueue
 from .revocations import Revocations
-from .security import TOKEN_PREFIX, Sender, Vault, assert_active, authenticate, require_capability
+from .security import TOKEN_PREFIX, Sender, Vault, assert_active, authenticate, require_capability, require_hidden
 from .stream_resources import ProviderStreamingResponse, close_provider
 
 MAX_JSON_BYTES = 2_000_000
@@ -348,8 +348,8 @@ def create_app() -> FastAPI:
             path, payload, lambda text: vault.mask(scope, text, required_values=protected),
             lambda file_id: documents.resolve_file(scope, file_id, vault),
         )
-        if protected and structural_packs.exact_spans(json.dumps(outbound, ensure_ascii=False), protected):
-            raise GatewayError(422, "unverified_protected_value")
+        if protected:
+            require_hidden(json.dumps(outbound, ensure_ascii=False), protected)
         return outbound
 
     async def model_request(request: Request):

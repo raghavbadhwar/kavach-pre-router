@@ -22,6 +22,7 @@ from . import structural_packs
 from .errors import GatewayError
 from .policy import ReviewRequired, TASKS
 from .review import Wire
+from .security import require_hidden
 
 
 MAX_UPLOAD_BYTES = 2 * 1024 * 1024
@@ -182,8 +183,7 @@ def _protect_document(suffix, text, vault, scope):
                 for index in columns:
                     required.add(structural_packs.validated_value(row[index]))
     protected = vault.mask(scope, text, required_values=required)
-    if required and structural_packs.exact_spans(protected, required):
-        raise GatewayError(422, "unverified_protected_value")
+    require_hidden(protected, required)
     return protected
 
 

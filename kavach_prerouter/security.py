@@ -120,6 +120,11 @@ def _protected_tokens(text: str) -> list[str]:
     return list(dict.fromkeys(tokens))
 
 
+def require_hidden(text: str, protected) -> None:
+    if protected and structural_packs.exact_spans(TOKEN.sub("\0", text), protected):
+        raise GatewayError(422, "unverified_protected_value")
+
+
 def _protection_ranges(text: str) -> list[tuple[int, int]]:
     detected = [(span.start, span.end) for span in detect_patterns_only(text)]
     if len(text) < 15 or "Z" not in text:
