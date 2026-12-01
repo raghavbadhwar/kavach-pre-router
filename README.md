@@ -59,7 +59,7 @@ High assurance supports six closed tasks across the three domains. The server ch
 .venv/bin/python -m kavach_prerouter.reviewer --token-file submitter.token "$review_id" dispatch --version "$version" --sha256 "$digest"
 ```
 
-Use the version and SHA returned by each operation. The client prints original source only for an authorized reviewer who requests `inspect --show-source`. Deterministic checks verify single-text arithmetic, dates and times after model inference. The response's `kavach_verification` records whether the model agreed or local calculation corrected it. Verified text streams wait for the complete provider response. Multi-source file answers carry an unverified status.
+Use the version and SHA returned by each operation. The client prints original source only for an authorized reviewer who requests `inspect --show-source`. Deterministic checks verify single-text arithmetic, dates and times after model inference. The response's `kavach_verification` records whether the model agreed or local calculation corrected it. Verified text streams wait for the complete provider response. File-based model answers carry an unverified status.
 
 `/livez` reports process liveness. `/readyz` checks the vault and active policy locally. An operator with `operate` permission can call `/internal/v1/diagnostics` to probe the configured model list. Fixed-vocabulary audit events go to the process log; raw requests and credentials stay out of those events.
 
@@ -78,7 +78,9 @@ For the existing workbench integration, explicitly set `KAVACH_PROFILE=structura
 | `GET /v1/files/{id}` and `/content` | Scoped metadata and exact original bytes from encrypted local storage, including during provider outage |
 | `POST /internal/v1/advice` | Workbench-authorized, closed verifier projection for a configured optional adviser |
 
-In high assurance, a CSV upload can carry one record with canonical domain field headers, integer rupees or minutes, an ISO date, or a 24-hour clock time. For example, `currency,proposed_payment` followed by `INR,7429` supports a payment summary. Additional records or unknown columns require local review. A multipage text PDF is assessed across its extracted pages. Authorized original-file retrieval preserves the uploaded bytes.
+Automatic high-assurance Chat and Responses requests take one task source. Use one user message with a single text item or an owned file reference, or submit a string directly to Responses. System, developer, assistant and tool history stays local. Multiple user messages or multiple parts in the user message require local review to select the operative record.
+
+In high assurance, a CSV upload can carry one record with canonical domain field headers, integer rupees or minutes, an ISO date, or a 24-hour clock time. The header `currency,proposed_payment` followed by `INR,7429` supports a payment summary. Additional records or unknown columns require local review. A multipage text PDF is assessed across its extracted pages. Authorized original-file retrieval preserves the uploaded bytes.
 
 Unknown fields, remote media or URLs, provider-native conversation state, unsupported tools, and scanned or encrypted PDFs produce explicit errors. Text and structured JSON fields are examined before dispatch. Send identifiers as strings. JSON number literals that match a recognizer are rejected so the tool's numeric schema stays intact. Provider selection and authorization are server-side settings. The public model routes always use the configured local provider.
 

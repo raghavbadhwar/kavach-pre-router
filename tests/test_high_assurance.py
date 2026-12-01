@@ -90,6 +90,53 @@ def test_safe_public_paths_and_hold_before_any_provider_io(tmp_path):
             assert prohibited.status_code == 403 and not external.requests
 
 
+def test_qualified_model_projection_keeps_the_authenticated_task_source_separate(tmp_path):
+    ledger = Revocations.initialize(tmp_path / "revocations.sqlite")
+    chat_path, responses_path = "/v1/chat/completions", "/v1/responses"
+    current = {"role": "user", "content": "Please assess the current record."}
+    prior = {"role": "user", "content": SAFE}
+    tool = {"role": "tool", "tool_call_id": "call_ledger", "content": SAFE}
+    function_output = {"type": "function_call_output", "call_id": "call_ledger", "output": SAFE}
+    multipart_record = {"role": "user", "content": [
+        {"type": "text", "text": "Proposed payment:"},
+        {"type": "text", "text": "INR 1200"},
+    ]}
+    with fixture_provider() as local, fixture_provider() as external:
+        with gateway(tmp_path, local, external, extra_env=config(ledger)) as (url, key, _), httpx.Client(
+            base_url=url, trust_env=False,
+        ) as api:
+            submit = headers(key, ledger, "submitter", "submit")
+            review = headers(key, ledger, "reviewer", "review", "reveal")
+            cases = (
+                (chat_path, {"messages": [tool, current]}, "messages", [tool, current]),
+                (responses_path, {"input": [function_output, current]}, "input", [function_output, current]),
+                (chat_path, {"messages": [prior, current]}, "messages", [prior, current]),
+                (responses_path, {"input": [prior, current]}, "input", [prior, current]),
+                (chat_path, {"messages": [multipart_record]}, "messages", [multipart_record]),
+                (chat_path, {"messages": [tool]}, "messages", [tool]),
+            )
+            for path, payload, source_key, original in cases:
+                held = api.post(path, headers=submit, json={"model": MODEL, **payload})
+                assert held.status_code == 202, held.json()
+                assert held.json()["sha256"] is None
+                assert "source" not in held.json()
+                review_id = held.json()["review_id"]
+                inspected = api.get(f"/internal/v1/reviews/{review_id}", headers=review)
+                assert inspected.status_code == 200, inspected.json()
+                source = inspected.json()["source"]["text"]
+                assert json.loads(source)[source_key] == original
+                assert not local.requests and not external.requests
+
+            # The independently complete user record remains usable even when
+            # the request includes a distinct prior tool result.
+            valid = {"role": "user", "content": STAGED}
+            reply = api.post(chat_path, headers=submit, json={"model": MODEL, "messages": [tool, valid]})
+            assert reply.status_code == 200, reply.json()
+            assert projected(local) == {"currency": "INR", "proposed_payment": 1400}
+            assert b"bridge terms" not in local.requests[-1]["body"]
+            assert len(local.requests) == 1 and not external.requests
+
+
 def test_review_persists_after_restart_and_binds_wire_scope_and_actor(tmp_path):
     ledger = Revocations.initialize(tmp_path / "revocations.sqlite")
     with fixture_provider() as local:

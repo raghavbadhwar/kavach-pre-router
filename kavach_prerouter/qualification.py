@@ -66,53 +66,40 @@ def file_qualification(scope, version, destination):
             "destination": destination}
 
 
-def _parts(source):
-    if isinstance(source, str):
-        return [source], []
-    return (
-        [part["text"] for part in source if "text" in part],
-        [part for part in source if part["type"] in ("file", "input_file")],
-    )
-
-
 def model_source(path, payload, resolve_file):
-    # Validate the full wire shape before selecting any task facts. No strings
-    # from caller-controlled controls or instructions escape the projection.
-    source = protocol.prepare(path, payload, lambda text: text, resolve_file)
+    # Validate all fields, but defer looking up files until the task has one
+    # operative source. The review context retains caller-side identifiers.
+    source = protocol.prepare(path, payload, lambda text: text, lambda file_id: file_id)
     operation = {"path": path, "model": source["model"]}
     if "stream" in source:
         operation["stream"] = source["stream"]
 
     if path == protocol.EMBEDDINGS:
-        value = source["input"]
-        return operation, value, []
+        return operation, source["input"], [], None
 
-    text, files = [], []
-    if path == protocol.CHAT:
-        for message in source["messages"]:
-            if message["role"] in ("user", "tool"):
-                parts, references = _parts(message["content"])
-                text.extend(parts)
-                files.extend(references)
-            for call in message.get("tool_calls", ()):
-                text.append(call["function"]["arguments"])
-    else:
-        value = source["input"]
-        if isinstance(value, str):
-            text.append(value)
-        else:
-            for item in value:
-                if item.get("type") == "function_call":
-                    text.append(item["arguments"])
-                elif item.get("type") == "function_call_output":
-                    parts, references = _parts(item["output"])
-                    text.extend(parts)
-                    files.extend(references)
-                elif item.get("role") == "user":
-                    parts, references = _parts(item["content"])
-                    text.extend(parts)
-                    files.extend(references)
-    return operation, "\n".join(text), files
+    source_key = "messages" if path == protocol.CHAT else "input"
+    history = source[source_key]
+    if isinstance(history, str):
+        return operation, history, [], None
+    submitted = [item["content"] for item in history if item.get("role") == "user"]
+    context = {source_key: history}
+    if len(submitted) != 1:
+        return operation, None, [], context
+    content = submitted[0]
+    if isinstance(content, list):
+        if len(content) != 1:
+            return operation, None, [], context
+        part = content[0]
+        if part["type"] == "file":
+            reference = resolve_file(part["file"]["file_id"])
+            return operation, "", [{"type": "file", "file": {"file_id": reference}}], None
+        if part["type"] == "input_file":
+            reference = resolve_file(part["file_id"])
+            return operation, "", [{"type": "input_file", "file_id": reference}], None
+        content = part["text"]
+    # Role provenance survives into a local review if the single selected
+    # source needs one. Tool calls and results do not ground task facts.
+    return operation, content, [], context if len(history) > 1 else None
 
 
 def model_wire(operation, source, files, scope, vault, policy):

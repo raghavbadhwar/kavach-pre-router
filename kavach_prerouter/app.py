@@ -298,14 +298,17 @@ def create_app() -> FastAPI:
     def prepare_qualified_request(scope, path, payload):
         require_capability(scope, "submit")
         binding = file_binding(scope)
-        operation, source, files = qualification.model_source(
+        operation, source, files, context = qualification.model_source(
             path, payload, lambda file_id: documents.resolve_file(scope, file_id, vault, qualification=binding),
         )
-        try:
-            wire = qualification.model_wire(operation, source, files, scope, vault, policy)
-        except ReviewRequired:
-            wire = None
-        return operation, source, wire
+        if source is not None:
+            try:
+                return operation, source, qualification.model_wire(operation, source, files, scope, vault, policy)
+            except ReviewRequired:
+                pass
+        if context is not None:
+            source = json.dumps(context, ensure_ascii=False)
+        return operation, source, None
 
     async def model_request(request: Request):
         scope = scope_for(request)
