@@ -1,0 +1,28 @@
+{
+  "mode": "local patterns-only SDK",
+  "python": "3.12.14",
+  "versions": {
+    "maskflow-sdk": "0.9.2",
+    "maskflow-core": "0.8.3",
+    "maskflow-pack-india": "0.6.1",
+    "maskflow-pack-intl": "0.3.2"
+  },
+  "checks": [
+    {
+      "entity": "AADHAAR",
+      "masked": "Training AADHAAR: <AADHAAR_1>.",
+      "exact_restoration": true
+    },
+    {
+      "entity": "PAN",
+      "masked": "Training PAN: <PAN_1>.",
+      "exact_restoration": true
+    },
+    {
+      "entity": "GSTIN",
+      "masked": "Training GSTIN: <GSTIN_1>.",
+      "exact_restoration": true
+    }
+  ],
+  "neutral_control_unchanged": true
+}

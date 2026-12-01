@@ -1,0 +1,30 @@
+{
+  "product": "AgentCloak Pre-Router",
+  "repository": "docker.io/agentcloak/agentcloak-pre-router",
+  "release_tag": "1.0.0",
+  "release_tag_last_pushed_utc": "2026-11-30T13:40:53.113393Z",
+  "metadata_checked_on": "2026-12-01",
+  "index_media_type": "application/vnd.oci.image.index.v1+json",
+  "index_digest": "sha256:7fc194df4a27f3acbee7a47a85d6b957610a8f6f58eef729d4f1b3a6167d7d00",
+  "tags_with_same_digest_when_checked": ["1.0.0", "latest"],
+  "runnable_platforms": {
+    "linux/arm64": {
+      "manifest_digest": "sha256:fed6049bda3e5089dd061703136a2d52faa056e10cfaabe0c255590438546b73",
+      "docker_hub_size_bytes": 1151706659
+    },
+    "linux/amd64": {
+      "manifest_digest": "sha256:4cef0de9a4779b8f93776d354b6ec2453865da2940c22f4a53c487a55ca4f825",
+      "docker_hub_size_bytes": 1151070034
+    }
+  },
+  "publisher_stated_last_working_date_utc_inclusive": "2027-01-31",
+  "image_included_in_kit": false,
+  "runtime_exercised": false,
+  "sources": {
+    "release_metadata": "https://hub.docker.com/v2/repositories/agentcloak/agentcloak-pre-router/tags/1.0.0",
+    "latest_tag_metadata": "https://hub.docker.com/v2/repositories/agentcloak/agentcloak-pre-router/tags/latest",
+    "publisher_listing": "https://hub.docker.com/r/agentcloak/agentcloak-pre-router",
+    "product_documentation": "https://docs.incountry.com/agentcloak/agentcloak-pre-router/",
+    "general_terms": "https://incountry.com/legal/terms-of-service/"
+  }
+}

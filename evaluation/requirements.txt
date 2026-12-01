@@ -1,0 +1,4 @@
+maskflow-sdk==0.9.2
+maskflow-core==0.8.3
+maskflow-pack-india==0.6.1
+maskflow-pack-intl==0.3.2

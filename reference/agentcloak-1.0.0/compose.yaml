@@ -1,0 +1,24 @@
+name: kavach-agentcloak-reference-100
+services:
+  pre-router:
+    image: docker.io/agentcloak/agentcloak-pre-router@sha256:7fc194df4a27f3acbee7a47a85d6b957610a8f6f58eef729d4f1b3a6167d7d00
+    env_file:
+      - ./local-agentcloak.env
+    environment:
+      OPENAI_BASE_URL: https://api.openai.com/v1
+    ports:
+      - "127.0.0.1:5050:5050"
+    volumes:
+      - conversation-data:/app/data
+    mem_limit: 4g
+    cpus: 2.0
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - "no-new-privileges:true"
+    restart: unless-stopped
+volumes:
+  conversation-data: {}
