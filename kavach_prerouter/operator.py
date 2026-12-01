@@ -1,7 +1,8 @@
 """Offline credential and vault operations for an authorized local operator."""
 
 import argparse
-from contextlib import ExitStack, closing, contextmanager
+from contextlib import closing, contextmanager
+import hashlib
 import hmac
 import json
 import os
@@ -69,27 +70,103 @@ def _distinct(*paths: Path | None) -> None:
 
 
 @contextmanager
+def _consistent_pair(vault: Path, reviews: Path):
+    """Hold one SQLite write reservation across both read snapshots."""
+    for source in (vault, reviews):
+        _private_input(source, code="invalid_database_file")
+    vault_uri = vault.absolute().as_uri() + "?mode=rw"
+    reviews_uri = reviews.absolute().as_uri() + "?mode=rw"
+    with closing(sqlite3.connect(vault_uri, uri=True, timeout=5)) as connection, connection:
+        connection.execute("ATTACH DATABASE ? AS reviews", (reviews_uri,))
+        connection.execute("BEGIN IMMEDIATE")
+        yield
+
+
+def _copy_snapshot(source: Path, stage: Path) -> None:
+    _private_input(source, code="invalid_database_file")
+    descriptor = os.open(stage, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+    os.close(descriptor)
+    deadline = time.monotonic() + 30
+
+    def progress(_status, _remaining, _total):
+        if time.monotonic() >= deadline:
+            raise GatewayError(503, "snapshot_timeout")
+
+    source_uri = source.absolute().as_uri() + "?mode=ro"
+    with closing(sqlite3.connect(source_uri, uri=True, timeout=5)) as src, closing(sqlite3.connect(stage)) as dst:
+        src.backup(dst, pages=64, progress=progress, sleep=0.05)
+        if dst.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
+            raise GatewayError(503, "snapshot_invalid")
+
+
+@contextmanager
 def _snapshot(source: Path, destination: Path):
     """Create a verified SQLite-consistent copy beside its eventual destination."""
-    _private_input(source, code="invalid_database_file")
     destination.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     with TemporaryDirectory(prefix=".kavach-recovery-", dir=destination.parent) as folder:
         stage = Path(folder) / "snapshot.db"
-        descriptor = os.open(stage, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
-        os.close(descriptor)
-        deadline = time.monotonic() + 30
-
-        def progress(_status, _remaining, _total):
-            if time.monotonic() >= deadline:
-                raise GatewayError(503, "snapshot_timeout")
-
-        source_uri = source.absolute().as_uri() + "?mode=ro"
-        with closing(sqlite3.connect(source_uri, uri=True, timeout=5)) as src, closing(sqlite3.connect(stage)) as dst:
-            src.backup(dst, pages=64, progress=progress, sleep=0.05)
-            if dst.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
-                raise GatewayError(503, "snapshot_invalid")
+        _copy_snapshot(source, stage)
         yield stage
         # The stage and any private SQLite sidecar are removed together.
+
+
+@contextmanager
+def _pair_destination(vault: Path, reviews: Path):
+    destination = vault.parent.absolute()
+    if destination != reviews.parent.absolute():
+        raise GatewayError(400, "pair_directory_required")
+    if destination.exists() or destination.is_symlink():
+        raise GatewayError(409, "destination_exists")
+    _distinct(vault, reviews, _pair_manifest(vault))
+    destination.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with TemporaryDirectory(prefix=".kavach-recovery-", dir=destination.parent) as folder:
+        staged = Path(folder) / "pair"
+        staged.mkdir(mode=0o700)
+        yield staged
+        for path in staged.iterdir():
+            with path.open("rb") as ready:
+                os.fsync(ready.fileno())
+        _sync_directory(staged)
+        if destination.exists() or destination.is_symlink():
+            raise GatewayError(409, "destination_exists")
+        os.rename(staged, destination)
+        _sync_directory(destination.parent)
+
+
+def _pair_manifest(vault: Path) -> Path:
+    return vault.with_name(vault.name + ".pair.json")
+
+
+def _pair_receipt(vault: Path, reviews: Path, key: bytes) -> bytes:
+    def digest(path):
+        with path.open("rb") as file:
+            return hashlib.file_digest(file, "sha256").hexdigest()
+
+    fields = {"version": 1, "vault_sha256": digest(vault), "reviews_sha256": digest(reviews)}
+    packed = json.dumps(fields, sort_keys=True, separators=(",", ":")).encode("ascii")
+    fields["hmac_sha256"] = hmac.digest(key, b"kavach/backup-pair/v1\0" + packed, "sha256").hex()
+    return json.dumps(fields, sort_keys=True, separators=(",", ":")).encode("ascii") + b"\n"
+
+
+def _write_pair_manifest(vault: Path, reviews: Path, key: bytes):
+    _write_private(_pair_manifest(vault), _pair_receipt(vault, reviews, key))
+
+
+def _verify_pair_manifest(vault: Path, reviews: Path, key: bytes):
+    manifest = _pair_manifest(vault)
+    _private_input(manifest, code="snapshot_pair_mismatch")
+    with manifest.open("rb") as file:
+        observed = file.read(512)
+    if not hmac.compare_digest(observed, _pair_receipt(vault, reviews, key)):
+        raise GatewayError(400, "snapshot_pair_mismatch")
+
+
+def _snapshot_requires_pair(vault: Path) -> bool:
+    with closing(sqlite3.connect(vault)) as connection:
+        entry = connection.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='kavach_snapshot_pair'"
+        ).fetchone()
+    return entry is not None
 
 
 def _publish(copies: list[tuple[Path, Path]], *, replace: bool) -> None:
@@ -122,6 +199,33 @@ def _operator_vault(path: Path, key: bytes, ledger: Revocations) -> Vault:
     return Vault(path, key, revocations=ledger, bind_ledger=False)
 
 
+def _paired_snapshot(source: Path, source_reviews: Path, destination: Path, destination_reviews: Path,
+                     key: bytes, source_key: bytes, ledger: Revocations, *, backup: bool) -> dict:
+    with _pair_destination(destination, destination_reviews) as staged:
+        staged_vault = staged / destination.name
+        staged_reviews = staged / destination_reviews.name
+        with _consistent_pair(source, source_reviews):
+            _copy_snapshot(source, staged_vault)
+            _copy_snapshot(source_reviews, staged_reviews)
+            if not backup:
+                vault = _operator_vault(staged_vault, source_key, ledger)
+                _verify_pair_manifest(source, source_reviews, vault.review_key())
+        if backup:
+            vault = _operator_vault(staged_vault, source_key, ledger)
+        with closing(sqlite3.connect(staged_vault)) as connection, connection:
+            if backup:
+                connection.execute("CREATE TABLE IF NOT EXISTS kavach_snapshot_pair (version INTEGER)")
+            else:
+                connection.execute("DROP TABLE IF EXISTS kavach_snapshot_pair")
+        if not hmac.compare_digest(key, source_key):
+            vault.rotate_key(key)
+        receipt = {"vault_rows": vault.verify(), "review_rows": _verify_reviews(staged_reviews, vault)}
+        if backup:
+            _write_pair_manifest(staged_vault, staged_reviews, vault.review_key())
+        ledger.assert_current()
+    return receipt
+
+
 def _snapshot_command(args, ledger: Revocations, key: bytes) -> dict:
     paths = (args.db, args.backup, args.reviews, args.review_backup, ledger.path)
     _distinct(*paths, args.storage_key)
@@ -135,31 +239,27 @@ def _snapshot_command(args, ledger: Revocations, key: bytes) -> dict:
     source, destination = (args.db, args.backup) if backup else (args.backup, args.db)
     reviews_source, reviews_dest = ((args.reviews, args.review_backup) if backup
                                   else (args.review_backup, args.reviews))
-    if not replace and any(path and (path.exists() or path.is_symlink()) for path in (destination, reviews_dest)):
-        raise GatewayError(409, "destination_exists")
-    if replace and destination.exists():
-        previous = _operator_vault(destination, key, ledger)
-        previous.verify()
-        if reviews_dest is not None and reviews_dest.exists():
-            _verify_reviews(reviews_dest, previous)
-    elif replace and reviews_dest is not None and reviews_dest.exists():
-        raise GatewayError(400, "invalid_restore_destination")
-    if replace and (destination.is_symlink() or reviews_dest is not None and reviews_dest.is_symlink()):
-        raise GatewayError(400, "invalid_database_file")
     source_key = key if backup or backup_key is None else _key(backup_key)
-    with ExitStack() as resources:
-        staged = resources.enter_context(_snapshot(source, destination))
+    if reviews_source is not None:
+        if replace:
+            raise GatewayError(400, "pair_directory_required")
+        return _paired_snapshot(source, reviews_source, destination, reviews_dest, key, source_key, ledger,
+                                backup=backup)
+    if not replace and (destination.exists() or destination.is_symlink()):
+        raise GatewayError(409, "destination_exists")
+    if destination.is_symlink():
+        raise GatewayError(400, "invalid_database_file")
+    if replace and destination.exists():
+        _operator_vault(destination, key, ledger).verify()
+    with _snapshot(source, destination) as staged:
+        if _snapshot_requires_pair(staged):
+            raise GatewayError(400, "review_snapshot_paths_required")
         vault = _operator_vault(staged, source_key, ledger)
         if not hmac.compare_digest(key, source_key):
             vault.rotate_key(key)
         receipt = {"vault_rows": vault.verify()}
-        copies = [(staged, destination)]
-        if reviews_source is not None:
-            staged_reviews = resources.enter_context(_snapshot(reviews_source, reviews_dest))
-            receipt["review_rows"] = _verify_reviews(staged_reviews, vault)
-            copies.append((staged_reviews, reviews_dest))
         ledger.assert_current()
-        _publish(copies, replace=replace)
+        _publish([(staged, destination)], replace=replace)
     return receipt
 
 

@@ -1,6 +1,6 @@
 # Recover a qualified vault
 
-SQLite snapshots can be taken from a running gateway. Pause new vault and review changes during a paired backup so both snapshots describe the same state. Stop the gateway for rotation and restore. Keep both storage key files until the rotated vault and restored snapshot have passed verification. Recovery uses the current revocation ledger from its separate private path, so credentials revoked and approvals consumed after a snapshot remain revoked and spent.
+SQLite snapshots can be taken from a running gateway. A paired backup holds a write reservation across the vault and review databases while making both copies. Reads can continue during the copy. Stop the gateway for rotation and restore. Keep both storage key files until the rotated vault and restored snapshot have passed verification. Recovery uses the current revocation ledger from its separate private path, so credentials revoked and approvals consumed after a snapshot remain revoked and spent.
 
 ## Provision and authorize
 
@@ -24,7 +24,7 @@ Use a distinct actor for submission. Grant `reveal` only where the actor is auth
 
 ## Snapshot the vault and held reviews
 
-Run these examples with `state` as the gateway state directory, `snapshots` as the private snapshot directory, and `live_ledger` as the absolute path of the current revocation DB. Stop the gateway after the snapshot and before the rotation.
+Run these examples with `state` as the gateway state directory and `live_ledger` as the absolute path of the current revocation DB. Choose a new path for `snapshots`; the command creates the private directory. Stop the gateway after the snapshot and before the rotation. Keep `vault.db`, `reviews.db`, and `vault.db.pair.json` together. The manifest authenticates the exact files as one snapshot pair.
 
 ```sh
 python -m kavach_prerouter.operator vault-backup \
@@ -45,7 +45,7 @@ The rotation commits live row re-encryption and the active key generation togeth
 
 ## Restore or roll back
 
-Restore to a clean directory first. Keep the gateway stopped while inspecting or replacing state. Off-path SQLite staging verifies both copies before publication. A failed or interrupted paired publish leaves the recovery inputs intact; rerun with verified clean destinations or use `--replace` for verified existing destinations.
+Choose a new path for `recovered`; the command creates it. Keep the gateway stopped while restoring. SQLite staging authenticates both copies before publishing the recovered directory in one rename. If staging or publication fails, the source and existing state stay available. Retry using a new destination. For a paired rollback, verify the recovered vault and review files and select both paths when restarting. `--replace` is available for a verified single-vault restore.
 
 ```sh
 python -m kavach_prerouter.operator vault-restore \
