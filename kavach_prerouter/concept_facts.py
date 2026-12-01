@@ -47,20 +47,27 @@ METADATA = frozenset(("identifier", "code", "number", "example", "training", "sa
                        "rejected", "rejection", "नमूना", "उदाहरण", "पहचान", "लिफाफा", "संदर्भ", "अस्वीकृत"))
 SIDE_ISSUE = frozenset(("because", "whereas", "although", "rather", "despite", "while", "which", "where", "who",
                         "whose", "compared", "versus", "unless", "except", "केवल", "बजाय"))
+UNATTESTED_STATE = frozenset(("might", "could", "assume", "assuming", "suppose", "tentatively", "speculative",
+                             "संभावित", "कल्पित", "मानकर", "मानें"))
 DEONTIC_CHANGE = frozenset(("extend", "extension", "extended", "stay", "stayed", "postponed", "extendable",
                             "waiver", "waived", "स्थगित", "बढ़ाने", "बढ़ाई", "छूट"))
 ASCII_WORD = re.compile(r"[a-z]", re.IGNORECASE)
+OTHER_INCOME_MEASURE = re.compile(
+    r"\b(?:income|salary|wages?|payroll)\s+(?:tax(?:es)?|fees?|deductions?|levy|refund|arrears)\b"
+    r"|(?:आय|वेतन)\s+(?:पर\s+)?(?:कर|शुल्क|कटौती)", re.IGNORECASE,
+)
 
 
-def _banking_role(terms: set[str]) -> str | None:
+def _banking_role(terms: set[str], *, labeled: bool, other_income_measure: bool) -> str | None:
     cadence = bool(terms & MONTHLY or terms & MONTH and terms & REPEAT)
     if not cadence:
         return None
     roles = []
     income = terms & EARNINGS
-    if income and (income != {"pay"} or terms & PAY_MODIFIER) and terms & (INFLOW | DECLARED):
+    if (income and not other_income_measure and (income != {"pay"} or terms & PAY_MODIFIER)
+            and (labeled or terms & (INFLOW | DECLARED))):
         roles.append("monthly_income")
-    if terms & DEBT and terms & (OUTFLOW | DECLARED):
+    if terms & DEBT and (labeled or terms & (OUTFLOW | DECLARED)):
         if terms & CURRENT:
             roles.append("existing_payment")
         if terms & PROPOSAL:
@@ -84,13 +91,22 @@ def bind_concepts(segment: str, domain: str, literal: re.Pattern) -> tuple[str, 
     clause = bound_literal(segment, literal)
     if clause is None or not 2 <= len(clause.words) <= 32:
         return None
-    terms = {word.term for word in clause.words}
-    if terms & (METADATA | SIDE_ISSUE):
+    if any(word.term in METADATA or word.term in SIDE_ISSUE for word in clause.words):
+        return None
+    # Only the words nearest the scalar supply a positive role. Metadata and
+    # subordinate clauses are still checked across the entire source clause.
+    leading = [word for word in clause.words if word.end <= clause.literal.start()]
+    trailing = [word for word in clause.words if word.start >= clause.literal.end()]
+    terms = {word.term for word in (*leading[-10:], *trailing[:10])}
+    if terms & UNATTESTED_STATE:
         return None
     if domain == "banking":
         if not (clause.literal["currency_in"] or clause.literal["currency_out"]):
             return None
-        role = _banking_role(terms)
+        role = _banking_role(
+            terms, labeled=clause.before.rstrip().endswith((":", "=", "：")),
+            other_income_measure=bool(OTHER_INCOME_MEASURE.search(segment)),
+        )
     else:
         role = _legal_role(terms)
     return (role, clause) if role else None

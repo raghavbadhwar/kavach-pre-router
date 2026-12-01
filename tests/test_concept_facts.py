@@ -13,6 +13,8 @@ from kavach_prerouter.policy import Policy, ReviewRequired
     "कर काटकर हर महीने वेतन के रूप में ₹७६१२० मिलता है। "
     "चल रहे ऋण के बदले हर महीने ₹४१८० खाते से कटते हैं। "
     "नये कर्ज़ के तहत हर महीने ₹६९०२ चुकाने का प्रस्ताव दर्ज हुआ।",
+    "Monthly take-home income: ₹76,120. The present credit installment each month totals ₹4180. "
+    "Recurring monthly repayment in the offer: ₹6902.",
 ])
 def test_financial_roles_compose_from_independent_status_amount_and_recurrence(source):
     policy = Policy.from_env()
@@ -53,6 +55,13 @@ def test_judicial_role_separates_completed_action_from_response_obligation(sourc
 def test_concepts_hold_wrong_subject_temporal_modality_and_other_stated_values(domain, task, source):
     with pytest.raises(ReviewRequired):
         Policy.from_env().project(source, domain, task)
+
+
+def test_different_payroll_measure_cannot_fill_monthly_income():
+    source = ("The monthly payroll tax equals INR 76120. "
+              "Existing payment INR 4180. Proposed payment INR 6902.")
+    with pytest.raises(ReviewRequired):
+        Policy.from_env().project(source, "banking", "affordability")
 
 
 def test_lexical_spans_keep_bilingual_source_offsets():
