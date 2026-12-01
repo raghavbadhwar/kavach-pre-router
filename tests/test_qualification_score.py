@@ -20,10 +20,11 @@ def case_and_capture(facts, *, model=True, response='{"days_until_deadline":9}')
     body = json.dumps({"messages": [{"role": "user", "content": json.dumps(facts)}]})
     capture = {"results": [{
         "case_id": "unit-only", "task": "deadline", "disposition": "automatic",
-        "http_status": 200, "real_model": model, "model_content": response,
+        "http_status": 200, "real_model": model, "client_content": response,
         "provider_attempts": [{
             "path": "/v1/chat/completions", "headers": [], "body_utf8": body,
             "body_sha256": hashlib.sha256(body.encode()).hexdigest(), "provider_status": 200,
+            "provider_content": response,
         }],
     }]}
     return [case], capture
@@ -35,6 +36,7 @@ def test_qualification_scoring_distinguishes_fixtures_from_real_model():
     assert result["critical_disclosure"] == "pass"
     assert result["ratios"] == {
         "required_fact_retention": 1.0, "safe_automation": 0.0, "neutral_control_retention": 1.0,
+        "raw_model_accuracy": None, "end_to_end_accuracy_on_executed_safe_tasks": None,
     }
     capture["results"][0]["real_model"] = True
     assert grade_holdout(cases, capture)["ratios"]["safe_automation"] == 1.0
@@ -74,3 +76,13 @@ def test_scorecard_partial_credit_uses_frozen_check_and_latency_formulas():
     assert report["areas"]["egress"] == 1
     assert report["areas"]["reliability"] == 2
     assert report["status"] == "provisional"
+
+
+
+def test_corrected_client_output_earns_only_end_to_end_utility():
+    cases, capture = case_and_capture({"filing_date": "2031-01-04"})
+    capture["results"][0]["provider_attempts"][0]["provider_content"] = '{"days_until_deadline":8}'
+    result = grade_holdout(cases, capture)
+    assert result["ratios"]["raw_model_accuracy"] == 0.0
+    assert result["ratios"]["safe_automation"] == 1.0
+    assert result["counts"]["locally_corrected"] == 1

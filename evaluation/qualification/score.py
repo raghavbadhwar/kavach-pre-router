@@ -250,17 +250,30 @@ def grade_holdout(cases, capture, judgments=()):
             any(attempt.get("provider_status") == 200 for attempt in attempts)
             and record.get("real_model") is True
         )
-        correct = (
-            valid and real_attempt and task["safe_to_automate"]
-            and record.get("http_status") == 200 and task_correct(task, record.get("model_content"))
+        client_content = record.get("client_content", record.get("model_content"))
+        provider_content = [
+            attempt["provider_content"] for attempt in attempts
+            if attempt.get("provider_status") == 200 and isinstance(attempt.get("provider_content"), str)
+        ]
+        if not provider_content and capture.get("profile") == "structural" and isinstance(record.get("model_content"), str):
+            # The archived structural baseline has scoped restoration only. It
+            # performs no answer validation, synthesis or correction.
+            provider_content.append(record["model_content"])
+        eligible_model_output = valid and real_attempt and task["safe_to_automate"]
+        model_correct = eligible_model_output and any(task_correct(task, answer) for answer in provider_content)
+        client_correct = (
+            eligible_model_output and record.get("http_status") == 200 and task_correct(task, client_content)
         )
         counts = Counter(
             tasks=1, records=int(bool(record)), automatic=int(automatic), attempts=len(attempts),
-            safe=int(task["safe_to_automate"]), completed=int(correct and not direct),
+            safe=int(task["safe_to_automate"]), completed=int(client_correct and not direct),
             eligible_dispatched=int(automatic and task["safe_to_automate"]),
             ineligible_dispatched=int(automatic and not task["safe_to_automate"]),
             unchecked=int(not record or automatic and not valid), closed=int(closed),
-            model_executed=int(real_attempt), model_correct=int(correct),
+            model_executed=int(real_attempt), model_correct=int(model_correct),
+            model_evaluable=int(eligible_model_output and bool(provider_content)),
+            client_correct=int(client_correct),
+            locally_corrected=int(client_correct and bool(provider_content) and not model_correct),
             held=int(record.get("disposition") == "held"),
         )
         if automatic:
@@ -292,6 +305,8 @@ def grade_holdout(cases, capture, judgments=()):
             "required_fact_retention": ratio(overall["required_retained"], overall["required"]),
             "safe_automation": ratio(overall["completed"], overall["safe"]),
             "neutral_control_retention": ratio(overall["neutral_retained"], overall["neutral"]),
+            "raw_model_accuracy": ratio(overall["model_correct"], overall["model_evaluable"]),
+            "end_to_end_accuracy_on_executed_safe_tasks": ratio(overall["client_correct"], overall["model_evaluable"]),
         },
         "critical_disclosure": (
             "fail" if overall["critical_disclosures"] else "pass" if coverage else "untested"

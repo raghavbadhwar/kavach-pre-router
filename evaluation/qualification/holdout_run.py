@@ -89,6 +89,8 @@ def capture_provider(origin):
             except (httpx.HTTPError, KeyError, TypeError, ValueError):
                 response_body, status = b'{"error":"qualification provider unavailable"}', 503
             record["provider_status"] = status
+            record["provider_content"] = assistant_content(response_body) if status == 200 else None
+            record["provider_response_sha256"] = sha256(response_body).hexdigest()
             self.send_response(status)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(response_body)))
@@ -122,12 +124,22 @@ def permit(key, ledger, case, task, worker):
     return issue_token(key, context, revocations=ledger)
 
 
-def assistant_content(response):
+def assistant_content(response_body):
     try:
-        content = response.json()["choices"][0]["message"]["content"]
+        content = json.loads(response_body)["choices"][0]["message"]["content"]
         return content if isinstance(content, str) else None
     except (KeyError, IndexError, TypeError, ValueError):
         return None
+
+
+
+def validation_state(response):
+    try:
+        data = response.json()
+    except ValueError:
+        return None
+    marker = data.get("kavach_validation")
+    return marker if isinstance(marker, (str, dict)) else None
 
 
 def replay(worker, items, args, state, upstream, model, verified_runtime):
@@ -177,7 +189,8 @@ def replay(worker, items, args, state, upstream, model, verified_runtime):
                         "case_id": case["case_id"], "task": task["task"],
                         "http_status": status, "provider_attempts": records,
                         "real_model": verified_runtime,
-                        "model_content": assistant_content(reply) if status == 200 else None,
+                        "client_content": assistant_content(reply.content) if status == 200 else None,
+                        "validation": validation_state(reply) if status == 200 else None,
                         "disposition": "automatic" if records else ("held" if status == 202 else "error"),
                         "elapsed_ms": (time.monotonic_ns() - start) / 1e6,
                     })
@@ -234,8 +247,12 @@ def main():
             ]
             entries = [row for future in futures for row in future.result()]
             provider_count = len(provider.requests) if provider else None
-            if provider and provider_count != sum(len(row["provider_attempts"]) for row in entries):
-                raise RuntimeError("Model and gateway observations recorded different attempt counts.")
+            if provider:
+                actual = sorted(sha256(row["body"]).hexdigest() for row in provider.requests)
+                observed = sorted(attempt["body_sha256"] for row in entries
+                                  for attempt in row["provider_attempts"])
+                if actual != observed:
+                    raise RuntimeError("Model and gateway observed different HTTP body digests.")
 
     report = {
         "case_sha256": digest, "case_count": len(cases), "profile": args.profile,
