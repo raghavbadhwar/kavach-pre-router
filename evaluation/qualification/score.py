@@ -452,21 +452,51 @@ def scorecard(holdout, evidence):
     }
 
 
+def merge_captures(captures):
+    first = captures[0]
+    if len(captures) == 1:
+        return first
+    scope = (
+        "case_sha256", "case_count", "case_task_count", "profile", "source_commit",
+        "model", "model_provenance", "workers", "runtime_threads",
+        "requested_gateway_provider_read_timeout_seconds",
+    )
+    indices = set()
+    shard_count = first["shard"]["count"]
+    for capture in captures:
+        shard = capture["shard"]
+        if (any(capture[key] != first[key] for key in scope)
+                or shard["count"] != shard_count or shard["index"] in indices):
+            raise ValueError("Replay shards have incompatible commitments, settings or overlapping indices.")
+        indices.add(shard["index"])
+    attempts = [capture["model_requests"] for capture in captures]
+    return {
+        **first, "results": [row for capture in captures for row in capture["results"]],
+        "shard": {"count": shard_count, "indices": sorted(indices)},
+        "model_requests": sum(attempts) if all(value is not None for value in attempts) else None,
+        "started_at_utc": min(capture["started_at_utc"] for capture in captures),
+        "finished_at_utc": max(capture["finished_at_utc"] for capture in captures),
+    }
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cases", type=Path, required=True)
-    parser.add_argument("--replay", type=Path, required=True)
+    parser.add_argument("--replay", type=Path, nargs="+", required=True)
     parser.add_argument("--verify-holdout", action="store_true")
     parser.add_argument("--holdout-version", choices=HOLDOUT_HASHES)
     parser.add_argument("--judgments", type=Path)
     parser.add_argument("--operational-evidence", type=Path)
     parser.add_argument("--output", type=Path, default=Path("-"))
     args = parser.parse_args()
-    if args.cases == args.replay:
-        parser.error("Provide separate case and replay sources.")
+    if args.cases in args.replay or len(set(args.replay)) != len(args.replay):
+        parser.error("Provide separate, unique case and replay sources.")
     source = sys.stdin.buffer.read() if args.cases == Path("-") else args.cases.read_bytes()
-    recorded = sys.stdin.buffer.read() if args.replay == Path("-") else args.replay.read_bytes()
-    capture = json.loads(recorded)
+    captures = [
+        json.loads(sys.stdin.buffer.read() if replay == Path("-") else replay.read_bytes())
+        for replay in args.replay
+    ]
+    capture = merge_captures(captures)
     sha = sha256(source).hexdigest()
     allowed = [HOLDOUT_HASHES[args.holdout_version]] if args.holdout_version else HOLDOUT_HASHES.values()
     verify = args.verify_holdout or args.holdout_version

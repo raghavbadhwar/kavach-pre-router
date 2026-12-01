@@ -207,6 +207,16 @@ def replay(worker, items, args, state, upstream, model, verified_runtime):
     return results
 
 
+def shard_specification(value):
+    try:
+        index, count = (int(number) for number in value.split("/"))
+    except ValueError as error:
+        raise argparse.ArgumentTypeError("Use INDEX/COUNT to select a shard.") from error
+    if not 0 <= index < count:
+        raise argparse.ArgumentTypeError("Shard index must be zero-based and smaller than count.")
+    return index, count
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cases", type=Path, required=True, help="Case JSON or - for stdin.")
@@ -222,6 +232,8 @@ def main():
     parser.add_argument("--model-variant", choices=("qwen2.5-0.5b", "qwen2.5-1.5b"),
                         default="qwen2.5-0.5b")
     parser.add_argument("--workers", type=int, choices=range(1, 17), default=4)
+    parser.add_argument("--shard", type=shard_specification, default=(0, 1),
+                        help="Zero-based INDEX/COUNT. Used to resume long model runs without changing the holdout hash.")
     parser.add_argument("--runtime-threads", type=int, default=4)
     parser.add_argument("--output", type=Path, default=Path("-"))
     args = parser.parse_args()
@@ -233,7 +245,11 @@ def main():
     if (args.verify_holdout or args.holdout_version) and digest not in allowed:
         parser.error("The holdout checksum does not match the frozen commitment.")
     cases = json.loads(data)
-    jobs = [(case, task) for case in cases for task in case["tasks"]]
+    job_count = sum(len(case["tasks"]) for case in cases)
+    shard_index, shard_count = args.shard
+    jobs = [(case, task) for case in cases[shard_index::shard_count] for task in case["tasks"]]
+    if not jobs:
+        parser.error("The selected shard contains no task operations.")
     args.source = args.source.resolve()
     if args.source_commit is None:
         args.source_commit = subprocess.check_output(
@@ -271,6 +287,7 @@ def main():
 
     report = {
         "case_sha256": digest, "case_count": len(cases), "profile": args.profile,
+        "case_task_count": job_count, "shard": {"index": shard_index, "count": shard_count},
         "started_at_utc": started_at, "finished_at_utc": datetime.now(timezone.utc).isoformat(),
         "source_commit": args.source_commit, "model": model, "model_provenance": provenance,
         "model_requests": provider_count, "workers": args.workers,
