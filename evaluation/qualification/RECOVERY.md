@@ -1,6 +1,6 @@
 # Recover a qualified vault
 
-Use the local operator commands with the gateway stopped. Keep both storage key files until the rotated vault and restored snapshot have passed verification. Keep the live revocation ledger in a separate path with restricted access. Recovery uses that same ledger, so credentials revoked and approvals consumed after a snapshot remain revoked and spent.
+SQLite snapshots can be taken from a running gateway. Pause new vault and review changes during a paired backup so both snapshots describe the same state. Stop the gateway for rotation and restore. Keep both storage key files until the rotated vault and restored snapshot have passed verification. Recovery uses the current revocation ledger from its separate private path, so credentials revoked and approvals consumed after a snapshot remain revoked and spent.
 
 ## Provision and authorize
 
@@ -24,7 +24,7 @@ Use a distinct actor for submission. Grant `reveal` only where the actor is auth
 
 ## Snapshot the vault and held reviews
 
-Run these examples with `state` as the stopped gateway state directory, `snapshots` as the private snapshot directory, and `live_ledger` as the absolute path of the current revocation DB.
+Run these examples with `state` as the gateway state directory, `snapshots` as the private snapshot directory, and `live_ledger` as the absolute path of the current revocation DB. Stop the gateway after the snapshot and before the rotation.
 
 ```sh
 python -m kavach_prerouter.operator vault-backup \

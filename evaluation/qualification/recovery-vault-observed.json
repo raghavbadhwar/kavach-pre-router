@@ -1,0 +1,24 @@
+{
+  "candidate": "2254353",
+  "scope": "Vault and operator lifecycle checks before integrated HTTP review replay",
+  "tests": {
+    "commands": [
+      "/workspace/kavach-release/.venv/bin/python -m pytest -q",
+      "KAVACH_LAB_PYTHON=/workspace/kavach-release/.venv/bin/python evaluation/disconnected.sh -m pytest -q tests/test_qualification_vault.py -k recovery"
+    ],
+    "full_lane": {"passed": 80, "subtests_passed": 52, "seconds": 66.27},
+    "disconnected_recovery": {"passed": 2, "deselected": 8, "seconds": 4.42}
+  },
+  "verified": {
+    "vault_and_file_ciphertexts_preserve_authorized_values_after_rotation": true,
+    "stale_open_key_and_wrong_replacement_ledger_denied": true,
+    "clean_directory_snapshot_restored_using_current_key": true,
+    "original_revocation_and_approval_consumption_preserved_after_restore": true,
+    "explicit_replace_rolled_back_post_snapshot_state_without_reviving_revoked_credential": true,
+    "killed_rotation_after_first_row_update_recovered_original_key_and_state": true
+  },
+  "disconnected_namespace": {
+    "only_loopback_up": true,
+    "non_loopback_probe_results": {"192.0.2.1": "ENETUNREACH", "2001:db8::1": "ENETUNREACH"}
+  }
+}
