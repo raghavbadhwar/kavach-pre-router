@@ -1,0 +1,48 @@
+{
+  "gateway": {
+    "synthetic_only": true,
+    "input": "Fictional tender #8,412. PAN (ZZZPZ4571Q), GSTIN 07ZZZPZ4571Q1Z2; Aadhaar 2345 6789 0124. Email bidder.8412@example.invalid; again ZZZPZ4571Q. Base ₹100 crore, rate 94.2%, bid ₹112 crore, neutral ref 1234 5678 9012.",
+    "exact_provider_request_utf8": "{\"messages\":[{\"role\":\"user\",\"content\":\"Fictional tender #8,412. PAN (<KAVACH_b8c63279dd3079f07ffaa30a9b208aea>), GSTIN <KAVACH_5abb4128fe5687463456293313e1914c>; Aadhaar <KAVACH_267b1231fcc3ef6d5955f1ed88fc0b2f>. Email <KAVACH_d852ebfa87da99ae01a0458236866a63>; again <KAVACH_b8c63279dd3079f07ffaa30a9b208aea>. Base ₹100 crore, rate 94.2%, bid ₹112 crore, neutral ref 1234 5678 9012.\"}],\"model\":\"kavach-echo\"}",
+    "restored": "Fictional tender #8,412. PAN (ZZZPZ4571Q), GSTIN 07ZZZPZ4571Q1Z2; Aadhaar 2345 6789 0124. Email bidder.8412@example.invalid; again ZZZPZ4571Q. Base ₹100 crore, rate 94.2%, bid ₹112 crore, neutral ref 1234 5678 9012.",
+    "protected_identifiers_seen_upstream": 0,
+    "neutral_reference_preserved": true,
+    "local_requests": 1,
+    "simulated_external_requests": 0
+  },
+  "workbench": {
+    "file": "8,412",
+    "rate_basis_points": 9420,
+    "allowed_rupees": 942000000,
+    "excess_rupees": 178000000,
+    "disposition": "HOLD",
+    "evidence": [
+      {
+        "doc": "bid",
+        "page": 1,
+        "line": 2,
+        "quote": "TENDER_BID=1120000000"
+      },
+      {
+        "doc": "estimate",
+        "page": 1,
+        "line": 2,
+        "quote": "TENDER_BASE=1000000000"
+      },
+      {
+        "doc": "rate-2026",
+        "page": 1,
+        "line": 1,
+        "quote": "CLAUSE TENDER_LIMIT 2026-08-01=9420 SUPERSEDES rate-2025 VALID_THROUGH 2026-12-31"
+      }
+    ],
+    "certificate_sha256": "fd0b7277cba632b519a0a5e028c7d3b438a2ff86e52de283332be4d8861e32dd",
+    "approvals": [
+      "analyst",
+      "manager"
+    ],
+    "on_prem_external_calls": 0,
+    "on_prem_outage_external_calls": 0,
+    "custom_external_calls": 0,
+    "allowed_projection_utf8": "{\"model\":\"pplx-decider-flash-v1.3\",\"state\":{\"evidence\":[{\"id\":\"E1\",\"status\":\"computed\",\"unit\":\"basis points\"},{\"id\":\"E2\",\"status\":\"computed\",\"unit\":\"rupees\"},{\"id\":\"E3\",\"status\":\"exception\",\"unit\":\"rupees\"}],\"issueCount\":1,\"omitted\":0},\"questions\":{\"disposition\":{\"type\":\"choice\",\"instructions\":\"Assess the status fields of this deterministic review record only.\",\"criteria\":{\"a\":\"Hold because the record contains an exception or rejected claim.\",\"b\":\"Advance to human review because evidence has no blocking item.\",\"c\":\"Abstain because the record is insufficient or ambiguous.\"}}}}"
+  }
+}
