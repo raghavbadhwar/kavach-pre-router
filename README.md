@@ -54,7 +54,7 @@ Set the provider origin and model allowlist to match the local service. The orig
 | `GET /v1/files/{id}` and `/content` | Scoped metadata and exact original bytes from encrypted local storage, including during provider outage |
 | `POST /internal/v1/advice` | Workbench-authorized, closed verifier projection for a configured optional adviser |
 
-Unknown fields, remote media or URLs, provider-native conversation state, unsupported tools, and scanned or encrypted PDFs produce explicit errors. Text and structured JSON fields are examined before dispatch. Provider selection and authorization are server-side settings. The public model routes always use the configured local provider.
+Unknown fields, remote media or URLs, provider-native conversation state, unsupported tools, and scanned or encrypted PDFs produce explicit errors. Text and structured JSON fields are examined before dispatch. Send identifiers as strings. JSON number literals that match a recognizer are rejected so the tool's numeric schema stays intact. Provider selection and authorization are server-side settings. The public model routes always use the configured local provider.
 
 The gateway uses one policy-checked HTTP sender with no redirects, environment proxies, or automatic fallback. Optional adviser modes use local structured Ollama output or the typed Decisions API from a configured loopback runtime. Set `KAVACH_OLLAMA_URL` or `KAVACH_DECIDER_URL` only for an installed local runtime. The simulated external test listener receives explicitly authorized synthetic projections only. The workbench verifier and approval sequence run with advisers off.
 

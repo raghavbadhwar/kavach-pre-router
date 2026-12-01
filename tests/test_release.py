@@ -328,3 +328,16 @@ def test_unsupported_request_never_dispatches(servers):
         })
         assert result.status_code == 400 and all(value not in result.text for value in VALUES)
     assert not local.requests and not external.requests
+
+
+def test_raw_tool_number_is_checked_before_normalization(servers):
+    url, key, local, _ = servers
+    aadhaar = VALUES[0].replace(" ", "")
+    with httpx.Client(base_url=url, trust_env=False) as api:
+        result = api.post("/v1/responses", headers=headers(key), json={
+            "model": "kavach-echo",
+            "input": [{"type": "function_call", "call_id": "call_fixture", "name": "inspect_tender",
+                       "arguments": f'{{"number":{aadhaar}.1e-350}}'}],
+        })
+    assert result.status_code == 400
+    assert not local.requests

@@ -63,11 +63,20 @@ def _object_pairs(pairs):
     return data
 
 
-def _loads(value):
+def _loads(value, *, number_transform=None):
     def reject_constant(_):
         raise ValueError("nonfinite number")
 
-    return json.loads(value, object_pairs_hook=_object_pairs, parse_constant=reject_constant)
+    def read_number(literal, convert):
+        if number_transform is not None and number_transform(literal) != literal:
+            raise ValueError("protected numeric literal")
+        return convert(literal)
+
+    return json.loads(
+        value, object_pairs_hook=_object_pairs, parse_constant=reject_constant,
+        parse_int=lambda literal: read_number(literal, int),
+        parse_float=lambda literal: read_number(literal, float),
+    )
 
 
 def _json(value, transform, *, outbound, depth=0):
@@ -100,7 +109,7 @@ def _serialized(value, transform, *, outbound, arguments=False):
     if not arguments and not value.lstrip().startswith(("{", "[", '"')):
         return transform(value)
     try:
-        parsed = _loads(value)
+        parsed = _loads(value, number_transform=transform if outbound else None)
     except (ValueError, RecursionError):
         raise (_invalid() if outbound else _upstream()) from None
     if arguments and not isinstance(parsed, dict):
