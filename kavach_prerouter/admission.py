@@ -29,7 +29,7 @@ class Admission:
         self._active -= 1
 
     async def offload(
-        self, operation: Callable[Parameters, Result], *args: Parameters.args, **kwargs: Parameters.kwargs,
+        self, operation: Callable[Parameters, Result], /, *args: Parameters.args, **kwargs: Parameters.kwargs,
     ) -> Result:
         await self._workers.acquire()
         job = asyncio.create_task(asyncio.to_thread(operation, *args, **kwargs))
