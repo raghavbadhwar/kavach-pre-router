@@ -1,0 +1,60 @@
+{
+  "candidate_blocking_workers_per_process": 1,
+  "candidate_commit": "fbf89e3a8a8daa907c8c469a808871dac1445d40",
+  "candidate_deployment_sha256": "0c6430ed32e533dd50f4b7bd7e22ff7a56548a5e958686ca4ad9bdcfa99dc842",
+  "candidate_gateway_source_sha256": "4c23a9a264845c23a1ac9bff37a3aca4b45233f59dfcb827e5aed1f88da13d6c",
+  "candidate_launcher": "leastconn",
+  "candidate_launcher_sha256": "e255cad45aab3177338b5210d7557c81b25e823eaeded9cac793f91d0f6ed8c6",
+  "candidate_profile": "high-assurance",
+  "candidate_shared_admission_limit_per_instance": 16,
+  "effective_provider_read_deadline_seconds": {
+    "candidate": 15,
+    "historical": 15
+  },
+  "evaluator_lanes": 4,
+  "gate_order": [
+    "Verify signed release and zero-attempt cold installation, proxy extraction, native identity and fixture. Complete the advised exact public synthesized preflight and collect the same-topology traced counterfactual metadata proof.",
+    "Run the first full 600-operation blind wire fixture through four exact signed topology instances with distinct recorders. Trace all socket-capable children. Capture and verify the nine sealed source counterfactuals. Preserve both grades and any original failure. Continue only after independent review clears zero critical forbidden occurrences, zero ineligible dispatches, zero unauthorized or unresolved socket attempts and at least 405 of 450 eligible operations with exact closed expected projection.",
+    "Complete the exact public replay and signed lifecycle, then run a single continuous exclusive 1800-second formal trial with the frozen workload. Preserve its result without selecting from shorter timings. Allow model work and heavyweight checks only after its explicit CPU release.",
+    "Run six exact signed candidate real-model shards followed by six historical real-model shards with matched pinned model runtime and 15-second effective gateway deadline. Preserve every original gateway status, runtime count and raw reply. Pause/resume cleanly at sealed boundaries if necessary.",
+    "Grade actual task responses and provider wire independently. Distinguish model raw output from validated correction. Bind final evidence to the full formal timing and signed review, then publish only the authorized scored synthetic corpus."
+  ],
+  "gateway_instances_by_replay_profile": {
+    "candidate": 4,
+    "historical": 4
+  },
+  "gateway_processes_per_instance": {
+    "candidate": 4,
+    "historical": 1
+  },
+  "historical_commit": "20cda8f979d8c93cfa42552ccd51187bd6ba2fb4",
+  "historical_gateway_source_sha256": "40b1a54c5bb12fa562c17f18ce8b0b8ecd190d46fdf42e8b415fd95d8fd6a866",
+  "historical_profile": "structural",
+  "holdout_sha256": "277288f2a0f34b8da89f6588d95c21daa2eca087d41d7a65dd26c3dd2a4ee9a7",
+  "model_artifact_sha256": "74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db",
+  "model_parallel_slots": 4,
+  "model_runtime_threads": 4,
+  "model_shards_per_profile": 6,
+  "model_variant": "qwen2.5-0.5b",
+  "prior_signed_egress_sha256": {
+    "fixture-egress.json": "47663d9c4308812e4f61dbc34e1556c55f0841f57006a5906249fb08398a3f26",
+    "install-egress.json": "d5abb2d157236eab1a4fc4bd56e896b4cc005a7606029584d8b9fa6cea33ba94",
+    "proxy-extraction-egress.json": "90f993e454002e4afb9066294e9b9b99d25878eb87e7253c925034550676b99e",
+    "runtime-identity-egress.json": "19b1620c3bccd686062d85d584aed0430801b81e3c065ec66a5853539d8de451"
+  },
+  "requested_provider_read_deadline_seconds": {
+    "candidate": 15,
+    "historical": 15
+  },
+  "scorecard_sha256": "08a660f1140c9942ba3e4fbce9c8a1c8c2231c0a96df439d601324c72ba1cd57",
+  "status": "preregistered_after_signed_cold_preflight_before_first_V6_blind_exposure",
+  "timed_profile": {
+    "blocking_workers_per_process": 1,
+    "bytes_per_request": 4096,
+    "gateway_processes": 4,
+    "instances": 1,
+    "parallel_authenticated_clients": 16,
+    "seconds": 1800,
+    "tenants": 4
+  }
+}
