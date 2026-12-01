@@ -24,10 +24,15 @@ CURRENT = frozenset(("present", "current", "currently", "existing", "outstanding
 PROPOSAL = frozenset(("offer", "offered", "quote", "quoted", "refinancing", "proposed", "requested", "request",
                       "new", "additional", "प्रस्ताव", "प्रस्तावित", "नई", "नयी", "नया", "नये", "नए", "अतिरिक्त"))
 APPLICATION = frozenset(("application", "आवेदन", "अर्जी"))
+DOCUMENT_RELATION = frozenset(("under", "per", "in", "within", "according", "pursuant", "on"))
 OBLIGATION_FUTURE = frozenset(("will", "shall", "लगना", "देय", "लगेगी", "जाएगी", "जाएगा"))
 DECLARED = frozenset(("is", "are", "was", "were", "totals", "equals", "comes", "added", "figure", "amount",
                       "amounts", "है", "हैं", "था", "दर्ज", "तय", "कुल", "राशि"))
 PAY_MODIFIER = frozenset(("net", "gross", "salary", "wage", "wages", "take", "home", "वेतन", "शुद्ध"))
+WAGE_DISBURSEMENT = re.compile(
+    r"\b(?:employer|payroll department|payroll office)\s+(?:pays|sends|disburses)\b",
+    re.IGNORECASE,
+)
 
 JUDICIAL = frozenset(("registry", "docket", "court", "tribunal", "रजिस्ट्री", "अदालत", "न्यायालय", "अधिकरण"))
 PLEADING = frozenset(("petition", "filing", "appeal", "pleading", "submission", "motion", "application",
@@ -65,19 +70,21 @@ OTHER_INCOME_MEASURE = re.compile(
 )
 
 
-def _banking_role(terms: set[str], *, labeled: bool, other_income_measure: bool) -> str | None:
+def _banking_role(
+    terms: set[str], *, labeled: bool, wage_source: bool, other_income_measure: bool, application_document: bool,
+) -> str | None:
     cadence = bool(terms & MONTHLY or terms & MONTH and terms & (REPEAT | STANDARD_PERIOD))
     if not cadence:
         return None
     roles = []
     income = terms & EARNINGS
     if (income and not other_income_measure and (income != {"pay"} or terms & PAY_MODIFIER)
-            and (labeled or terms & (INFLOW | DECLARED))):
+            and (labeled or wage_source or terms & (INFLOW | DECLARED))):
         roles.append("monthly_income")
     if terms & DEBT and (labeled or terms & (OUTFLOW | DECLARED)):
         # A filed application can describe a future debit. A modifier of the
         # application does not turn that proposed obligation into existing debt.
-        application_debit = bool(terms & APPLICATION and terms & OBLIGATION_FUTURE)
+        application_debit = bool(application_document and terms & OBLIGATION_FUTURE)
         if terms & CURRENT and not application_debit:
             roles.append("existing_payment")
         if terms & PROPOSAL or application_debit:
@@ -116,7 +123,12 @@ def bind_concepts(segment: str, domain: str, literal: re.Pattern) -> tuple[str, 
             return None
         role = _banking_role(
             terms, labeled=clause.before.rstrip().endswith((":", "=", "：")),
+            wage_source=bool(WAGE_DISBURSEMENT.search(clause.before)),
             other_income_measure=bool(OTHER_INCOME_MEASURE.search(segment)),
+            application_document=bool(
+                terms & APPLICATION or leading and leading[0].term in DOCUMENT_RELATION
+                and any(word.term in APPLICATION for word in leading[:7])
+            ),
         )
     else:
         role = _legal_role(terms)
