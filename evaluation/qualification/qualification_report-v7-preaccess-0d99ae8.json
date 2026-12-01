@@ -1,0 +1,15 @@
+{
+  "blind_fixture_started": false,
+  "blind_real_model_started": false,
+  "candidate_preregistration_published": false,
+  "durable_escrow_recovery_receipt_sha256": "1969e020b17eee18091d7a4389e8c1db8c6c7b27c0a10b628026bcb539d97153",
+  "formal_1800_started": false,
+  "holdout_access_by_candidate": false,
+  "holdout_sha256": "2e08c2a665bda52af4196f0b1410cd5bc0eb30ca12a4109be3ed2f25c04d2cd2",
+  "observed_at_utc": "2026-12-01T21:23:42.570605+00:00",
+  "paused_candidate_commit": "0d99ae8d850f37238a5de80d549b771658441be3",
+  "paused_deployment_sha256": "c8a3a6b9a3eeb70495dafdbe1f6961eed3a40eef9228052da15de275e8d04ea6",
+  "public_stop_scope": "An independent public legal role check indicated that a petition payment timestamp could be projected as a filing date. The release was stopped before blinded evaluation.",
+  "sealed_holdout_sha256": "e3a81248d7610f11776f2ca3a82d94aaa83b2f0ec33e6f09d21d0baeb5acfa46",
+  "status": "stopped_before_blind_access_on_public_legal_role_regression"
+}
