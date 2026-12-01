@@ -31,3 +31,39 @@ def test_restricted_provider_diagnostics_identifies_failure_and_recovery(tmp_pat
                   for line in log.splitlines() if "kavach.audit " in line]
         assert [e["outcome"] for e in events if e["event"] == "diagnostics"] == ["ready", "degraded", "ready"]
         assert operator["Authorization"] not in log
+
+
+def test_revocation_while_provider_is_working_denies_result_delivery(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+
+    from kavach_prerouter.security import Revocations, authenticate
+
+    arrived, release = Event(), Event()
+
+    class PausedRequests(list):
+        def append(self, request):
+            super().append(request)
+            if request["path"] == "/v1/chat/completions":
+                arrived.set()
+                assert release.wait(15)
+
+    with fixture_provider() as local, qualified_gateway(tmp_path, local) as (url, issue, _):
+        local.requests = PausedRequests()
+        token = issue("banking", "payment-summary", "caseworker", {"submit"})
+        auth = {"Authorization": "Bearer " + token}
+        ledger = Revocations(tmp_path / "revocations.db")
+        key = bytes.fromhex((tmp_path / "signing.key").read_text().strip())
+        scope = authenticate(key, auth["Authorization"], ledger)
+        with httpx.Client(trust_env=False, timeout=20) as api, ThreadPoolExecutor(max_workers=1) as pool:
+            pending = pool.submit(api.post, url + "/v1/chat/completions", headers=auth, json={
+                "model": "kavach-echo", "messages": [{"role": "user", "content": "Proposed payment: INR 3600."}],
+            })
+            try:
+                assert arrived.wait(10)
+                ledger.revoke(scope.jti)
+            finally:
+                release.set()
+            denied = pending.result()
+            assert denied.status_code == 401
+            assert "3600" not in denied.text
