@@ -27,6 +27,7 @@ def main():
     parser.add_argument("--workbench", type=Path, required=True)
     parser.add_argument("--node", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--local-deadline-seconds", type=int, choices=range(1, 61))
     args = parser.parse_args()
     network_scope()
     stage = args.stage.resolve()
@@ -98,6 +99,7 @@ def main():
                 args.node.resolve(),
                 "local-structured",
                 origin,
+                deadline_seconds=args.local_deadline_seconds,
             )
             result["runtime"] = {
                 "version": version,
