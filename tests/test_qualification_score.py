@@ -230,6 +230,10 @@ def test_committed_candidate_always_requires_its_frozen_source_and_deployment(
     tmp_path, monkeypatch, capsys, release, omit_version,
 ):
     from evaluation.qualification import holdout_run, score
+    from evaluation.qualification.deployment import DEPLOYMENT_DIGEST_ENV, DEPLOYMENT_ENV, PROXY_ENV
+
+    for name in (DEPLOYMENT_ENV, DEPLOYMENT_DIGEST_ENV, PROXY_ENV):
+        monkeypatch.delenv(name, raising=False)
 
     cases, capture = case_and_capture({"filing_date": "2031-01-04"})
     path = tmp_path / "cases.json"

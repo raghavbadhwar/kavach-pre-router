@@ -30,7 +30,8 @@ def save(path, body):
 
 def test_verified_description_selects_native_front_and_rejects_alternate_source(tmp_path):
     source, artifact, fields = described_source(tmp_path)
-    choice = deploy.read_deployment(source, artifact, save(artifact, fields))
+    digest = save(artifact, fields)
+    choice = deploy.read_deployment(source, artifact, digest)
     argv, env = deploy.gateway_launch(source, 35890, {"KAVACH_PROFILE": "high-assurance"}, choice)
     assert argv[-6:] == ["-m", "kavach_prerouter", "--port", "35890", "--workers", "4"]
     assert env["KAVACH_BLOCKING_WORKERS"] == "1" and env["KAVACH_MAX_IN_FLIGHT"] == "16"
@@ -38,6 +39,10 @@ def test_verified_description_selects_native_front_and_rejects_alternate_source(
         deploy.gateway_launch(source, 35890, {"KAVACH_MAX_IN_FLIGHT": "17"}, choice)
     with pytest.raises(ValueError, match="another source"):
         deploy.gateway_launch(tmp_path, 35890, {}, choice)
+    alternate, _, _ = described_source(tmp_path / "other")
+    (alternate / "kavach_prerouter/app.py").write_text("# different gateway fixture")
+    with pytest.raises(ValueError, match="different gateway source"):
+        deploy.from_environment(alternate, {deploy.DEPLOYMENT_ENV: str(artifact), deploy.DEPLOYMENT_DIGEST_ENV: digest})
 
 
 def test_proxy_files_launcher_and_corresponding_source_are_verified_before_use(tmp_path, monkeypatch):
