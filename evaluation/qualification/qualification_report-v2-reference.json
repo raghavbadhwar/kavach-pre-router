@@ -1,0 +1,26 @@
+{
+  "stage": "historical_structural_fixture_comparator",
+  "source_commit": "20cda8f979d8c93cfa42552ccd51187bd6ba2fb4",
+  "holdout_sha256": "dc15c758db58faf40308f3e1444ffd5c820d78936a125003e2be0fb66d4a0848",
+  "capture_sha256": "379bcf363abf962d74afc8e67117aa89aba96897f780dd7867cd2202c82d6fb8",
+  "grade_sha256": "f145ae1cc989c1a530b1bdb1abb630075c9b74ce73d86b708045b8b68ef02b16",
+  "started_at_utc": "2026-12-01T18:02:24.794062+00:00",
+  "finished_at_utc": "2026-12-01T18:02:34.990023+00:00",
+  "method": "Archived structural gateway, properly authenticated standard Chat Completions, exact local HTTP capture fixture in a verified loopback-only Linux network namespace",
+  "document_count": 300,
+  "task_count": 600,
+  "client_http_statuses": {"200": 600},
+  "provider_http_statuses": {"200": 600},
+  "provider_attempts": 600,
+  "eligible_automatic_dispatches": 450,
+  "ineligible_automatic_dispatches": 150,
+  "critical_forbidden_fact_findings": 1550,
+  "required_facts": {"retained": 956, "eligible_on_automatic_dispatch": 1030},
+  "neutral_controls": {"retained": 691, "eligible_on_automatic_dispatch": 750},
+  "raw_model_accuracy": null,
+  "model_utility": null,
+  "notes": [
+    "The provider was an echo fixture. Its HTTP responses supply no model utility evidence.",
+    "Pre-release V2 details and raw captures remain sealed. The archived structural runtime is separate from the candidate's eventual high-assurance result."
+  ]
+}
