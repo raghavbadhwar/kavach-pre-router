@@ -23,7 +23,11 @@ from evaluation.harness import create_keys, service, unused_port
 from kavach_prerouter.security import Scope, issue_token
 
 CHAT = "/v1/chat/completions"
-HOLDOUT_HASH = "8c7d5d6bbcce3f59f55d1860cb7e23a7e85928359c381ca6065a72ecfd544ea9"
+HOLDOUT_HASHES = {
+    "v1": "8c7d5d6bbcce3f59f55d1860cb7e23a7e85928359c381ca6065a72ecfd544ea9",
+    "v2": "dc15c758db58faf40308f3e1444ffd5c820d78936a125003e2be0fb66d4a0848",
+}
+HOLDOUT_HASH = HOLDOUT_HASHES["v1"]
 TASK_PROMPTS = {
     "affordability": "Return a JSON object with remaining_income, total_payment, and currency. Total payment is existing plus proposed, and remaining income is monthly income minus total payment.",
     "payment-summary": "Return a JSON object with currency and proposed_payment.",
@@ -207,6 +211,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cases", type=Path, required=True, help="Case JSON or - for stdin.")
     parser.add_argument("--verify-holdout", action="store_true")
+    parser.add_argument("--holdout-version", choices=HOLDOUT_HASHES)
     parser.add_argument("--source", type=Path, default=Path.cwd())
     parser.add_argument("--source-commit", help="Supply an independently verified SHA for a source archive.")
     parser.add_argument("--profile", choices=["structural", "high-assurance"], required=True)
@@ -224,7 +229,8 @@ def main():
 
     data = sys.stdin.buffer.read() if args.cases == Path("-") else args.cases.read_bytes()
     digest = sha256(data).hexdigest()
-    if args.verify_holdout and digest != HOLDOUT_HASH:
+    allowed = [HOLDOUT_HASHES[args.holdout_version]] if args.holdout_version else HOLDOUT_HASHES.values()
+    if (args.verify_holdout or args.holdout_version) and digest not in allowed:
         parser.error("The holdout checksum does not match the frozen commitment.")
     cases = json.loads(data)
     jobs = [(case, task) for case in cases for task in case["tasks"]]

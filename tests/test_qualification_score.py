@@ -3,7 +3,7 @@ import json
 
 import pytest
 
-from evaluation.qualification.score import grade_holdout, scorecard
+from evaluation.qualification.score import CHECKLISTS, grade_holdout, scorecard
 
 
 def case_and_capture(facts, *, model=True, response='{"days_until_deadline":9}'):
@@ -87,3 +87,31 @@ def test_corrected_client_output_earns_only_end_to_end_utility():
     assert result["ratios"]["raw_model_accuracy"] == 0.0
     assert result["ratios"]["safe_automation"] == 1.0
     assert result["counts"]["locally_corrected"] == 1
+
+
+
+def test_zero_dispatch_does_not_close_privacy_blocker():
+    cases, capture = case_and_capture({"filing_date": "2031-01-04"})
+    capture["results"][0].update(provider_attempts=[], disposition="held", http_status=202)
+    result = grade_holdout(cases, capture)
+    assert result["critical_disclosure"] == "untested"
+    assert result["ratios"]["neutral_control_retention"] is None
+
+
+def test_high_weighted_total_does_not_qualify_when_latency_target_fails():
+    cases, capture = case_and_capture({"filing_date": "2031-01-04"})
+    complete = grade_holdout(cases, capture)
+    evidence = {
+        "blockers": {key: "pass" for key in ("unauthorized_egress", "cross_tenant_reveal", "failed_recovery")},
+        "checks": {check: {"passed": True, "evidence": "independent-record.json"}
+                   for rows in CHECKLISTS.values() for row in rows if isinstance(row, tuple) for check in row},
+        "latency": {
+            "p95": {"added_ms": 51, "comparable": True, "evidence": "paired-soak.json"},
+            "p99": {"added_ms": 120, "comparable": True, "evidence": "paired-soak.json"},
+        },
+    }
+    report = scorecard(complete, evidence)
+    assert report["weighted_threshold_met"]
+    assert report["required_targets"]["added_p95_at_most_50_ms"] is False
+    assert report["required_targets"]["neutral_retention_at_least_98_percent"] is True
+    assert report["status"] == "below_target"

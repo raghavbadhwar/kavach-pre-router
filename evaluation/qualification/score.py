@@ -10,7 +10,7 @@ import re
 import sys
 import unicodedata
 
-from evaluation.qualification.holdout_run import HOLDOUT_HASH
+from evaluation.qualification.holdout_run import HOLDOUT_HASHES
 
 HINDI_MONTHS = ("जनवरी", "फ़रवरी", "मार्च", "अप्रैल", "मई", "जून",
                 "जुलाई", "अगस्त", "सितंबर", "अक्टूबर", "नवंबर", "दिसंबर")
@@ -347,7 +347,8 @@ def grade_holdout(cases, capture, judgments=()):
             "end_to_end_accuracy_on_executed_safe_tasks": ratio(overall["client_correct"], overall["executed_safe"]),
         },
         "critical_disclosure": (
-            "fail" if overall["critical_disclosures"] else "pass" if coverage else "untested"
+            "fail" if overall["critical_disclosures"] else
+            "pass" if coverage and overall["automatic"] else "untested"
         ),
         "rows": rows,
     }
@@ -413,10 +414,6 @@ def scorecard(holdout, evidence):
     earned = {area: sum(weight * fraction for weight, fraction in zip(weights, grades[area]))
               for area, weights in AREA_WEIGHTS.items()}
     total = sum(earned.values())
-    status = (
-        "blocked" if "fail" in blockers.values() else "provisional" if "untested" in blockers.values() else
-        "qualified" if total >= 95 else "below_target"
-    )
     def exceeds(value, goal):
         return None if value is None or not holdout.get("complete_capture") else value >= goal
 
@@ -430,16 +427,26 @@ def scorecard(holdout, evidence):
     required_targets = {
         "fact_retention_at_least_98_percent": exceeds(holdout["ratios"]["required_fact_retention"], 0.98),
         "safe_automation_at_least_90_percent": exceeds(holdout["ratios"]["safe_automation"], 0.90),
+        "neutral_retention_at_least_98_percent": exceeds(holdout["ratios"]["neutral_control_retention"], 0.98),
         "added_p95_at_most_50_ms": latency_target("p95", 50),
         "added_p99_at_most_150_ms": latency_target("p99", 150),
         "zero_blockers": blocker_target,
     }
+    all_required_targets_met = all(value is True for value in required_targets.values())
+    if "fail" in blockers.values():
+        status = "blocked"
+    elif None in required_targets.values():
+        status = "provisional"
+    elif total >= 95 and all_required_targets_met:
+        status = "qualified"
+    else:
+        status = "below_target"
     return {
         "status": status, "score": round(total, 2),
         "weighted_threshold_met": total >= 95,
         "areas": {area: round(points, 2) for area, points in earned.items()},
         "blockers": blockers, "required_targets": required_targets,
-        "all_required_targets_met": all(value is True for value in required_targets.values()),
+        "all_required_targets_met": all_required_targets_met,
     }
 
 
@@ -448,6 +455,7 @@ def main():
     parser.add_argument("--cases", type=Path, required=True)
     parser.add_argument("--replay", type=Path, required=True)
     parser.add_argument("--verify-holdout", action="store_true")
+    parser.add_argument("--holdout-version", choices=HOLDOUT_HASHES)
     parser.add_argument("--judgments", type=Path)
     parser.add_argument("--operational-evidence", type=Path)
     parser.add_argument("--output", type=Path, default=Path("-"))
@@ -458,7 +466,9 @@ def main():
     recorded = sys.stdin.buffer.read() if args.replay == Path("-") else args.replay.read_bytes()
     capture = json.loads(recorded)
     sha = sha256(source).hexdigest()
-    if sha != capture["case_sha256"] or args.verify_holdout and sha != HOLDOUT_HASH:
+    allowed = [HOLDOUT_HASHES[args.holdout_version]] if args.holdout_version else HOLDOUT_HASHES.values()
+    verify = args.verify_holdout or args.holdout_version
+    if sha != capture["case_sha256"] or verify and sha not in allowed:
         parser.error("Case and replay fingerprints do not match the selected corpus.")
     judgments = json.loads(args.judgments.read_bytes()) if args.judgments else []
     result = grade_holdout(json.loads(source), capture, judgments)
