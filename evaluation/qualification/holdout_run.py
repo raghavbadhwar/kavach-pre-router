@@ -1,6 +1,7 @@
 """Replay qualification cases at the real gateway and retain exact provider input."""
 
 import argparse
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass, field
@@ -69,10 +70,11 @@ def capture_provider(origin):
                 "path": self.path, "headers": list(self.headers.items()),
                 "body_utf8": body.decode("utf-8", errors="replace"),
                 "body_sha256": sha256(body).hexdigest(),
-                "provider_status": 400,
+                "provider_status": None,
             }
             capture.attempts.append(record)
             if self.path != CHAT:
+                record["provider_status"] = 400
                 self.send_error(400)
                 return
             try:
@@ -278,19 +280,22 @@ def main():
             ]
             entries = [row for future in futures for row in future.result()]
             provider_count = len(provider.requests) if provider else None
+            missing_runtime_records = None
             if provider:
-                actual = sorted(sha256(row["body"]).hexdigest() for row in provider.requests)
-                observed = sorted(attempt["body_sha256"] for row in entries
-                                  for attempt in row["provider_attempts"])
-                if actual != observed:
-                    raise RuntimeError("Model and gateway observed different HTTP body digests.")
+                actual = Counter(sha256(row["body"]).hexdigest() for row in provider.requests)
+                observed = Counter(attempt["body_sha256"] for row in entries
+                                   for attempt in row["provider_attempts"])
+                if actual - observed:
+                    raise RuntimeError("Model observed a request missing from the gateway capture.")
+                missing_runtime_records = sum((observed - actual).values())
 
     report = {
         "case_sha256": digest, "case_count": len(cases), "profile": args.profile,
         "case_task_count": job_count, "shard": {"index": shard_index, "count": shard_count},
         "started_at_utc": started_at, "finished_at_utc": datetime.now(timezone.utc).isoformat(),
         "source_commit": args.source_commit, "model": model, "model_provenance": provenance,
-        "model_requests": provider_count, "workers": args.workers,
+        "model_requests": provider_count, "missing_runtime_records": missing_runtime_records,
+        "workers": args.workers,
         "runtime_threads": args.runtime_threads if provider_count is not None else None,
         "requested_gateway_provider_read_timeout_seconds": 120 if upstream else 15,
         "results": sorted(entries, key=lambda row: (row["case_id"], row["task"])),

@@ -260,7 +260,8 @@ def grade_holdout(cases, capture, judgments=()):
         if record:
             client_statuses[str(record["http_status"])] += 1
         for attempt in attempts:
-            provider_statuses[str(attempt["provider_status"])] += 1
+            status = attempt["provider_status"]
+            provider_statuses[str(status) if status is not None else "unobserved"] += 1
         views = [attempt_view(attempt) for attempt in attempts]
         valid = all(intact for _, _, intact, _ in views)
         closed = bool(views) and all(
@@ -470,10 +471,12 @@ def merge_captures(captures):
             raise ValueError("Replay shards have incompatible commitments, settings or overlapping indices.")
         indices.add(shard["index"])
     attempts = [capture["model_requests"] for capture in captures]
+    missing = [capture.get("missing_runtime_records") for capture in captures]
     return {
         **first, "results": [row for capture in captures for row in capture["results"]],
         "shard": {"count": shard_count, "indices": sorted(indices)},
         "model_requests": sum(attempts) if all(value is not None for value in attempts) else None,
+        "missing_runtime_records": sum(missing) if all(value is not None for value in missing) else None,
         "started_at_utc": min(capture["started_at_utc"] for capture in captures),
         "finished_at_utc": max(capture["finished_at_utc"] for capture in captures),
     }
