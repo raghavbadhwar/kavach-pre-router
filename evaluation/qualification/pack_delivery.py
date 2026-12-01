@@ -114,7 +114,8 @@ def identify_capture(path, commitment, commit, profile, *, real):
 
 
 def blind(destination, commitment_path, holdout, candidate_path, candidate_commit, score_path, *,
-          baseline_real=None, baseline_fixture=None):
+          baseline_real=None, baseline_fixture=None, operational_evidence=None, judgments=None,
+          metadata_counterfactuals=None):
     commitment = read_json(commitment_path)
     if digest(holdout) != commitment["holdout_sha256"]:
         raise ValueError("Released holdout does not match the pre-tuning commitment")
@@ -124,6 +125,14 @@ def blind(destination, commitment_path, holdout, candidate_path, candidate_commi
             or binding.get("source_commit") != candidate_commit
             or binding.get("capture_fingerprint") != capture_fingerprint(read_json(candidate_path))):
         raise ValueError("Score does not belong to the delivered candidate capture and holdout")
+    inputs = {
+        "operational-evidence.json": (operational_evidence, binding.get("operational_evidence_sha256")),
+        "judgments.json": (judgments, binding.get("judgments_sha256")),
+        "metadata-counterfactuals.json": (metadata_counterfactuals, report.get("metadata_counterfactual_sha256")),
+    }
+    for name, (source, expected) in inputs.items():
+        if (source is None) != (expected is None) or source is not None and digest(source) != expected:
+            raise ValueError(f"Supply the exact scored input for {name}")
     score = report["scorecard"]
     captures = {
         "candidate-capture.json": (candidate_path, candidate_commit, "high-assurance", True),
@@ -144,6 +153,9 @@ def blind(destination, commitment_path, holdout, candidate_path, candidate_commi
         for source, name in ((commitment_path, "holdout-commitment.json"), (holdout, "holdout-released.json"),
                              (score_path, "score-report.json")):
             shutil.copyfile(source, ready / name)
+        for name, (source, _expected) in inputs.items():
+            if source is not None:
+                shutil.copyfile(source, ready / name)
         for name, (path, *_metadata) in captures.items():
             shutil.copyfile(path, ready / name)
         write_json(ready / "blind-delivery.json", summary)
@@ -168,6 +180,8 @@ def main():
     blind_cli.add_argument("--candidate-capture", type=Path, required=True)
     blind_cli.add_argument("--candidate-commit", required=True)
     blind_cli.add_argument("--score-report", type=Path, required=True)
+    for option in ("operational-evidence", "judgments", "metadata-counterfactuals"):
+        blind_cli.add_argument("--" + option, type=Path)
     blind_cli.add_argument("--baseline-real-capture", type=Path)
     blind_cli.add_argument("--baseline-fixture-capture", type=Path)
     args = parser.parse_args()
@@ -177,7 +191,8 @@ def main():
     else:
         result = blind(args.destination, args.commitment, args.released_holdout, args.candidate_capture,
                        args.candidate_commit, args.score_report, baseline_real=args.baseline_real_capture,
-                       baseline_fixture=args.baseline_fixture_capture)
+                       baseline_fixture=args.baseline_fixture_capture, operational_evidence=args.operational_evidence,
+                       judgments=args.judgments, metadata_counterfactuals=args.metadata_counterfactuals)
     print(json.dumps(result, indent=2))
 
 

@@ -111,5 +111,8 @@ python -m evaluation.qualification.pack_delivery blind \
   --destination /path/to/release/blind --candidate-commit FROZEN_COMMIT \
   --commitment /path/to/holdout_commitment-v2.json --released-holdout /path/to/released-holdout.json \
   --candidate-capture /path/to/candidate-capture.json --score-report /path/to/score-report.json \
+  --operational-evidence /path/to/operational-evidence.json \
   --baseline-real-capture /path/to/verified-matched-baseline.json
 ```
+
+Include `--judgments` or `--metadata-counterfactuals` when the scoring command used either input. The packager compares each digest to the score and copies the exact inputs into the blind delivery.

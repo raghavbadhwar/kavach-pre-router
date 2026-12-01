@@ -165,8 +165,15 @@ def test_released_captures_publish_only_with_matching_scope_and_provenance(tmp_p
     with pytest.raises(ValueError, match="expected pinned model"):
         pack_delivery.blind(public, commitment, holdout, candidate, candidate_sha, score, baseline_real=fixture)
     assert not public.exists()
+    operations = tmp_path / "operations.json"
+    pack_delivery.write_json(operations, {"evidence": {}})
+    scored_inputs["operational_evidence_sha256"] = pack.digest(operations)
+    pack_delivery.write_json(score, report)
+    with pytest.raises(ValueError, match="exact scored input"):
+        pack_delivery.blind(public, commitment, holdout, candidate, candidate_sha, score)
     delivery = pack_delivery.blind(public, commitment, holdout, candidate, candidate_sha, score,
-                                  baseline_fixture=fixture)
+                                  baseline_fixture=fixture, operational_evidence=operations)
+    assert (public / "operational-evidence.json").read_bytes() == operations.read_bytes()
     assert delivery["scorecard_status"] == "failed" and not delivery["real_baseline_supplied"]
     assert not (public / "baseline-real-capture.json").exists()
     assert (public / "baseline-fixture-capture.json").read_bytes() == fixture.read_bytes()
