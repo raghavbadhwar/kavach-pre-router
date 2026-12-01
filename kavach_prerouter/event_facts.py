@@ -170,7 +170,8 @@ _SEPARATE_RELATION = re.compile(
     re.IGNORECASE,
 )
 _DISTINCT_RECORDS = re.compile(
-    rf"\b(?:both|they|these|those|(?:the|both)\s+(?:entries|events|appointments))\s+"
+    rf"(?<![\w\u0900-\u0963])(?:both|they|these|those|(?:the|both)\s+(?:entries|events|appointments)"
+    rf"|(?:the\s+)?{EVENT_NAME}\s+(?:and|और)\s+(?:the\s+)?{EVENT_NAME})\s+"
     rf"(?:belong|refer)\s+to\s+{_DISTINCT}\s+(?:records|entries)\b",
     re.IGNORECASE,
 )

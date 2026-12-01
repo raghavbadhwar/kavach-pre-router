@@ -31,6 +31,7 @@ HELD = (
     "Verified schedule: सिया के साथ भेंट 2044-11-26 को तय है।",
     f"The consultation begins at {CLOCK}. {GENERIC_DATE} The consultation is distinct from the visit.",
     f"The consultation begins at {CLOCK}. {GENERIC_DATE} Both belong to different records.",
+    f"The consultation begins at {CLOCK}. {GENERIC_DATE} The consultation and the visit belong to different records.",
 )
 
 
