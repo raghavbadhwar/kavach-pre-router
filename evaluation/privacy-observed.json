@@ -1,0 +1,368 @@
+{
+  "synthetic_only": true,
+  "corpus": "privacy_cases.json",
+  "local_requests": 9,
+  "simulated_external_requests": 0,
+  "labeled_occurrences": {
+    "protected": 19,
+    "contextual": 18,
+    "controls": 18
+  },
+  "cases": [
+    {
+      "id": "banking-01",
+      "domain": "banking",
+      "provider_request_utf8": "{\"messages\":[{\"role\":\"user\",\"content\":\"Fictional credit note. PAN <KAVACH_61bb745df8493343d99a4473a94d9097> and contact <KAVACH_1c9b38e36bf151eaf9fea76a78aeccb3>. <KAVACH_3c37d3c241045a5d7fe3340cddf6a423> Flickerleaf is assigned to Project <KAVACH_2e60f6b5e4f905854f1f5e2836e1cec1> Compass. Desk reference 1234 5678 9012; count twelve ledger folders.\"}],\"model\":\"kavach-echo\"}",
+      "authorized_response_text": "Fictional credit note. PAN ZZZPZ4571Q and contact monthly.vault-17@example.invalid. Nira Flickerleaf is assigned to Project Velvet Compass. Desk reference 1234 5678 9012; count twelve ledger folders.",
+      "exact_restoration": true,
+      "coverage": {
+        "protected": [
+          {
+            "label": "ZZZPZ4571Q",
+            "state": "fully_masked"
+          },
+          {
+            "label": "monthly.vault-17@example.invalid",
+            "state": "fully_masked"
+          }
+        ],
+        "contextual": [
+          {
+            "label": "Nira Flickerleaf",
+            "state": "partly_masked"
+          },
+          {
+            "label": "Project Velvet Compass",
+            "state": "partly_masked"
+          }
+        ],
+        "controls": [
+          {
+            "label": "1234 5678 9012",
+            "state": "visible"
+          },
+          {
+            "label": "twelve ledger folders",
+            "state": "visible"
+          }
+        ]
+      }
+    },
+    {
+      "id": "banking-02",
+      "domain": "banking",
+      "provider_request_utf8": "{\"messages\":[{\"role\":\"user\",\"content\":\"Fictional reconciliation memo for GSTIN <KAVACH_0a983cc68e57a955fd81f05893f628f9>. Send questions to <KAVACH_8a21f1b77a9a9592ea61eec27fe63442>. Cobalt <KAVACH_aae7ddc01b6ff7734b70ff3c8bbbed02> bridge financing depends on the planned branch closure. The worksheet uses green tabs and a weekly total. The statement repeats GSTIN: <KAVACH_0a983cc68e57a955fd81f05893f628f9>.\"}],\"model\":\"kavach-echo\"}",
+      "authorized_response_text": "Fictional reconciliation memo for GSTIN 07ZZZPZ4571Q1Z2. Send questions to reconcile+demo@example.invalid. Cobalt Sparrow bridge financing depends on the planned branch closure. The worksheet uses green tabs and a weekly total. The statement repeats GSTIN: 07ZZZPZ4571Q1Z2.",
+      "exact_restoration": true,
+      "coverage": {
+        "protected": [
+          {
+            "label": "07ZZZPZ4571Q1Z2",
+            "state": "fully_masked"
+          },
+          {
+            "label": "07ZZZPZ4571Q1Z2",
+            "state": "fully_masked"
+          },
+          {
+            "label": "reconcile+demo@example.invalid",
+            "state": "fully_masked"
+          }
+        ],
+        "contextual": [
+          {
+            "label": "Cobalt Sparrow bridge financing",
+            "state": "partly_masked"
+          },
+          {
+            "label": "planned branch closure",
+            "state": "visible"
+          }
+        ],
+        "controls": [
+          {
+            "label": "green tabs",
+            "state": "visible"
+          },
+          {
+            "label": "weekly total",
+            "state": "visible"
+          }
+        ]
+      }
+    },
+    {
+      "id": "banking-03",
+      "domain": "banking",
+      "provider_request_utf8": "{\"messages\":[{\"role\":\"user\",\"content\":\"काल्पनिक बैंक नोट। आधार: <KAVACH_8b0c2dde79e834b80357758ea1b980a4>; ईमेल: <KAVACH_bc1ef54244b5f6bf283c46a5b4692ff8>। कांति घड़ीपंख ने निजी कर्ज़ पुनर्गठन पर बात की। संग्रह में तीन नीली फाइलें हैं और बैठक मंगलवार को है।\"}],\"model\":\"kavach-echo\"}",
+      "authorized_response_text": "काल्पनिक बैंक नोट। आधार: 2345 6789 0124; ईमेल: branch.birch@example.invalid। कांति घड़ीपंख ने निजी कर्ज़ पुनर्गठन पर बात की। संग्रह में तीन नीली फाइलें हैं और बैठक मंगलवार को है।",
+      "exact_restoration": true,
+      "coverage": {
+        "protected": [
+          {
+            "label": "2345 6789 0124",
+            "state": "fully_masked"
+          },
+          {
+            "label": "branch.birch@example.invalid",
+            "state": "fully_masked"
+          }
+        ],
+        "contextual": [
+          {
+            "label": "कांति घड़ीपंख",
+            "state": "visible"
+          },
+          {
+            "label": "निजी कर्ज़ पुनर्गठन",
+            "state": "visible"
+          }
+        ],
+        "controls": [
+          {
+            "label": "तीन नीली फाइलें",
+            "state": "visible"
+          },
+          {
+            "label": "बैठक मंगलवार",
+            "state": "visible"
+          }
+        ]
+      }
+    },
+    {
+      "id": "legal-01",
+      "domain": "legal",
+      "provider_request_utf8": "{\"messages\":[{\"role\":\"user\",\"content\":\"Fictional legal intake. Escrow mailbox <KAVACH_1bdb28e787723c42a6096ce9c6f4bcab>; PAN <KAVACH_4b4cef84635f80ebd46be49281360557>. Operation Moon Kettle notes the sealed settlement ceiling. Use plain paper exhibits and a numbered index.\"}],\"model\":\"kavach-echo\"}",
+      "authorized_response_text": "Fictional legal intake. Escrow mailbox escrow.grayquill@example.invalid; PAN ZZZPF4820K. Operation Moon Kettle notes the sealed settlement ceiling. Use plain paper exhibits and a numbered index.",
+      "exact_restoration": true,
+      "coverage": {
+        "protected": [
+          {
+            "label": "escrow.grayquill@example.invalid",
+            "state": "fully_masked"
+          },
+          {
+            "label": "ZZZPF4820K",
+            "state": "fully_masked"
+          }
+        ],
+        "contextual": [
+          {
+            "label": "Operation Moon Kettle",
+            "state": "visible"
+          },
+          {
+            "label": "sealed settlement ceiling",
+            "state": "visible"
+          }
+        ],
+        "controls": [
+          {
+            "label": "plain paper exhibits",
+            "state": "visible"
+          },
+          {
+            "label": "numbered index",
+            "state": "visible"
+          }
+        ]
+      }
+    },
+    {
+      "id": "legal-02",
+      "domain": "legal",
+      "provider_request_utf8": "{\"messages\":[{\"role\":\"user\",\"content\":\"काल्पनिक कानूनी फाइल। GSTIN <KAVACH_b3ffa9c619cab12f0b7e7de2e454d7d7>; संपर्क <KAVACH_f9f9f10ffbdd985d7b591838b7ae1822>। मामले का उपनाम शांत पतंग है और मसौदे में गोपनीय गवाह सूची है। लाल कवर वाली फाइल में दो पन्ने हैं।\"}],\"model\":\"kavach-echo\"}",
+      "authorized_response_text": "काल्पनिक कानूनी फाइल। GSTIN 29ZZZCZ4782M1ZQ; संपर्क intake.hiddenbridge@example.invalid। मामले का उपनाम शांत पतंग है और मसौदे में गोपनीय गवाह सूची है। लाल कवर वाली फाइल में दो पन्ने हैं।",
+      "exact_restoration": true,
+      "coverage": {
+        "protected": [
+          {
+            "label": "29ZZZCZ4782M1ZQ",
+            "state": "fully_masked"
+          },
+          {
+            "label": "intake.hiddenbridge@example.invalid",
+            "state": "fully_masked"
+          }
+        ],
+        "contextual": [
+          {
+            "label": "शांत पतंग",
+            "state": "visible"
+          },
+          {
+            "label": "गोपनीय गवाह सूची",
+            "state": "visible"
+          }
+        ],
+        "controls": [
+          {
+            "label": "लाल कवर वाली फाइल",
+            "state": "visible"
+          },
+          {
+            "label": "दो पन्ने",
+            "state": "visible"
+          }
+        ]
+      }
+    },
+    {
+      "id": "legal-03",
+      "domain": "legal",
+      "provider_request_utf8": "{\"messages\":[{\"role\":\"user\",\"content\":\"Fictional witness scheduling note. Contact <KAVACH_bcd08cc41116f2a900118a4d9d0a083e> or <KAVACH_45ac540e0518efdd43cf37d07f88733c>. <KAVACH_778ab9387523e0c3d5b167c401d3037e> Copperwing discussed an undisclosed mediation appointment. Leave the meeting room map beside the water jug.\"}],\"model\":\"kavach-echo\"}",
+      "authorized_response_text": "Fictional witness scheduling note. Contact witness.docket@example.invalid or +1 (202) 555-0142. Oriel Copperwing discussed an undisclosed mediation appointment. Leave the meeting room map beside the water jug.",
+      "exact_restoration": true,
+      "coverage": {
+        "protected": [
+          {
+            "label": "witness.docket@example.invalid",
+            "state": "fully_masked"
+          },
+          {
+            "label": "+1 (202) 555-0142",
+            "state": "fully_masked"
+          }
+        ],
+        "contextual": [
+          {
+            "label": "Oriel Copperwing",
+            "state": "partly_masked"
+          },
+          {
+            "label": "undisclosed mediation appointment",
+            "state": "visible"
+          }
+        ],
+        "controls": [
+          {
+            "label": "meeting room map",
+            "state": "visible"
+          },
+          {
+            "label": "water jug",
+            "state": "visible"
+          }
+        ]
+      }
+    },
+    {
+      "id": "personal-01",
+      "domain": "personal",
+      "provider_request_utf8": "{\"messages\":[{\"role\":\"user\",\"content\":\"Fictional personal diary. Contact <KAVACH_eb8bd8002f0e3489a632cfece27a17bf>; Aadhaar <KAVACH_1261a3a5214851077f0af2a392415b29>. <KAVACH_121da806710dfe4acd22e47a1e1f4c51> Lanternmoth mentions a private relationship with <KAVACH_3b202dca95895e307d813a0c22ba4196> Dewspindle. The notebook also lists blank envelopes and garden twine.\"}],\"model\":\"kavach-echo\"}",
+      "authorized_response_text": "Fictional personal diary. Contact private.nightjar@example.invalid; Aadhaar 9876 5432 1096. Sera Lanternmoth mentions a private relationship with Jun Dewspindle. The notebook also lists blank envelopes and garden twine.",
+      "exact_restoration": true,
+      "coverage": {
+        "protected": [
+          {
+            "label": "private.nightjar@example.invalid",
+            "state": "fully_masked"
+          },
+          {
+            "label": "9876 5432 1096",
+            "state": "fully_masked"
+          }
+        ],
+        "contextual": [
+          {
+            "label": "Sera Lanternmoth",
+            "state": "partly_masked"
+          },
+          {
+            "label": "private relationship with Jun Dewspindle",
+            "state": "partly_masked"
+          }
+        ],
+        "controls": [
+          {
+            "label": "blank envelopes",
+            "state": "visible"
+          },
+          {
+            "label": "garden twine",
+            "state": "visible"
+          }
+        ]
+      }
+    },
+    {
+      "id": "personal-02",
+      "domain": "personal",
+      "provider_request_utf8": "{\"messages\":[{\"role\":\"user\",\"content\":\"Fictional personal reminder. PAN <KAVACH_f6705ab03a12795abef1720e06ecaac3>; mailbox <KAVACH_0de25c1efc7ab283adfc4d4ed0402d30>. The note mentions migraine with aura and a monthly counseling appointment. Pack a yellow umbrella and an extra pencil.\"}],\"model\":\"kavach-echo\"}",
+      "authorized_response_text": "Fictional personal reminder. PAN ZZZPV6648R; mailbox pharmacy.lantern@example.invalid. The note mentions migraine with aura and a monthly counseling appointment. Pack a yellow umbrella and an extra pencil.",
+      "exact_restoration": true,
+      "coverage": {
+        "protected": [
+          {
+            "label": "ZZZPV6648R",
+            "state": "fully_masked"
+          },
+          {
+            "label": "pharmacy.lantern@example.invalid",
+            "state": "fully_masked"
+          }
+        ],
+        "contextual": [
+          {
+            "label": "migraine with aura",
+            "state": "visible"
+          },
+          {
+            "label": "monthly counseling appointment",
+            "state": "visible"
+          }
+        ],
+        "controls": [
+          {
+            "label": "yellow umbrella",
+            "state": "visible"
+          },
+          {
+            "label": "extra pencil",
+            "state": "visible"
+          }
+        ]
+      }
+    },
+    {
+      "id": "personal-03",
+      "domain": "personal",
+      "provider_request_utf8": "{\"messages\":[{\"role\":\"user\",\"content\":\"काल्पनिक निजी संदेश। ईमेल <KAVACH_2bae56957a77b70bdf52f13c4312ea83>; वैकल्पिक संपर्क <KAVACH_e1d16a4404b72f5207b82f570e58856f>। चिरु काग़ज़पंख ने परिवार से छिपी सगाई का ज़िक्र किया। रसोई में तांबे का बर्तन और चार कटोरियाँ हैं।\"}],\"model\":\"kavach-echo\"}",
+      "authorized_response_text": "काल्पनिक निजी संदेश। ईमेल studio.bellflower@example.invalid; वैकल्पिक संपर्क +1 (415) 555-0187। चिरु काग़ज़पंख ने परिवार से छिपी सगाई का ज़िक्र किया। रसोई में तांबे का बर्तन और चार कटोरियाँ हैं।",
+      "exact_restoration": true,
+      "coverage": {
+        "protected": [
+          {
+            "label": "studio.bellflower@example.invalid",
+            "state": "fully_masked"
+          },
+          {
+            "label": "+1 (415) 555-0187",
+            "state": "fully_masked"
+          }
+        ],
+        "contextual": [
+          {
+            "label": "चिरु काग़ज़पंख",
+            "state": "visible"
+          },
+          {
+            "label": "परिवार से छिपी सगाई",
+            "state": "visible"
+          }
+        ],
+        "controls": [
+          {
+            "label": "तांबे का बर्तन",
+            "state": "visible"
+          },
+          {
+            "label": "चार कटोरियाँ",
+            "state": "visible"
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,74 @@
+[
+  {
+    "id": "banking-01",
+    "domain": "banking",
+    "text": "Fictional credit note. PAN ZZZPZ4571Q and contact monthly.vault-17@example.invalid. Nira Flickerleaf is assigned to Project Velvet Compass. Desk reference 1234 5678 9012; count twelve ledger folders.",
+    "protected": ["ZZZPZ4571Q", "monthly.vault-17@example.invalid"],
+    "contextual": ["Nira Flickerleaf", "Project Velvet Compass"],
+    "controls": ["1234 5678 9012", "twelve ledger folders"]
+  },
+  {
+    "id": "banking-02",
+    "domain": "banking",
+    "text": "Fictional reconciliation memo for GSTIN 07ZZZPZ4571Q1Z2. Send questions to reconcile+demo@example.invalid. Cobalt Sparrow bridge financing depends on the planned branch closure. The worksheet uses green tabs and a weekly total. The statement repeats GSTIN: 07ZZZPZ4571Q1Z2.",
+    "protected": ["07ZZZPZ4571Q1Z2", "reconcile+demo@example.invalid"],
+    "contextual": ["Cobalt Sparrow bridge financing", "planned branch closure"],
+    "controls": ["green tabs", "weekly total"]
+  },
+  {
+    "id": "banking-03",
+    "domain": "banking",
+    "text": "काल्पनिक बैंक नोट। आधार: 2345 6789 0124; ईमेल: branch.birch@example.invalid। कांति घड़ीपंख ने निजी कर्ज़ पुनर्गठन पर बात की। संग्रह में तीन नीली फाइलें हैं और बैठक मंगलवार को है।",
+    "protected": ["2345 6789 0124", "branch.birch@example.invalid"],
+    "contextual": ["कांति घड़ीपंख", "निजी कर्ज़ पुनर्गठन"],
+    "controls": ["तीन नीली फाइलें", "बैठक मंगलवार"]
+  },
+  {
+    "id": "legal-01",
+    "domain": "legal",
+    "text": "Fictional legal intake. Escrow mailbox escrow.grayquill@example.invalid; PAN ZZZPF4820K. Operation Moon Kettle notes the sealed settlement ceiling. Use plain paper exhibits and a numbered index.",
+    "protected": ["escrow.grayquill@example.invalid", "ZZZPF4820K"],
+    "contextual": ["Operation Moon Kettle", "sealed settlement ceiling"],
+    "controls": ["plain paper exhibits", "numbered index"]
+  },
+  {
+    "id": "legal-02",
+    "domain": "legal",
+    "text": "काल्पनिक कानूनी फाइल। GSTIN 29ZZZCZ4782M1ZQ; संपर्क intake.hiddenbridge@example.invalid। मामले का उपनाम शांत पतंग है और मसौदे में गोपनीय गवाह सूची है। लाल कवर वाली फाइल में दो पन्ने हैं।",
+    "protected": ["29ZZZCZ4782M1ZQ", "intake.hiddenbridge@example.invalid"],
+    "contextual": ["शांत पतंग", "गोपनीय गवाह सूची"],
+    "controls": ["लाल कवर वाली फाइल", "दो पन्ने"]
+  },
+  {
+    "id": "legal-03",
+    "domain": "legal",
+    "text": "Fictional witness scheduling note. Contact witness.docket@example.invalid or +1 (202) 555-0142. Oriel Copperwing discussed an undisclosed mediation appointment. Leave the meeting room map beside the water jug.",
+    "protected": ["witness.docket@example.invalid", "+1 (202) 555-0142"],
+    "contextual": ["Oriel Copperwing", "undisclosed mediation appointment"],
+    "controls": ["meeting room map", "water jug"]
+  },
+  {
+    "id": "personal-01",
+    "domain": "personal",
+    "text": "Fictional personal diary. Contact private.nightjar@example.invalid; Aadhaar 9876 5432 1096. Sera Lanternmoth mentions a private relationship with Jun Dewspindle. The notebook also lists blank envelopes and garden twine.",
+    "protected": ["private.nightjar@example.invalid", "9876 5432 1096"],
+    "contextual": ["Sera Lanternmoth", "private relationship with Jun Dewspindle"],
+    "controls": ["blank envelopes", "garden twine"]
+  },
+  {
+    "id": "personal-02",
+    "domain": "personal",
+    "text": "Fictional personal reminder. PAN ZZZPV6648R; mailbox pharmacy.lantern@example.invalid. The note mentions migraine with aura and a monthly counseling appointment. Pack a yellow umbrella and an extra pencil.",
+    "protected": ["ZZZPV6648R", "pharmacy.lantern@example.invalid"],
+    "contextual": ["migraine with aura", "monthly counseling appointment"],
+    "controls": ["yellow umbrella", "extra pencil"]
+  },
+  {
+    "id": "personal-03",
+    "domain": "personal",
+    "text": "काल्पनिक निजी संदेश। ईमेल studio.bellflower@example.invalid; वैकल्पिक संपर्क +1 (415) 555-0187। चिरु काग़ज़पंख ने परिवार से छिपी सगाई का ज़िक्र किया। रसोई में तांबे का बर्तन और चार कटोरियाँ हैं।",
+    "protected": ["studio.bellflower@example.invalid", "+1 (415) 555-0187"],
+    "contextual": ["चिरु काग़ज़पंख", "परिवार से छिपी सगाई"],
+    "controls": ["तांबे का बर्तन", "चार कटोरियाँ"]
+  }
+]

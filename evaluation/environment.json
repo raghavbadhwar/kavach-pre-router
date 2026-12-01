@@ -1,0 +1,45 @@
+{
+  "corpus_sha256": "d609c1ac10d6b45bd545c57b403ca8b5f11de826e11c053414b1090f8730daea",
+  "direct_dependency_versions": {
+    "cryptography": "50.0.2",
+    "fastapi": "0.165.0",
+    "httpx": "0.29.0",
+    "maskflow-core": "0.8.3",
+    "maskflow-pack-india": "0.6.1",
+    "maskflow-pack-intl": "0.3.2",
+    "maskflow-sdk": "0.9.2",
+    "openai": "3.61.0",
+    "pypdf": "7.2.0",
+    "pytest": "9.2.0",
+    "python-multipart": "0.0.34",
+    "uvicorn": "0.55.0"
+  },
+  "fixture_provider": {
+    "implementation": "evaluation.synthetic_provider.fixture_provider",
+    "model": "kavach-echo",
+    "source_sha256": "daccb57ec44de5ffed02186c9147dd09568570704f5fb89f8d7170016ed39d7b",
+    "transport": "loopback HTTP"
+  },
+  "gateway_source_sha256": "40b1a54c5bb12fa562c17f18ce8b0b8ecd190d46fdf42e8b415fd95d8fd6a866",
+  "platform": {
+    "affinity_cpus": 5,
+    "architecture": "x86_64",
+    "cgroup_cpu": {
+      "cgroup_version": 2,
+      "period_us": 100000,
+      "quota_cpus": 4.0,
+      "quota_us": 400000
+    },
+    "logical_cpus": 5,
+    "os": "Linux"
+  },
+  "release_base_commit": "7cefd26d9a7366af3fc5712eb88871238033a8be",
+  "release_base_origin": "local_git",
+  "requirements_lock_sha256": "801356b0930f2c6f66321ac580ffdf23e4a76630e9dcee2ad439c2a3ba8a3a3d",
+  "runtime": {
+    "openssl": "OpenSSL 3.5.8 25 Aug 2026",
+    "python": "3.12.14",
+    "sqlite": "3.53.1"
+  },
+  "schema_version": 1
+}

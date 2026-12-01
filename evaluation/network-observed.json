@@ -1,0 +1,1 @@
+{"host_namespace": "net:[4026531833]", "isolated_namespace": "net:[4026532300]", "interfaces_up": ["lo"], "ipv4_routes": ["127.0.0.0/8", "127.0.0.1", "127.255.255.255"], "ipv6_routes": ["::1"], "non_loopback_tcp": {"192.0.2.1": "ENETUNREACH", "2001:db8::1": "ENETUNREACH"}}

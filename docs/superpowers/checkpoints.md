@@ -14,3 +14,7 @@ Use [the release goal](../../CLOUD_CODEX_GOAL.md) to resolve scope. The gateway 
 For each completed checkpoint, record the commit SHA, UTC date, exact commands and results, the tests and formats covered, and the next runnable command. Keep any provider capture limited to synthetic fixtures. The gateway CI runs the standalone commands. For the final two-repository check, run `python -m evaluation.demo --workbench /path/to/kavach` against the checked-out workbench commit.
 
 Assign the shared service wiring and dispatch policy to an integrator. After interfaces are established, keep persistence, protocol, file formats and workbench edits in their own worktrees. Review each change against the interface it consumes before integrating it. The release owner merges and deploys.
+
+## Offline privacy lab, 1 December 2026
+
+Gateway release base `7cefd26`, candidate gateway source `30f854d`. The offline wheel install, regression suite, isolated provider captures and fresh-matter benchmark are recorded in [the lab runbook](../../evaluation/LOCAL_LAB.md). Rerun the main evidence gate with `evaluation/disconnected.sh -m evaluation.privacy_replay --output my-capture.json` in the prepared archive. The scored baseline deliberately fails one structural occurrence. Full contextual coverage remains unachieved.
