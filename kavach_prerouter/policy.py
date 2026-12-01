@@ -10,6 +10,8 @@ from datetime import date
 from decimal import Decimal
 from pathlib import Path
 
+from . import event_facts
+
 
 TASKS = {
     ("banking", "affordability"): ("currency", "monthly_income", "existing_payment", "proposed_payment"),
@@ -681,7 +683,8 @@ def _operative_source(text: str, domain: str, required: tuple[str, ...]) -> str:
             roles = _role_cues(quoted, domain) + _role_cues(heading, domain)
             # An unattributed quotation may be disputed or informally reported.
             # It may not supply or silently contradict a decision-relevant fact.
-            if any(field in required for field, _ in roles) and (
+            if (any(field in required for field, _ in roles) or
+                    domain == "personal" and event_facts.EVENT_MENTION.search(quoted)) and (
                 _numeric_evidence(quoted) or SPELLED_QUANTITY.search(quoted) or UNCERTAIN.search(quoted)
             ):
                 raise ReviewRequired
@@ -691,26 +694,6 @@ def _operative_source(text: str, domain: str, required: tuple[str, ...]) -> str:
     if QUOTE_MARK.search(trailing):
         raise ReviewRequired
     return "".join((*parts, trailing))
-
-
-def _event_pair(segment: str, date_order: str | None) -> tuple[str, str] | None:
-    if not EVENT.search(segment):
-        return None
-    dates = list(DATE_VALUE.finditer(segment))
-    if not dates:
-        return None
-    times = list(EVENT_TIME.finditer(segment))
-    if not times:
-        return None
-    if len(dates) != 1 or len(times) != 1:
-        raise ReviewRequired
-    day, = dates
-    clock, = times
-    spans = sorted((day.span(), clock.span()))
-    rest = segment[:spans[0][0]] + segment[spans[0][1]:spans[1][0]] + segment[spans[1][1]:]
-    if _numeric_evidence(rest):
-        return None
-    return _literal_date(day, date_order), _literal_time(TIME_VALUE.fullmatch(clock.group()))
 
 
 def _background_requires_review(segment: str, domain: str) -> bool:
@@ -774,6 +757,7 @@ class Policy:
         content = {
             "parser_version": PARSER_VERSION,
             "parser_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
+            "event_facts_sha256": hashlib.sha256(Path(event_facts.__file__).read_bytes()).hexdigest(),
             "tasks": [(domain, task, TASKS[domain, task]) for domain, task in sorted(enabled)],
             "date_order": date_order,
             "public_reference": "single authenticated vault placeholder",
@@ -805,14 +789,17 @@ class Policy:
         private_block = False
         nonoperative_block = False
         end_of_clause = 0
+        event_context = False
         for start, end in ranges:
             if start and SCOPE_SPACE.search(source, end_of_clause, start):
                 private_block = False
                 nonoperative_block = False
+                event_context = False
             segment = _normalize(source[start:end]).strip(" \t\r,")
             if not segment:
                 continue
             end_of_clause = end
+            adjacent_event, event_context = event_context, False
             nonoperative = NONOPERATIVE_HEADING.match(segment)
             if nonoperative:
                 nonoperative_block = True
@@ -838,13 +825,28 @@ class Policy:
                 continue
             if UNATTESTED_SOURCE.search(segment):
                 raise ReviewRequired
-            if domain == "personal" and PERSONAL_METADATA.search(segment):
+            if domain == "personal" and (
+                PERSONAL_METADATA.search(segment) or event_facts.EVENT_METADATA.search(segment)
+            ):
                 # A timestamp for recording a visit is outside the actual
                 # appointment event even when its literal type is identical.
                 continue
             clues = _role_cues(segment, domain)
+            event = {}
+            if domain == "personal":
+                event = event_facts.literals_in_event(
+                    segment, DATE_VALUE, TIME_VALUE, DURATION, continued=adjacent_event,
+                )
+                if event and not any(field in required for field in event):
+                    continue
+                if event_facts.ANAPHOR.search(segment):
+                    if "duration_minutes" in required and "duration_minutes" not in event:
+                        raise ReviewRequired
+                    if "duration_minutes" not in required:
+                        continue
             real_selection = any(field in required for field, _ in clues) or (
-                domain == "personal" and EVENT.search(segment) and EVENT_TIME.search(segment)
+                event
+                or (domain == "personal" and EVENT.search(segment) and EVENT_TIME.search(segment))
             )
             if not real_selection:
                 if not clues and _background_requires_review(segment, domain):
@@ -854,23 +856,31 @@ class Policy:
                 "?" in segment or UNCERTAIN.search(segment)
                 or OTHER_SUBJECT.search(segment)
                 or FOREIGN_CURRENCY.search(segment)
-                or (domain == "personal" and OTHER_TIME_ZONE.search(segment))
+                or (domain == "personal" and (OTHER_TIME_ZONE.search(segment)
+                    or event_facts.TENTATIVE_EVENT.search(segment) or event_facts.OTHER_EVENT.search(segment)))
                 or (domain == "legal" and any(field == "filing_date" for field, _ in clues)
                     and PENDING_FILING.search(segment))
             ):
                 raise ReviewRequired
-            if _is_header(segment, clues):
+            if not event and _is_header(segment, clues):
                 continue
             fields = set()
-            pair = _event_pair(segment, self.date_order) if domain == "personal" else None
-            if pair:
-                for field, value in zip(("appointment_date", "start_time"), pair):
-                    _record(values, field, value)
+            if domain == "personal" and not event and DATE_VALUE.search(segment) and EVENT_TIME.search(segment):
+                role_fields = {field for field, _ in clues}
+                if not {"appointment_date", "start_time"} <= role_fields:
+                    raise ReviewRequired
+            for field, match in event.items():
+                if field in required:
+                    _claim(values, field, match, self.date_order)
                     fields.add(field)
             for index, (field, clue) in enumerate(clues):
                 name = clue.group().casefold()
-                if field not in required or (pair and field in ("appointment_date", "start_time")):
+                if field not in required or field in event:
                     continue
+                if domain == "personal" and event_facts.unbound_role(
+                    name, segment[:clue.start()], continued=adjacent_event or "appointment_date" in values,
+                ):
+                    raise ReviewRequired
                 guard = ROLE_REQUIREMENTS.get(name)
                 if guard and not guard.search(segment):
                     raise ReviewRequired
@@ -881,6 +891,7 @@ class Policy:
                 ))
             for field in fields:
                 evidence.setdefault(field, []).append((start, end))
+            event_context = domain == "personal" and {"appointment_date", "start_time"} <= fields
         if not set(required) <= values.keys():
             raise ReviewRequired
         if domain == "banking" and task == "affordability" and not values["monthly_income"]:

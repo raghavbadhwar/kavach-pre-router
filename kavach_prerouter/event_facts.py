@@ -1,0 +1,140 @@
+"""Locate typed values bound to an operative personal appointment."""
+
+import re
+
+
+# These tokens are generated locally after typed literal matching. They are
+# forbidden as input characters by the policy's control-character check.
+DAY, CLOCK, LENGTH = "\x02", "\x03", "\x04"
+EVENT_NAME = r"(?:appointment|consultation|visit|reservation|session|meeting|slot|मुलाकात|अपॉइंटमेंट|भेंट|सत्र|वार्ता|बैठक|कार्यक्रम)"
+SUBJECT = rf"(?:(?:the|my|our|your|this|actual|confirmed|agreed|current|यह|मेरी|मेरा|हमारी|तय)\s+){{0,3}}{EVENT_NAME}"
+_EN_STATE = r"(?:is\s+(?:confirmed|booked|scheduled|set|fixed|arranged|agreed)|(?:confirmed|booked|scheduled|set)|is|will\s+(?:start|begin|take place)|starts?|begins?|takes place)"
+_HI_STATE = r"(?:(?:तय|निश्चित|निर्धारित|पक्की|पक्का)\s+(?:है|हुई|हुआ)|(?:शुरू|आरंभ|प्रारंभ)\s+(?:होगी|होगा|है)|(?:होगी|होगा|है))"
+_AT_CLOCK = rf"(?:(?:at|from|को|पर)\s+)?{CLOCK}(?:\s+(?:local time|बजे))?"
+_ON_DAY = rf"(?:(?:on|for)\s+)?{DAY}(?:\s+को)?"
+_DATE_AND_TIME = rf"{_ON_DAY}(?:\s*,\s*|\s+){_AT_CLOCK}"
+_TIME_AND_DATE = rf"{_AT_CLOCK}\s+(?:on|को)\s+{DAY}(?:\s+को)?"
+_LENGTH = (
+    rf"(?:\s*,?\s+(?:(?:and\s+)?(?:(?:the\s+)?session\s+)?(?:lasts?|runs?)\s+(?:for\s+)?"
+    rf"|for\s+|की\s+अवधि\s+){LENGTH}(?:\s+है)?)?"
+)
+_AUTHENTICATED_EVENT = re.compile(
+    rf"(?:"
+    rf"{SUBJECT}\s+{_EN_STATE}\s+(?:{_DATE_AND_TIME}|{_TIME_AND_DATE})"
+    rf"|{_TIME_AND_DATE}\s*,?\s+{SUBJECT}\s+(?:{_EN_STATE}|{_HI_STATE})"
+    rf"|{_DATE_AND_TIME}\s*,?\s+{SUBJECT}\s+(?:{_EN_STATE}|{_HI_STATE})"
+    rf"|{_DATE_AND_TIME}\s+is\s+{SUBJECT}(?:\s+slot)?"
+    rf"|{_ON_DAY}\s+की\s+{SUBJECT}\s+(?:{_EN_STATE}|{_HI_STATE})\s+{_AT_CLOCK}"
+    rf"|{SUBJECT}\s+(?:की\s+)?{_DATE_AND_TIME}\s+(?:{_HI_STATE}|{_EN_STATE})"
+    rf"|{SUBJECT}\s*(?:[:=–—])\s*{_DATE_AND_TIME}"
+    rf"|{SUBJECT}\s+{_DATE_AND_TIME}"
+    rf"){_LENGTH}",
+    re.IGNORECASE,
+)
+_EVENT_LENGTH = re.compile(
+    rf"(?:{SUBJECT}\s+(?:(?:will\s+)?(?:lasts?|runs?)(?:\s+for)?|"
+    rf"(?:has\s+a\s+)?(?:length|duration)\s+(?:is|of))\s+{LENGTH}"
+    rf"|{SUBJECT}\s+{LENGTH}\s+(?:चलेगी|चलेगा)"
+    rf"|(?:the\s+)?(?:office|clinic)\s+allocated\s+(?:an?\s+)?{LENGTH}\s+slot"
+    rf"|{LENGTH}\s+(?:is|was)\s+(?:the\s+)?(?:duration|length)\s+(?:of|for)\s+{SUBJECT})",
+    re.IGNORECASE,
+)
+_EVENT_DATE = re.compile(
+    rf"(?:{SUBJECT}\s+(?:date|(?:की\s+)?(?:तारीख|तिथि|दिनांक))\s*"
+    rf"(?:(?::|=)\s*|(?:(?:has been|is|was)\s+)?(?:(?:set|fixed|confirmed)\s+(?:to|as|for)\s+)?)"
+    rf"{DAY}(?:\s+(?:दर्ज\s+)?है)?"
+    rf"|{DAY}\s+(?:is|was)\s+{SUBJECT}\s+date)",
+    re.IGNORECASE,
+)
+_EVENT_TIME = re.compile(
+    rf"(?:{SUBJECT}\s+(?:{_EN_STATE}|{_HI_STATE})\s+{_AT_CLOCK}"
+    rf"|(?:{_AT_CLOCK}\s+{SUBJECT}|{SUBJECT}\s+{_AT_CLOCK})\s+"
+    rf"(?:starts?|begins?|{_HI_STATE}))",
+    re.IGNORECASE,
+)
+ANAPHOR = re.compile(
+    r"^(?:it\s+(?:(?:will|shall|may|might)\s+(?:(?:probably|likely|not)\s+)?)?(?:lasts?|runs?)\b"
+    r"|its\s+(?:length|duration)\b|(?:यह|वह)\s+[0-9]+\s+(?:मिनट|घंटे|घंटा))",
+    re.IGNORECASE,
+)
+_ANAPHOR_LENGTH = re.compile(
+    rf"(?:it\s+(?:will\s+)?(?:lasts?|runs?)(?:\s+for)?\s+{LENGTH}"
+    rf"|its\s+(?:length|duration)\s+is\s+{LENGTH}"
+    rf"|(?:यह|वह)\s+{LENGTH}\s+(?:चलेगी|चलेगा))",
+    re.IGNORECASE,
+)
+EVENT_MENTION = re.compile(rf"(?<![\w\u0900-\u0963]){EVENT_NAME}(?![\w\u0900-\u0963])", re.IGNORECASE)
+OTHER_EVENT = re.compile(
+    rf"\b(?:another|different|other|previous|earlier|unrelated)\s+{EVENT_NAME}\b"
+    rf"|(?:कोई\s+और|अन्य|दूसरी|दूसरा|पिछली|पिछला)\s+{EVENT_NAME}",
+    re.IGNORECASE,
+)
+_BARE_ROLE = re.compile(
+    r"(?:starts?|begins?|lasts?|time|arrival time|entry time|समय|शुरू\s+(?:होगी|होगा|होती है|होता है|है)"
+    r"|(?:आरंभ|प्रारंभ)\s+(?:होगी|होगा|होती है|होता है|है)|इसके लिए|समय लगेगा|minute slot|slot is reserved)",
+    re.IGNORECASE,
+)
+_EVENT_SUBJECT = re.compile(SUBJECT, re.IGNORECASE)
+EVENT_METADATA = re.compile(
+    rf"\b(?:birthday|date of birth|birth date|dob|timestamp|booking date|booking time)\b"
+    rf"|(?:{EVENT_NAME})\s+(?:reminder\s+(?:text|message)|form|invitation|record)\b"
+    rf"|\b(?:record|entry|request|form|confirmation)\s+(?:for|of|about)\s+{SUBJECT}\s+"
+    rf"(?:(?:was|is)\s+)?(?:entered|created|logged|recorded|updated|sent|received)\s+(?:on|at)\b"
+    rf"|जन्म(?:\s+(?:की|का))?\s+(?:तिथि|तारीख|समय)",
+    re.IGNORECASE,
+)
+TENTATIVE_EVENT = re.compile(
+    r"\b(?:plan(?:ned|ning)?|potential|possible|proposed|recommended|likely|await(?:ing|s)?|"
+    r"consider(?:ed|ing)?|unbooked|on hold|reported|suggested|requested)\b"
+    r"|(?:प्रस्तावित|संभावित|विचाराधीन|स्वीकृति\s+बाकी)",
+    re.IGNORECASE,
+)
+# Require a clock separator or a meridiem to avoid interpreting an
+# independent date component, identifier or duration as the clock.
+_CLOCK_LITERAL = re.compile(
+    r"(?<![\w:/-])(?:(?:सुबह|शाम|दोपहर)\s+[0-9]{1,2}(?::[0-9]{2})?"
+    r"|[0-9]{1,2}(?::[0-9]{2}(?:\s*(?:am|pm|सुबह|शाम|दोपहर)(?!\w))?"
+    r"|\s*(?:am|pm|सुबह|शाम|दोपहर)(?!\w)))(?![\w:/-])",
+    re.IGNORECASE,
+)
+
+
+def literals_in_event(
+    segment: str, date_pattern: re.Pattern, time_pattern: re.Pattern, duration_pattern: re.Pattern,
+    *, continued: bool,
+) -> dict[str, re.Match]:
+    """Find values in a clause with a complete affirmative event or duration structure."""
+    anaphor = ANAPHOR.search(segment)
+    if not EVENT_MENTION.search(segment) and not anaphor:
+        return {}
+    literals = [(day.start(), day.end(), DAY, day) for day in date_pattern.finditer(segment)]
+    literals.extend((length.start(), length.end(), LENGTH, length)
+                    for length in duration_pattern.finditer(segment) if length["unit"])
+    for clock in _CLOCK_LITERAL.finditer(segment):
+        value = time_pattern.fullmatch(segment, clock.start(), clock.end())
+        if value is not None:
+            literals.append((clock.start(), clock.end(), CLOCK, value))
+    fields = {DAY: "appointment_date", CLOCK: "start_time", LENGTH: "duration_minutes"}
+    facts = {}
+    pieces, offset = [], 0
+    for start, end, tag, value in sorted(literals, key=lambda item: item[0]):
+        field = fields[tag]
+        if start < offset or field in facts:
+            return {}
+        pieces.extend((segment[offset:start], tag))
+        facts[field] = value
+        offset = end
+    shape = "".join((*pieces, segment[offset:]))
+    if any(phrase.fullmatch(shape) for phrase in (_AUTHENTICATED_EVENT, _EVENT_DATE, _EVENT_TIME, _EVENT_LENGTH)):
+        return facts
+    if continued and anaphor and _ANAPHOR_LENGTH.fullmatch(shape):
+        return facts
+    return {}
+
+
+def unbound_role(role: str, prefix: str, *, continued: bool) -> bool:
+    """Generic predicates require an event subject or its adjacent context."""
+    if not _BARE_ROLE.fullmatch(role):
+        return False
+    actor = prefix.strip()
+    return not (_EVENT_SUBJECT.fullmatch(actor) or (not actor and continued))
