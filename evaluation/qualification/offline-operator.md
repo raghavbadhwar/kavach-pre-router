@@ -76,3 +76,24 @@ git worktree add --detach ../kavach-baseline 20cda8f979d8c93cfa42552ccd51187bd6b
 ```
 
 The public replay covers MaskFlow, the full gateway suite, routed disclosures, the officer workbench, recovery, interrupted upgrade and actual local inference with human approval. Independently run the blind comparison and continuous load measurement to establish the qualification score. [Blind evaluation](holdout_contract.md) · [Paired load measurement](load.md)
+
+## Deliver the archive and released evidence
+
+The runtime delivery command re-verifies the exact frozen candidate, the signed historical baseline, and the detached manifest before publishing them with the lifecycle observations. Use a new output directory. The runtime delivery contains the reproducible install artifact and its own checksums.
+
+```sh
+python -m evaluation.qualification.pack_delivery runtime \
+  --stage /path/to/lifecycle-output --destination /path/to/release \
+  --candidate-commit FROZEN_COMMIT --public-key /path/to/kavach-public.pem \
+  --classification qualification-candidate
+```
+
+After the independent reviewer releases the holdout and score, publish their exact bytes separately. The command checks the released holdout digest and complete capture manifests. An available fixture capture goes in its own file. Omit `--baseline-real-capture` when the matched real baseline is missing. The delivery manifest exposes that limitation and preserves the actual scorecard status.
+
+```sh
+python -m evaluation.qualification.pack_delivery blind \
+  --destination /path/to/release/blind --candidate-commit FROZEN_COMMIT \
+  --commitment /path/to/holdout_commitment-v2.json --released-holdout /path/to/released-holdout.json \
+  --candidate-capture /path/to/candidate-capture.json --score-report /path/to/score-report.json \
+  --baseline-real-capture /path/to/verified-matched-baseline.json
+```

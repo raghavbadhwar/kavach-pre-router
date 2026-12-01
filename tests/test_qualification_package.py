@@ -1,10 +1,11 @@
 import json
+import shutil
 import subprocess
 
 import httpx
 import pytest
 
-from evaluation.qualification import pack
+from evaluation.qualification import pack, pack_delivery
 from evaluation.qualification.egress import summarize_trace
 from evaluation.qualification.model import MODEL_NAME, record_model
 from evaluation.qualification.sign import generate_keypair
@@ -88,6 +89,67 @@ def test_bundle_reproducibility_fingerprint_and_tamper_detection(tmp_path, monke
     assert (extracted / "baseline/evaluation/harness.py").is_file()
     assert pack.verify_tree(extracted, public_key, trusted) == manifest
     assert not list(extracted.rglob("*.pem"))
+
+    stage = tmp_path / "lifecycle"
+    stage.mkdir()
+    shutil.copyfile(archive_a, stage / pack_delivery.ARCHIVE)
+    shutil.copytree(extracted, stage / "extracted")
+    install = {"candidate_commit": manifest["candidate_commit"], "verified_artifacts": 11,
+               "wheel_count": 1, "pip_check": "passed"}
+    (stage / "install.log").write_text("Synthetic CLI output\n" + json.dumps(install, indent=2) + "\n")
+    for phase in pack_delivery.PHASES:
+        pack_delivery.write_json(stage / f"{phase}-egress.json", {
+            "child_status": 0, "traced_processes_and_threads": 1,
+            "non_loopback_attempts": 0, "unresolved_destinations": 0,
+        })
+    for name in ("fixture-observed.json", "review-observed.json", "recovery-test.txt", "upgrade-observed.json",
+                 "openssl-verification.txt"):
+        (stage / name).write_text("synthetic\n")
+    monkeypatch.setattr(pack_delivery, "BASELINE_REVISION", manifest["baseline_commit"])
+    runtime_dir = tmp_path / "runtime"
+    result = pack_delivery.runtime(stage, runtime_dir, manifest["candidate_commit"], public_key, trusted,
+                                   "engineering-preview")
+    assert result["install"] == install
+    assert result["archive_sha256"] == pack.digest(archive_a)
+    subprocess.run(["sha256sum", "-c", "SHA256SUMS"], cwd=runtime_dir, check=True)
+
     (extracted / "source/README.md").write_text("unexpected content\n")
     with pytest.raises(ValueError, match="Artifact hash or size mismatch"):
         pack.verify_tree(extracted, public_key, trusted)
+
+
+def test_released_captures_publish_only_with_matching_scope_and_provenance(tmp_path):
+    holdout = tmp_path / "unsealed.json"
+    holdout.write_text("[fictional unit-test holdout bytes]\n")
+    commitment = tmp_path / "commitment.json"
+    candidate = tmp_path / "candidate.json"
+    fixture = tmp_path / "fixture.json"
+    score = tmp_path / "score.json"
+    public = tmp_path / "blind"
+    candidate_sha = "a" * 40
+    holdout_sha = pack.digest(holdout)
+    pack_delivery.write_json(commitment, {
+        "holdout_sha256": holdout_sha, "documents": 1, "paired_task_operations": 2,
+    })
+    pack_delivery.write_json(score, {"scorecard": {
+        "status": "failed", "score": 50.0, "all_required_targets_met": False, "blockers": {},
+    }})
+    rows = [{"case_id": "synthetic", "task": "one"}, {"case_id": "synthetic", "task": "two"}]
+    base = {"case_sha256": holdout_sha, "case_count": 1, "case_task_count": 2, "results": rows}
+    pack_delivery.write_json(candidate, {
+        **base, "source_commit": candidate_sha, "profile": "high-assurance", "model_requests": 1,
+        "model_provenance": pack_delivery.asset_records(),
+    })
+    pack_delivery.write_json(fixture, {
+        **base, "source_commit": pack.BASELINE_REVISION, "profile": "structural", "model_requests": None,
+        "model_provenance": None,
+    })
+    with pytest.raises(ValueError, match="expected pinned model"):
+        pack_delivery.blind(public, commitment, holdout, candidate, candidate_sha, score, baseline_real=fixture)
+    assert not public.exists()
+    delivery = pack_delivery.blind(public, commitment, holdout, candidate, candidate_sha, score,
+                                  baseline_fixture=fixture)
+    assert delivery["scorecard_status"] == "failed" and not delivery["real_baseline_supplied"]
+    assert not (public / "baseline-real-capture.json").exists()
+    assert (public / "baseline-fixture-capture.json").read_bytes() == fixture.read_bytes()
+    subprocess.run(["sha256sum", "-c", "SHA256SUMS"], cwd=public, check=True)
