@@ -1,0 +1,379 @@
+"""Authenticated caller scope, encrypted local storage and destination enforcement."""
+
+import base64
+import hmac
+import ipaddress
+import json
+import os
+import re
+import sqlite3
+import time
+from contextlib import closing, contextmanager
+from dataclasses import dataclass, field
+from pathlib import Path
+from urllib.parse import urlsplit
+
+import httpx
+from cryptography.exceptions import InvalidTag
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from maskflow_core import detect_patterns_only
+from maskflow_pack_india import load_recognizers as load_india_recognizers
+from maskflow_pack_intl import load_recognizers as load_intl_recognizers
+
+from .errors import GatewayError
+
+
+# The pinned packs register themselves once at import. No ambient config or model is loaded.
+load_india_recognizers()
+load_intl_recognizers()
+
+POLICIES = frozenset({"ONPREM_ONLY", "CLOUD_ALLOWED"})
+TOKEN_PREFIX = "<KAVACH_"
+TOKEN = re.compile(r"<KAVACH_[0-9a-f]{32}>")
+SCOPE_LABEL = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}")
+BASE64URL = re.compile(r"[a-zA-Z0-9_-]+")
+FILE_PATH = re.compile(r"/v1/files/[a-zA-Z0-9_-]{1,128}(?:/content)?")
+LOCAL_ROUTES = {
+    ("GET", "/v1/models"),
+    ("POST", "/v1/chat/completions"),
+    ("POST", "/v1/responses"),
+    ("POST", "/v1/embeddings"),
+    ("POST", "/v1/files"),
+}
+ADVISER_ROUTES = {
+    "local-structured": "/api/generate",
+    "local-decider": "/v1/decisions",
+    "synthetic-external": "/v1/decisions",
+}
+
+
+@dataclass(frozen=True, slots=True)
+class Scope:
+    tenant: str
+    matter: str
+    session: str
+    policy: str = "ONPREM_ONLY"
+    adviser: bool = False
+    synthetic: bool = False
+    exp: int | None = field(default=None, compare=False, repr=False)
+
+
+def _now() -> int:
+    return int(time.time())
+
+
+def _json(value) -> bytes:
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode("utf-8")
+
+
+def _mac(key: bytes, value: bytes) -> bytes:
+    return hmac.digest(key, value, "sha256")
+
+
+def _b64(value: bytes) -> str:
+    return base64.urlsafe_b64encode(value).rstrip(b"=").decode("ascii")
+
+
+def _unb64(value: str) -> bytes:
+    if BASE64URL.fullmatch(value) is None:
+        raise ValueError
+    result = base64.urlsafe_b64decode(value + "=" * (-len(value) % 4))
+    if _b64(result) != value:
+        raise ValueError
+    return result
+
+
+def _unique_json(pairs) -> dict:
+    result = dict(pairs)
+    if len(result) != len(pairs):
+        raise ValueError
+    return result
+
+
+def _valid_scope(scope: Scope) -> bool:
+    return (
+        all(isinstance(value, str) and SCOPE_LABEL.fullmatch(value)
+            for value in (scope.tenant, scope.matter, scope.session))
+        and isinstance(scope.policy, str)
+        and scope.policy in POLICIES
+        and type(scope.adviser) is bool
+        and type(scope.synthetic) is bool
+        and (scope.exp is None or type(scope.exp) is int and scope.exp > _now())
+    )
+
+
+def issue_token(key: bytes, scope: Scope, ttl: int = 1800) -> str:
+    """Issue an HS256 bearer token for an authenticated local service caller."""
+    if len(key) != 32 or type(ttl) is not int or ttl < 1 or not _valid_scope(scope):
+        raise GatewayError(400, "invalid_scope")
+    exp = _now() + ttl
+    if scope.exp is not None:
+        exp = min(exp, scope.exp)
+    claims = {
+        "aud": "kavach-gateway",
+        "tenant": scope.tenant,
+        "matter": scope.matter,
+        "session": scope.session,
+        "exp": exp,
+        "policy": scope.policy,
+        "adviser": scope.adviser,
+        "synthetic": scope.synthetic,
+    }
+    header = _b64(b'{"alg":"HS256","typ":"JWT"}')
+    body = header + "." + _b64(_json(claims))
+    return body + "." + _b64(_mac(key, body.encode("ascii")))
+
+
+def authenticate(key: bytes, authorization: str | None) -> Scope:
+    """Validate one actual credential before deriving any caller scope."""
+    try:
+        if len(key) != 32 or not authorization or len(authorization) > 2048:
+            raise ValueError
+        scheme, token = authorization.split(" ", 1)
+        if scheme.lower() != "bearer":
+            raise ValueError
+        header, body, signature = token.split(".")
+        expected = _mac(key, f"{header}.{body}".encode("ascii"))
+        if not hmac.compare_digest(_unb64(signature), expected):
+            raise ValueError
+        settings = json.loads(_unb64(header).decode("utf-8"), object_pairs_hook=_unique_json)
+        if settings not in ({"alg": "HS256"}, {"alg": "HS256", "typ": "JWT"}):
+            raise ValueError
+        claims = json.loads(_unb64(body).decode("utf-8"), object_pairs_hook=_unique_json)
+        required = {"aud", "tenant", "matter", "session", "exp", "policy"}
+        if (not isinstance(claims, dict) or not required <= claims.keys()
+                or claims.keys() - required - {"adviser", "synthetic"}
+                or claims["aud"] != "kavach-gateway" or type(claims["exp"]) is not int):
+            raise ValueError
+        scope = Scope(claims["tenant"], claims["matter"], claims["session"], claims["policy"],
+                      claims.get("adviser", False), claims.get("synthetic", False), claims["exp"])
+        if not _valid_scope(scope):
+            raise ValueError
+        return scope
+    except (ValueError, RecursionError):
+        raise GatewayError(401, "invalid_credential") from None
+
+
+_SCHEMA = """
+CREATE TABLE IF NOT EXISTS vault_key (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    fingerprint BLOB NOT NULL
+);
+CREATE TABLE IF NOT EXISTS entries (
+    scope BLOB NOT NULL,
+    kind TEXT NOT NULL,
+    identifier TEXT NOT NULL,
+    lookup BLOB,
+    expires INTEGER NOT NULL,
+    ciphertext BLOB NOT NULL,
+    PRIMARY KEY (scope, kind, identifier),
+    UNIQUE (scope, kind, lookup)
+);
+CREATE INDEX IF NOT EXISTS entries_expires ON entries(expires);
+"""
+
+
+class Vault:
+    """Short SQLite transactions enforce scope, atomic identity, and expiry."""
+
+    def __init__(self, path: Path, key: bytes, ttl: int = 1800):
+        if len(key) != 32 or type(ttl) is not int or ttl < 1:
+            raise GatewayError(500, "invalid_vault_configuration")
+        self.path = Path(path)
+        self.ttl = ttl
+        self._cipher = AESGCM(_mac(key, b"kavach/v1/encryption"))
+        self._lookup_key = _mac(key, b"kavach/v1/lookup")
+        fingerprint = _mac(key, b"kavach/v1/key-verifier")
+        try:
+            self.path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            try:
+                descriptor = os.open(self.path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+            except FileExistsError:
+                pass
+            else:
+                os.close(descriptor)
+            if not self.path.is_file() or self.path.is_symlink():
+                raise OSError
+            if os.name == "posix" and self.path.stat().st_mode & 0o077:
+                raise OSError
+            with self._connection() as connection:
+                connection.executescript(_SCHEMA)
+                connection.execute("BEGIN IMMEDIATE")
+                connection.execute("INSERT OR IGNORE INTO vault_key VALUES (1, ?)", (fingerprint,))
+                actual, = connection.execute("SELECT fingerprint FROM vault_key WHERE id = 1").fetchone()
+                if not hmac.compare_digest(fingerprint, actual):
+                    raise GatewayError(500, "invalid_vault_key")
+        except OSError:
+            raise GatewayError(503, "vault_unavailable") from None
+
+    @contextmanager
+    def _connection(self):
+        try:
+            with closing(sqlite3.connect(self.path, timeout=5)) as connection, connection:
+                connection.execute("PRAGMA secure_delete = ON")
+                yield connection
+        except sqlite3.Error:
+            raise GatewayError(503, "vault_unavailable") from None
+
+    def _scope_key(self, scope: Scope) -> bytes:
+        if not _valid_scope(scope):
+            raise GatewayError(403, "scope_denied")
+        return _mac(self._lookup_key, _json(["scope", scope.tenant, scope.matter, scope.session]))
+
+    @staticmethod
+    def _aad(scope: bytes, kind: str, identifier: str, expires: int, lookup: bytes | None) -> bytes:
+        return _json([scope.hex(), kind, identifier, expires, lookup.hex() if lookup is not None else None])
+
+    def _persist(self, connection, scope: bytes, kind: str, identifier: str,
+                 value: bytes, expires: int, lookup: bytes | None = None) -> None:
+        nonce = os.urandom(12)
+        ciphertext = self._cipher.encrypt(nonce, value, self._aad(scope, kind, identifier, expires, lookup))
+        connection.execute("INSERT INTO entries VALUES (?, ?, ?, ?, ?, ?)",
+                           (scope, kind, identifier, lookup, expires, nonce + ciphertext))
+
+    def _retrieve(self, connection, scope: bytes, kind: str, identifier: str, now: int) -> bytes:
+        row = connection.execute(
+            "SELECT expires, lookup, ciphertext FROM entries "
+            "WHERE scope = ? AND kind = ? AND identifier = ? AND expires > ?",
+            (scope, kind, identifier, now),
+        ).fetchone()
+        if row is None:
+            raise GatewayError(404 if kind == "file" else 422,
+                               "file_not_found" if kind == "file" else "invalid_vault_token")
+        expires, lookup, packed = row
+        try:
+            return self._cipher.decrypt(packed[:12], packed[12:],
+                                        self._aad(scope, kind, identifier, expires, lookup))
+        except (InvalidTag, ValueError):
+            raise GatewayError(503, "vault_unavailable") from None
+
+    def mask(self, scope: Scope, text: str) -> str:
+        owner = self._scope_key(scope)
+        if TOKEN_PREFIX in text:
+            raise GatewayError(422, "reserved_placeholder")
+        spans = detect_patterns_only(text)
+        if not spans:
+            return text
+
+        parts, offset = [], 0
+        now = _now()
+        with self._connection() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            connection.execute("DELETE FROM entries WHERE expires <= ?", (now,))
+            for span in spans:
+                value = text[span.start:span.end].encode("utf-8")
+                lookup = _mac(self._lookup_key, owner + value)
+                row = connection.execute(
+                    "SELECT identifier FROM entries WHERE scope = ? AND kind = 'text' AND lookup = ?",
+                    (owner, lookup),
+                ).fetchone()
+                if row is None:
+                    token = TOKEN_PREFIX + os.urandom(16).hex() + ">"
+                    self._persist(connection, owner, "text", token, value, now + self.ttl, lookup)
+                else:
+                    token, = row
+                parts.extend((text[offset:span.start], token))
+                offset = span.end
+            parts.append(text[offset:])
+        return "".join(parts)
+
+    def restore(self, scope: Scope, text: str) -> str:
+        owner = self._scope_key(scope)
+        if TOKEN_PREFIX not in text:
+            return text
+        matches = tuple(TOKEN.finditer(text))
+        if text.count(TOKEN_PREFIX) != len(matches):
+            raise GatewayError(422, "invalid_vault_token")
+        now = _now()
+        with self._connection() as connection:
+            return TOKEN.sub(lambda match: self._retrieve(
+                connection, owner, "text", match.group(), now,
+            ).decode("utf-8"), text)
+
+    def put_file(self, scope: Scope, record: dict) -> str:
+        owner = self._scope_key(scope)
+        identifier = "file_" + os.urandom(16).hex()
+        now = _now()
+        with self._connection() as connection:
+            connection.execute("DELETE FROM entries WHERE expires <= ?", (now,))
+            self._persist(connection, owner, "file", identifier, _json(record), now + self.ttl)
+        return identifier
+
+    def get_file(self, scope: Scope, identifier: str) -> dict:
+        owner = self._scope_key(scope)
+        with self._connection() as connection:
+            content = self._retrieve(connection, owner, "file", identifier, _now())
+        return json.loads(content)
+
+
+def _loopback_origin(url: str | None) -> str | None:
+    if url is None:
+        return None
+    try:
+        if not url or any(character.isspace() for character in url):
+            raise ValueError
+        parts = urlsplit(url)
+        if (parts.scheme not in ("http", "https") or not parts.hostname
+                or parts.username is not None or parts.password is not None
+                or parts.path not in ("", "/") or "?" in url or "#" in url):
+            raise ValueError
+        address = ipaddress.ip_address(parts.hostname)
+        if not address.is_loopback or address.scope_id if isinstance(address, ipaddress.IPv6Address) else not address.is_loopback:
+            raise ValueError
+        if parts.port == 0:
+            raise ValueError
+        host = f"[{address}]" if isinstance(address, ipaddress.IPv6Address) else str(address)
+        port = f":{parts.port}" if parts.port is not None else ""
+        return f"{parts.scheme}://{host}{port}"
+    except ValueError:
+        raise GatewayError(500, "invalid_provider_origin") from None
+
+
+class Sender:
+    """One outbound attempt at a configured loopback endpoint after policy checks."""
+
+    def __init__(self, local_url: str, external_url: str | None = None,
+                 ollama_url: str | None = None, decider_url: str | None = None):
+        if local_url is None:
+            raise GatewayError(500, "invalid_provider_origin")
+        self._origins = {
+            "local": _loopback_origin(local_url),
+            "local-structured": _loopback_origin(ollama_url),
+            "local-decider": _loopback_origin(decider_url),
+            "synthetic-external": _loopback_origin(external_url),
+        }
+        self._client = httpx.AsyncClient(trust_env=False, follow_redirects=False, timeout=15.0)
+
+    async def request(self, scope: Scope, method: str, path: str, *, json=None,
+                      files=None, data=None, stream: bool = False, backend: str = "local") -> httpx.Response:
+        if not _valid_scope(scope):
+            raise GatewayError(403, "scope_denied")
+        if backend == "local":
+            if (method, path) not in LOCAL_ROUTES and not (method == "GET" and FILE_PATH.fullmatch(path)):
+                raise GatewayError(403, "destination_denied")
+        elif (not scope.adviser or method != "POST" or path != ADVISER_ROUTES.get(backend)
+              or files is not None or data is not None or stream):
+            raise GatewayError(403, "destination_denied")
+        if backend == "synthetic-external":
+            if scope.policy != "CLOUD_ALLOWED" or not scope.synthetic:
+                raise GatewayError(403, "destination_denied")
+            from .adviser import validate_decisions_payload
+
+            if not validate_decisions_payload(json):
+                raise GatewayError(403, "destination_denied")
+        origin = self._origins.get(backend)
+        if origin is None:
+            raise GatewayError(503, "provider_unavailable")
+
+        try:
+            request = self._client.build_request(method, origin + path, json=json, files=files, data=data)
+            response = await self._client.send(request, stream=stream)
+        except httpx.HTTPError:
+            raise GatewayError(503, "provider_unavailable") from None
+        if not response.is_success:
+            await response.aclose()
+            raise GatewayError(502, "provider_error")
+        return response
+
+    async def aclose(self) -> None:
+        await self._client.aclose()

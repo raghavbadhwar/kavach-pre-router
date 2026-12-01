@@ -1,0 +1,168 @@
+"""Unit and real-loopback checks for the authenticated vault and sender."""
+import asyncio
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
+from dataclasses import replace
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from threading import Thread
+import json
+import stat
+
+import pytest
+
+from evaluation.maskflow_smoke import synthetic_identifiers
+from kavach_prerouter import security
+from kavach_prerouter.errors import GatewayError
+from kavach_prerouter.security import Scope, Sender, Vault, authenticate, issue_token
+
+
+KEY = bytes(range(32))
+ALICE = Scope("tenant-a", "tender-8412", "shared-conversation")
+BOB = Scope("tenant-b", "tender-8412", "shared-conversation")
+CLOUD = replace(ALICE, policy="CLOUD_ALLOWED", adviser=True, synthetic=True)
+
+
+def test_bearer_authenticates_scoped_policy():
+    token = issue_token(KEY, CLOUD)
+    assert authenticate(KEY, f"Bearer {token}") == CLOUD
+    broken = token[: -len(token.split(".")[-1])] + "A" * 43
+    with pytest.raises(GatewayError):
+        authenticate(KEY, f"Bearer {broken}")
+    with pytest.raises(GatewayError):
+        authenticate(KEY, None)
+
+
+def test_expired_and_unknown_policy_credentials_are_denied(monkeypatch):
+    monkeypatch.setattr(security.time, "time", lambda: 9000)
+    token = issue_token(KEY, ALICE, ttl=2)
+    monkeypatch.setattr(security.time, "time", lambda: 9002)
+    with pytest.raises(GatewayError):
+        authenticate(KEY, f"Bearer {token}")
+    with pytest.raises(GatewayError):
+        issue_token(KEY, replace(ALICE, policy="UNKNOWN"))
+
+
+def test_masked_identifiers_round_trip_without_double_masking(tmp_path):
+    identifiers = synthetic_identifiers()
+    email = "accounts+demo@example.invalid"
+    aadhaar, gstin, pan = (identifiers[name] for name in ("AADHAAR", "GSTIN", "PAN"))
+    raw = f"Bids: {gstin}, {pan}; Aadhaar ({aadhaar}); contact {email}; repeat {pan}. Ref 001234567891."
+    vault = Vault(tmp_path / "vault.db", KEY)
+    masked = vault.mask(ALICE, raw)
+    assert masked.count("<KAVACH_") == 5
+    assert all(value not in masked for value in (*identifiers.values(), email))
+    assert "Ref 001234567891." in masked
+    assert vault.restore(ALICE, masked) == raw
+    with pytest.raises(GatewayError):
+        vault.mask(ALICE, masked)
+
+
+def test_reopening_vault_keeps_scope_matched_mappings_and_encrypts_rows(tmp_path):
+    path = tmp_path / "vault.db"
+    raw = "contracts@example.invalid"
+    vault = Vault(path, KEY)
+    token = vault.mask(ALICE, raw)
+    document = {"name": raw, "original": "Y29udHJhY3RzQGV4YW1wbGUuaW52YWxpZA=="}
+    file_id = vault.put_file(ALICE, document)
+    reopened = Vault(path, KEY)
+    assert reopened.restore(ALICE, token) == raw
+    assert reopened.mask(ALICE, raw) == token
+    assert reopened.get_file(ALICE, file_id) == document
+    with pytest.raises(GatewayError):
+        reopened.get_file(BOB, file_id)
+    with pytest.raises(GatewayError):
+        reopened.restore(BOB, token)
+    with pytest.raises(GatewayError):
+        Vault(path, bytes(reversed(KEY)))
+    for file in tmp_path.glob("vault.db*"):
+        stored = file.read_bytes()
+        assert raw.encode() not in stored
+        assert document["original"].encode() not in stored
+        assert KEY not in stored
+        assert stat.S_IMODE(file.stat().st_mode) == 0o600
+
+
+def test_concurrent_same_scope_deduplicates_and_shared_label_isolated(tmp_path):
+    path = tmp_path / "vault.db"
+    vault = Vault(path, KEY)
+    raw = "teams@example.invalid"
+    scopes = [ALICE, BOB] * 8
+    with ThreadPoolExecutor(max_workers=8) as executor:
+        tokens = list(executor.map(lambda scope: vault.mask(scope, raw), scopes))
+    assert len(set(tokens[::2])) == len(set(tokens[1::2])) == 1
+    assert tokens[0] != tokens[1]
+    with pytest.raises(GatewayError):
+        vault.restore(ALICE, tokens[1])
+
+
+def test_expiry_denies_restoration_and_rebinding_uses_new_token(tmp_path, monkeypatch):
+    monkeypatch.setattr(security.time, "time", lambda: 9000)
+    vault = Vault(tmp_path / "vault.db", KEY, ttl=1)
+    raw = "contracts@example.invalid"
+    token = vault.mask(ALICE, raw)
+    file_id = vault.put_file(ALICE, {"name": raw})
+    monkeypatch.setattr(security.time, "time", lambda: 9001)
+    with pytest.raises(GatewayError):
+        vault.restore(ALICE, token)
+    with pytest.raises(GatewayError):
+        vault.get_file(ALICE, file_id)
+    assert vault.mask(ALICE, raw) != token
+
+
+@contextmanager
+def listener(*, redirect=None):
+    attempts = []
+
+    class Provider(BaseHTTPRequestHandler):
+        def do_POST(self):
+            payload = self.rfile.read(int(self.headers.get("Content-Length", "0")))
+            attempts.append((self.path, payload))
+            self.send_response(307 if redirect else 200)
+            if redirect:
+                self.send_header("Location", redirect)
+            self.end_headers()
+            self.wfile.write(b"{}")
+
+        def log_message(self, *_args):
+            pass
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), Provider) as server:
+        worker = Thread(target=server.serve_forever, daemon=True)
+        worker.start()
+        try:
+            yield f"http://127.0.0.1:{server.server_port}", attempts
+        finally:
+            server.shutdown()
+            worker.join()
+
+
+def test_denied_scope_and_redirect_never_reach_the_second_listener():
+    async def check(local, external):
+        sender = Sender(local, external_url=external)
+        try:
+            with pytest.raises(GatewayError):
+                await sender.request(ALICE, "POST", "/v1/decisions", backend="synthetic-external", json={})
+            with pytest.raises(GatewayError):
+                await sender.request(replace(ALICE, policy="UNKNOWN"), "POST", "/v1/chat/completions", json={})
+            with pytest.raises(GatewayError):
+                await sender.request(ALICE, "POST", "/v1/chat/completions", json={"sample": True})
+        finally:
+            await sender.aclose()
+
+    with listener() as (external, external_attempts):
+        with listener(redirect=f"{external}/v1/decisions") as (local, local_attempts):
+            asyncio.run(check(local, external))
+        assert [(path, json.loads(body)) for path, body in local_attempts] == [
+            ("/v1/chat/completions", {"sample": True})
+        ]
+        assert external_attempts == []
+
+
+@pytest.mark.parametrize("origin", [
+    "https://example.invalid",
+    "http://localhost:9000",
+    "http://127.0.0.1:9000/custom",
+])
+def test_sender_rejects_unconfigured_origin_shapes(origin):
+    with pytest.raises(GatewayError):
+        Sender(origin)
