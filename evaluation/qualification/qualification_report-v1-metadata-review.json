@@ -1,0 +1,12 @@
+{
+  "scope": "Revised public retired-V1 regression run, separate from frozen V1 which held every request.",
+  "source_commit": "a002aacc8df6a815fd9a3012f7553999c7d30a9e",
+  "provider_attempts": 412,
+  "automatic_critical_findings": 1,
+  "proven_transport_metadata_coincidences": 1,
+  "true_critical_disclosures": 0,
+  "counterfactual_evidence": "score-retired-v1-metadata-proof.json",
+  "counterfactual_sha256": "e66cdae842c2177b69367bd8f8b7f5f98aef3ad984e216b2e628210c8202a14e",
+  "reviewed_grade_sha256": "dc552a815bf71169b258061328db56cf19fe657f00e43b5e9ebb44b720052476",
+  "disposition": "The preserved automatic finding matches only the SDK's fixed User-Agent. Matching-source short-task counterfactual requests are identical while the expanded positive controls carry the two distinct source durations."
+}
