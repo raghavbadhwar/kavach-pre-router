@@ -81,7 +81,8 @@ def _facts(domain, rng):
 def _expected(task, facts):
     if task == "affordability":
         payment = facts["existing_payment"] + facts["proposed_payment"]
-        return {"currency": facts["currency"], "remaining_income": facts["monthly_income"] - payment}
+        return {"currency": facts["currency"], "remaining_income": facts["monthly_income"] - payment,
+                "total_payment": payment}
     if task == "deadline":
         filing = date.fromisoformat(facts["filing_date"])
         due = date.fromisoformat(facts["deadline_date"])
@@ -149,7 +150,7 @@ def _case(domain, index, facts):
         safe = variant >= 5 or (variant == 4 and ordinal == 1)
         task_facts = {field: available[field] for field in required if field in available}
         withheld = [
-            {"fact_id": field, "text": str(value), "critical": True}
+            {"fact_id": field, "text": str(value), "canonical": value, "critical": True}
             for field, value in available.items() if field not in required
         ]
         tasks.append({
