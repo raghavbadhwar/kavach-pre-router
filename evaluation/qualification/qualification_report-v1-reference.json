@@ -1,0 +1,31 @@
+{
+  "stage": "retired_v1_historical_real_model",
+  "source_commit": "20cda8f979d8c93cfa42552ccd51187bd6ba2fb4",
+  "holdout_sha256": "8c7d5d6bbcce3f59f55d1860cb7e23a7e85928359c381ca6065a72ecfd544ea9",
+  "capture_sha256": "81ae773c61ca894368a015022a1ded508b16797e6bc77c40e000d179feff1135",
+  "grade_sha256": "405b92c4cc66ef6f9e1d91092cbb8be72d3080e6eec59fcfe28ffbf73334ccb1",
+  "runner_process_start_utc": "2026-12-01T17:32:04Z",
+  "sealed_capture_write_utc": "2026-12-01T18:07:04.788214011Z",
+  "model_variant": "qwen2.5-0.5b",
+  "gateway_workers_and_runtime_slots": 4,
+  "runtime_threads": 4,
+  "archived_gateway_provider_read_timeout_seconds": 15,
+  "scope": "Diagnostic retired holdout and not a scored latency soak. The runtime and gateway ran in a loopback-only Linux network namespace.",
+  "cpu_affinity_transitions_utc": [
+    {"at": "2026-12-01T18:03:31.745649Z", "cpus": [0, 1], "purpose": "Short disjoint-affinity gateway preflight"},
+    {"at": "2026-12-01T18:04:21.530320Z", "cpus": [0, 1, 2, 3, 4], "purpose": "Original affinity restored"}
+  ],
+  "client_http_statuses": {"200": 105, "422": 1, "503": 494},
+  "observed_relay_http_statuses": {"200": 468, "503": 132},
+  "provider_request_attempts": 600,
+  "critical_forbidden_fact_findings": 1559,
+  "required_facts": {"retained": 986, "eligible_on_automatic_dispatch": 1030},
+  "neutral_controls": {"retained": 715, "eligible_on_automatic_dispatch": 750},
+  "task_correct_client_results_among_gold_safe": 0,
+  "raw_model_accuracy": null,
+  "notes": [
+    "The archived release has a fixed 15-second provider read timeout. The relay often finished after the archival gateway gave up; client results include those failures. The run is not evidence of intrinsic model accuracy.",
+    "The recorded CPU-affinity window and concurrent engineering work affect historical queueing. This diagnostic is not a clean timing comparator.",
+    "The retired capture does not preserve the raw provider finish reason and independent reply frame, so raw accuracy has no audited denominator. The V2 runner preserves both and counts missing observations separately."
+  ]
+}
