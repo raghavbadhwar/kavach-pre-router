@@ -2,7 +2,7 @@
 
 Kavach is a local privacy gateway for banking, legal and personal records. The default high-assurance profile sends a task-specific subset of facts to a loopback provider. Requests with missing or ambiguous evidence enter local review. The structural compatibility profile masks recognized identifiers and restores them within an authenticated tenant, matter and session.
 
-The qualification lab includes a real CPU model, separate fictional development and evaluation data, an operator recovery drill and an independently scored release. [Qualification criteria](evaluation/qualification/scorecard.md) · [Signed offline installation](evaluation/qualification/offline-operator.md)
+The qualification lab includes a real CPU model, separate fictional development and evaluation data, an operator recovery drill and an independent release scorecard. [Qualification criteria](evaluation/qualification/scorecard.md) · [Signed offline installation](evaluation/qualification/offline-operator.md)
 
 ## Install and run the fictional demo
 
@@ -50,7 +50,7 @@ Set the origin and model allowlist to match your installed local provider. A cli
 
 The gateway starts one process by default. On Linux, `--workers 2` or `--workers 4` uses a Uvicorn supervisor and one shared admission limit (`KAVACH_MAX_IN_FLIGHT`, default 16) per launch. Run the supervisor with local storage for the temporary slot directory and the configured state databases. A killed worker releases its slots automatically. During saturation, incoming requests receive HTTP 429 with `Retry-After` and `GET /readyz` continues to check readiness.
 
-High assurance supports six closed tasks across the three domains. The server chooses the projection from the signed credential. An optional `KAVACH_POLICY_FILE` restricts the enabled tasks, for example `{"schema_version":1,"enabled":{"legal":["deadline"]}}`. Restart to activate the edited policy. Normal dispatch returns the provider result. A hold returns HTTP 202 and an opaque review ID. Keep the reviewer's credential separate from the submitter's credential. Inspected and approved bytes are bound to the destination, process policy version, matter and task. After an ambiguous delivery failure, inspect the audit trail and create a new review before another attempted send. [Task contract](evaluation/qualification/holdout_contract.md) · [Credential and recovery commands](evaluation/qualification/RECOVERY.md)
+High assurance supports six closed tasks across the three domains. The server chooses the projection from the signed credential. An optional `KAVACH_POLICY_FILE` restricts the enabled tasks, for example `{"schema_version":1,"enabled":{"legal":["deadline"]}}`. Restart to activate the edited policy. A completed single-text task includes the verification state described below. A hold returns HTTP 202 and an opaque review ID. Keep the reviewer's credential separate from the submitter's credential. Inspected and approved bytes are bound to the destination, process policy version, matter and task. After an ambiguous delivery failure, inspect the audit trail and create a new review before another attempted send. [Task contract](evaluation/qualification/holdout_contract.md) · [Credential and recovery commands](evaluation/qualification/RECOVERY.md)
 
 ```sh
 .venv/bin/python -m kavach_prerouter.reviewer --token-file reviewer.token "$review_id" inspect
@@ -73,8 +73,8 @@ For the existing workbench integration, explicitly set `KAVACH_PROFILE=structura
 | `POST /v1/chat/completions` | Text messages, function tools and results, JSON-schema response formats, owned file parts, streaming and non-streaming |
 | `POST /v1/responses` | Stateless text and message input, function calls and outputs, owned input files, streaming and non-streaming |
 | `POST /v1/embeddings` | One string or a batch of strings and validated provider vectors |
-| `GET /v1/models` | Provider list filtered to allowed model IDs |
-| `POST /v1/files` | Multipart UTF-8 text, Markdown, CSV, and text-based PDF up to 2 MiB. The provider gets masked text under `document.txt` |
+| `GET /v1/models` | High assurance lists the configured model IDs locally. Structural mode filters the provider’s model list to those IDs. |
+| `POST /v1/files` | Multipart UTF-8 text, Markdown, CSV, and text-based PDF up to 2 MiB. The provider gets task-specific facts in high assurance or masked text in structural mode under `document.txt` |
 | `GET /v1/files/{id}` and `/content` | Scoped metadata and exact original bytes from encrypted local storage, including during provider outage |
 | `POST /internal/v1/advice` | Workbench-authorized, closed verifier projection for a configured optional adviser |
 
