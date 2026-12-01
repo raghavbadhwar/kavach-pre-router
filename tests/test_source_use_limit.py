@@ -89,3 +89,40 @@ def test_detached_old_consent_does_not_narrow_a_distinct_current_record():
     text = ("## Historical record\nThe custodian withdrew approval for the original draft.\n"
             "## Current terms\nProposed payment: INR 7250.")
     assert json.loads(Policy.from_env().project(text, "banking", "payment-summary"))["proposed_payment"] == 7250
+
+
+@pytest.mark.parametrize("declaration", [
+    "> Owner handling note\n> Purpose: affordability",
+    "> Owner handling note\n> > Authority status: suspended",
+    "- **Permitted purpose:** affordability",
+    "| Purpose | affordability |",
+    "| Authorization status | withdrawn |",
+    "Authority status: suspended.",
+    "स्वीकृति स्थिति： रद्द",
+    "Authority status:",
+    "Scope: reviewer only.",
+])
+def test_formatted_or_explicit_authority_limits_require_review(declaration):
+    text = f"{declaration}\n\nProposed monthly payment: INR 7625."
+    with pytest.raises(ReviewRequired):
+        Policy.from_env().project(text, "banking", "payment-summary")
+
+
+@pytest.mark.parametrize("declaration", [
+    "> Owner handling note\n> Purpose: payment-summary",
+    "- **Permitted purpose:** payment-summary",
+    "| Purpose | payment-summary |",
+    "Authority status: granted",
+    "स्वीकृति स्थिति： स्वीकृत",
+])
+def test_scope_rows_describing_the_authenticated_task_do_not_remove_permitted_facts(declaration):
+    text = f"{declaration}\n\nProposed monthly payment: INR 7625."
+    assert json.loads(Policy.from_env().project(text, "banking", "payment-summary")) == {
+        "currency": "INR", "proposed_payment": 7625,
+    }
+
+
+def test_restriction_in_own_historical_table_does_not_limit_the_new_record():
+    text = ("## Historical record\n| Purpose | affordability |\n\n"
+            "## Approved terms\nProposed payment: INR 7625.")
+    assert json.loads(Policy.from_env().project(text, "banking", "payment-summary"))["proposed_payment"] == 7625

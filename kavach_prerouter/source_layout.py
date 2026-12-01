@@ -17,7 +17,7 @@ class UntrustedLayout(Exception):
     """A typed layout appears beneath a non-operative source heading."""
 
 
-def _label(match: re.Match, roles: Mapping[str, str]) -> tuple[str | None, list[int]]:
+def _label(match: re.Match, roles: Mapping[str, str], extra_label: Callable[[str], bool] | None) -> tuple[str | None, list[int]]:
     raw = match["label"]
     name = raw.strip()
     start = match.start("label") + len(raw) - len(raw.lstrip())
@@ -31,7 +31,10 @@ def _label(match: re.Match, roles: Mapping[str, str]) -> tuple[str | None, list[
             markup = [start, match.start("value")]
             name = name[2:].strip()
     key = unicodedata.normalize("NFC", name).casefold()
-    return roles.get(key), markup
+    field = roles.get(key)
+    if field is None and extra_label is not None and extra_label(name):
+        field = ""
+    return field, markup
 
 
 def normalize_labeled_layout(
@@ -39,6 +42,7 @@ def normalize_labeled_layout(
     *, nonoperative_heading: Callable[[str], bool],
     operative_heading: Callable[[str], bool],
     private_conflict: Callable[[str], bool],
+    extra_label: Callable[[str], bool] | None = None,
 ) -> str:
     """Recognize exact two-column rows, list labels, and adjacent scalar lines."""
     if "\n" not in text and "|" not in text and not any(mark in text for mark in ("*", "__", "：")):
@@ -85,7 +89,7 @@ def normalize_labeled_layout(
         claim = table or _LABEL_LINE.fullmatch(line)
         if claim is None:
             continue
-        field, markup = _label(claim, roles)
+        field, markup = _label(claim, roles, extra_label)
         if field is None:
             continue
         if len(line) > 256:
@@ -96,7 +100,7 @@ def normalize_labeled_layout(
         value = value.strip()
         # A named field with malformed or quoted data is still an assignment.
         # Retain the delimiter so the role parser must evaluate that claim.
-        if not table and not value and index + 1 < len(lines) and scalar(field, lines[index + 1].strip()):
+        if field and not table and not value and index + 1 < len(lines) and scalar(field, lines[index + 1].strip()):
             join.add(index)
         if not table and not markup and not claim["bullet"] and claim["separator"] == ":":
             continue

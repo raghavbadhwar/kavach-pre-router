@@ -58,14 +58,41 @@ _NONDECISION = re.compile(
 )
 # Explicit scope rows form a closed vocabulary. Unfamiliar recipients and
 # purposes require local review; a self-declared grant cannot expand a task.
-_SCOPE = re.compile(
-    r"^(?:(?:approved|authorized|authorised|allowed|permitted|intended|permissible|"
-    r"sole|data|source|processing|document)[ _-]+)?"
-    r"(?:usage|use|purpose|recipient|audience|consent|access|distribution)(?:[ _-]+(?:scope|status|restriction))?"
-    r"\s*[:=：–—]\s*(.*)$"
-    r"|^(?:(?:स्वीकृत|अधिकृत|अनुमत|निर्धारित)\s+)?(?:उद्देश्य|प्राप्तकर्ता|अनुमति|उपयोग|सहमति)"
-    r"\s*[:=：–—]\s*(.*)$", re.I,
+_SCOPE_LABEL = re.compile(
+    r"(?:(?:approved|authorized|authorised|allowed|permitted|intended|permissible|sole|"
+    r"data|source|processing|document|record|owner)[ _-]+)?"
+    r"(?:(?P<purpose>usage|use|purpose)|(?P<status>authority|authorization|authorisation|"
+    r"permission|consent|approval)|recipient|audience|access|distribution|scope)(?:[ _-]+(?:scope|status|restriction))?"
+    r"|(?:(?:स्वीकृत|अधिकृत|अनुमत|निर्धारित)\s+)?"
+    r"(?:(?P<hi_purpose>उद्देश्य|उपयोग)|(?P<hi_status>अनुमति|सहमति|स्वीकृति|प्राधिकरण)|प्राप्तकर्ता)"
+    r"(?:\s+(?:स्थिति|सीमा))?", re.I,
 )
+_SCOPE_SEPARATOR = re.compile(r"[:=：–—]")
+_QUOTE_LIST_PREFIX = re.compile(r"^(?:[ \t]*>[ \t]*)*(?:[-+*]|[0-9]{1,3}[.)])[ \t]+|^(?:[ \t]*>[ \t]*)+")
+_CONFIRMED_STATUS = frozenset({"approved", "granted", "confirmed", "स्वीकृत", "प्रदान की गई", "मंजूर"})
+
+
+def _scope_label(label):
+    return _SCOPE_LABEL.fullmatch(label.strip(" \t*_#"))
+
+
+def is_scope_label(label):
+    return _scope_label(label) is not None
+
+
+def _scope_row(clause):
+    if clause.startswith("|") and clause.endswith("|") and clause.count("|") == 3:
+        _, label, value, _ = clause.split("|")
+    else:
+        delimiter = _SCOPE_SEPARATOR.search(clause)
+        if not delimiter:
+            return None
+        label, value = clause[:delimiter.start()], clause[delimiter.end():]
+    kind = _scope_label(label)
+    if kind is not None:
+        return kind, value.strip(" \t*_").casefold()
+
+
 _INLINE_LIMIT = re.compile(
     r"\b(?:for|intended for|reserved for)\s+(?:[\w-]+\s+){1,5}(?:only|alone)\b"
     r"|\b(?:access|use|distribution|consent|permission)\s+(?:is\s+)?(?:restricted|limited|confined)\s+to\b"
@@ -91,18 +118,20 @@ def holds_use_limit(text, task, ancillary, *, whole_record_only=False):
     if whole_record_only and not _GLOBAL.search(text):
         return False
     for raw in _SPLIT.split(text):
-        clause = raw.strip(" \t\r#*_|")
+        clause = _QUOTE_LIST_PREFIX.sub("", raw).strip(" \t\r#*_")
         if not clause:
             continue
         if not clause.isascii():
             clause = unicodedata.normalize("NFC", clause)
         if (whole_record_only or _PRIVATE.match(clause) or ancillary(clause)) and not _GLOBAL.search(clause):
             continue
-        scope = _SCOPE.match(clause)
-        if scope:
-            purpose = (scope[1] or scope[2] or "").strip().casefold()
-            heading = clause[:scope.start(1) if scope[1] is not None else scope.start(2)]
-            if purpose != task or not re.search(r"purpose|उद्देश्य|(?:^|\s)use\s*[:=]", heading, re.I):
+        row = _scope_row(clause)
+        if row is not None:
+            kind, value = row
+            if kind["purpose"] or kind["hi_purpose"]:
+                if value != task:
+                    return True
+            elif not (kind["status"] or kind["hi_status"]) or value not in _CONFIRMED_STATUS:
                 return True
             continue
         if (_PERMISSION.search(clause) and (_USE.search(clause) or _OWNER.search(clause) or _SOURCE.search(clause))

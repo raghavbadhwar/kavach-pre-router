@@ -1073,6 +1073,7 @@ class Policy:
                 nonoperative_heading=_nonoperative_layout_heading,
                 operative_heading=lambda title: bool(OPERATIVE_HEADING.fullmatch(title.rstrip(":：=–—").strip())),
                 private_conflict=lambda line: _private_conflict(_normalize(line), domain, required),
+                extra_label=source_authority.is_scope_label,
             )
         except source_layout.UntrustedLayout:
             raise ReviewRequired from None
