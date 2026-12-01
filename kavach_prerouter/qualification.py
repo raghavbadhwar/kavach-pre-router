@@ -49,7 +49,11 @@ def task_text(text, scope, vault, policy):
     # The explicit reference is the only field carrying an auth-scoped token.
     # Read task facts from the local source before running structural detection
     # on the result, since an incidental detector match can erase a fact cue.
-    projection = policy.project(_REFERENCE.sub(protected_reference, text), scope.domain, scope.task)
+    # Both supported labels have a fixed spelling. The common ASCII path can
+    # skip a document-wide anchored search when the label is absent.
+    if not text.isascii() or "reference" in text.lower():
+        text = _REFERENCE.sub(protected_reference, text)
+    projection = policy.project(text, scope.domain, scope.task)
     fields = json.loads(projection)
     fields.pop("reference", None)
     if any(_protection_ranges(str(value)) for value in fields.values()):

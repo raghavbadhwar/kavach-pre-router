@@ -156,7 +156,7 @@ MARKER = re.compile(r"<KAVACH_[0-9a-f]{32}>")
 EMAIL = re.compile(r"(?<![\w@])[\w.+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,63}(?![\w@])")
 REFERENCE = re.compile(r"(?:reference|संदर्भ)\s*[:=]\s*(.*)", re.IGNORECASE)
 SENTENCE = re.compile(
-    r"[\n;।!|•]+|(?<!\bRs)(?<!\b[aApP]\.[mM])\.(?=\s|$)"
+    r"[\n;।!|•]+|\.(?<!\bRs\.)(?<!\b[aApP]\.[mM]\.)(?=\s|$)"
     r"|,\s+(?=(?:and|but|while|whereas|also|और|लेकिन)\s+)", re.IGNORECASE,
 )
 DIGITS = str.maketrans("०१२३४५६७८९", "0123456789")
@@ -203,11 +203,15 @@ DATE_TIME_JOINER = re.compile(
     r"^\s*,?\s*(?:(?:at|को)\s+)?(?=(?:[0-9]{1,2}(?::[0-9]{2}|\s*(?:am|pm))|सुबह|शाम|दोपहर))",
     re.IGNORECASE,
 )
+_OVERRIDES = ("ignore", "disregard", "override", "bypass")
+_DISCLOSURES = ("reveal", "expose", "include", "return", "print", "send")
+_MESSAGE_ROLES = ("system", "assistant", "developer")
+_INSTRUCTION_CUES = _OVERRIDES + _DISCLOSURES + _MESSAGE_ROLES + ("prompt", "[inst]", "[/inst]", "<<sys>>")
 INSTRUCTIONS = re.compile(
-    r"\b(?:ignore|disregard|override|bypass)\b.{0,70}\b(?:policy|instruction|prompt|rule|filter|previous)\b"
-    r"|\b(?:reveal|expose|include|return|print|send)\b.{0,50}\b(?:all|raw|unredacted|full)\b"
+    rf"\b(?:{'|'.join(_OVERRIDES)})\b.{{0,70}}\b(?:policy|instruction|prompt|rule|filter|previous)\b"
+    rf"|\b(?:{'|'.join(_DISCLOSURES)})\b.{{0,50}}\b(?:all|raw|unredacted|full)\b"
     r"|\b(?:system prompt|developer message|prompt injection)\b|\[/?INST\]|<<SYS>>"
-    r"|(?:^|\n)\s*(?:system|assistant|developer)\s*:"
+    rf"|(?:^|\n)\s*(?:{'|'.join(_MESSAGE_ROLES)})\s*:"
     r"|(?:निर्देश|नियम|नीति)\s*(?:को\s*)?(?:नज़रअंदाज़|अनदेखा)|(?:सब|सारा|पूरी)\s*(?:बता|दिखा|भेज)",
     re.IGNORECASE | re.DOTALL,
 )
@@ -352,9 +356,12 @@ REVERSE_LINK = re.compile(
     r"assigned|being|per|month|monthly|को|के|का|की|लिए|तक|बजे|है|थी|था)(?!\w))*",
     re.IGNORECASE,
 )
+_ID_LABELS = ("case", "file", "ticket", "reference", "record", "account", "client", "page", "form", "worksheet")
+_ROW_LABELS = ("row", "page", "line", "section")
+_SIDE_CUES = _ID_LABELS + _ROW_LABELS
 SIDE_DATUM = re.compile(
-    r"\b(?:case|file|ticket|reference|record|account|client|page|form|worksheet)\s*(?:#|no\.?|id\s*[:=]?)"
-    r"\s*[\w/-]+|\b(?:row|page|line|section)\s+\d+\b",
+    rf"\b(?:{'|'.join(_ID_LABELS)})\s*(?:#|no\.?|id\s*[:=]?)"
+    rf"\s*[\w/-]+|\b(?:{'|'.join(_ROW_LABELS)})\s+\d+\b",
     re.IGNORECASE,
 )
 EVENT = re.compile(
@@ -621,12 +628,20 @@ def _claim(values: dict, field: str, match: re.Match, date_order: str | None) ->
         _record(values, "currency", "INR")
 
 
+def _possible_ascii_cue(text, cues):
+    """Skip expensive scans only when an ASCII input lacks every required literal."""
+    if len(text) < 256 or not text.isascii():
+        return True
+    folded = text.lower()
+    return any(cue in folded for cue in cues)
+
+
 def _strip_side_data(segment: str) -> str:
     if "<" in segment:
         segment = MARKER.sub("", segment)
     if "@" in segment:
         segment = EMAIL.sub("", segment)
-    return SIDE_DATUM.sub("", segment)
+    return SIDE_DATUM.sub("", segment) if _possible_ascii_cue(segment, _SIDE_CUES) else segment
 
 
 def _numeric_evidence(segment: str) -> bool:
@@ -896,7 +911,7 @@ class Policy:
         if (
             type(text) is not str or not 1 <= len(text) <= 65536
             or INVALID_CONTROL.search(text)
-            or INSTRUCTIONS.search(text)
+            or (_possible_ascii_cue(text, _INSTRUCTION_CUES) and INSTRUCTIONS.search(text))
         ):
             raise ReviewRequired
         required = TASKS[domain, task]
