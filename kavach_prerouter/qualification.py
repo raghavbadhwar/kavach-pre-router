@@ -7,7 +7,7 @@ from . import protocol
 from .errors import GatewayError
 from .policy import ReviewRequired
 from .review import Wire, json_bytes
-from .security import TOKEN, TOKEN_PREFIX
+from .security import TOKEN, TOKEN_PREFIX, _protection_ranges
 
 
 _INSTRUCTIONS = {
@@ -52,7 +52,7 @@ def task_text(text, scope, vault, policy):
     projection = policy.project(_REFERENCE.sub(protected_reference, text), scope.domain, scope.task)
     fields = json.loads(projection)
     fields.pop("reference", None)
-    if any(str(value) != vault.mask(scope, str(value)) for value in fields.values()):
+    if any(_protection_ranges(str(value)) for value in fields.values()):
         raise ReviewRequired
     return projection
 
@@ -76,10 +76,8 @@ def model_source(path, payload, resolve_file):
     # from caller-controlled controls or instructions escape the projection.
     source = protocol.prepare(path, payload, lambda text: text, resolve_file)
     operation = {"path": path, "model": source["model"]}
-    for option in ("stream", "temperature", "top_p", "max_tokens", "max_completion_tokens",
-                   "max_output_tokens", "dimensions", "encoding_format"):
-        if option in source:
-            operation[option] = source[option]
+    if "stream" in source:
+        operation["stream"] = source["stream"]
 
     if path == protocol.EMBEDDINGS:
         value = source["input"]
@@ -120,6 +118,7 @@ def model_wire(operation, source, files, scope, vault, policy):
         value = ([task_text(text, scope, vault, policy) for text in source]
                  if isinstance(source, list) else task_text(source, scope, vault, policy))
         payload["input"] = value
+        payload["encoding_format"] = "float"
     else:
         # A verified file has already been reduced to the very same task
         # schema and tagged to this policy version and provider.
@@ -131,7 +130,9 @@ def model_wire(operation, source, files, scope, vault, policy):
             "Use only the supplied JSON facts. Return one JSON object without markdown. "
             + _INSTRUCTIONS[scope.task]
         )
+        payload["temperature"] = 0
         if path == protocol.CHAT:
+            payload["max_tokens"] = 128
             content = projection
             if files:
                 content = ([{"type": "text", "text": projection}] if projection else []) + files
@@ -141,6 +142,7 @@ def model_wire(operation, source, files, scope, vault, policy):
                 {"role": "user", "content": content},
             ]
         elif path == protocol.RESPONSES:
+            payload["max_output_tokens"] = 128
             payload["instructions"] = instruction
             payload["text"] = {"format": {"type": "json_object"}}
             payload["input"] = (

@@ -144,7 +144,9 @@ def create_app() -> FastAPI:
             return JSONResponse(error_body("internal_error"), status_code=500)
 
     @app.exception_handler(GatewayError)
-    async def gateway_error(_request, error):
+    async def gateway_error(request, error):
+        if request.url.path.startswith("/internal/v1/reviews/"):
+            audit_event("review", "unknown" if error.status == 404 else "denied")
         return JSONResponse(error_body(error.code), status_code=error.status)
 
     def scope_for(request: Request):

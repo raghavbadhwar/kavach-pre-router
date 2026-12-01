@@ -67,32 +67,34 @@ class Wire:
 class ReviewQueue:
     """Encrypt source, staged bytes, version and approvals under a dedicated key."""
 
-    def __init__(self, path: Path, key: bytes, ttl: int = 900):
+    def __init__(self, path: Path, key: bytes, ttl: int = 900, *, initialize: bool = True):
         if len(key) != 32 or not 1 <= ttl <= 86400:
             raise GatewayError(500, "invalid_review_configuration")
-        self.path = path
+        self.path = Path(path).absolute()
         self.ttl = ttl
         self.cipher = AESGCM(hmac.digest(key, b"kavach/review/v1/encryption", "sha256"))
         self.owner_key = hmac.digest(key, b"kavach/review/v1/owner", "sha256")
         fingerprint = hmac.digest(key, b"kavach/review/v1/key-verifier", "sha256")
         try:
-            path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-            try:
-                fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-            except FileExistsError:
-                pass
-            else:
-                os.close(fd)
-            if not path.is_file() or path.is_symlink() or (
-                os.name == "posix" and path.stat().st_mode & 0o077
+            if initialize:
+                self.path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+                try:
+                    fd = os.open(self.path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+                except FileExistsError:
+                    pass
+                else:
+                    os.close(fd)
+            if not self.path.is_file() or self.path.is_symlink() or (
+                os.name == "posix" and self.path.stat().st_mode & 0o077
             ):
                 raise OSError
             with self.connect() as db:
-                db.executescript(_SCHEMA)
-                db.execute("BEGIN IMMEDIATE")
-                db.execute("INSERT OR IGNORE INTO review_key VALUES (1, ?)", (fingerprint,))
-                (actual,) = db.execute("SELECT fingerprint FROM review_key WHERE singleton=1").fetchone()
-                if not hmac.compare_digest(fingerprint, actual):
+                if initialize:
+                    db.executescript(_SCHEMA)
+                    db.execute("BEGIN IMMEDIATE")
+                    db.execute("INSERT OR IGNORE INTO review_key VALUES (1, ?)", (fingerprint,))
+                row = db.execute("SELECT fingerprint FROM review_key WHERE singleton=1").fetchone()
+                if row is None or not hmac.compare_digest(fingerprint, row[0]):
                     raise GatewayError(500, "invalid_review_key")
         except OSError:
             raise GatewayError(503, "review_unavailable") from None
@@ -100,7 +102,8 @@ class ReviewQueue:
     @contextmanager
     def connect(self):
         try:
-            with closing(sqlite3.connect(self.path, timeout=5)) as db, db:
+            uri = self.path.as_uri() + "?mode=rw"
+            with closing(sqlite3.connect(uri, uri=True, timeout=5)) as db, db:
                 db.execute("PRAGMA secure_delete=ON")
                 yield db
         except sqlite3.Error:
@@ -127,13 +130,29 @@ class ReviewQueue:
         if row is None:
             raise GatewayError(404, "review_not_found")
         expires, encrypted = row
+        return expires, self._decode(identifier, owner, expires, encrypted)
+
+    def _decode(self, identifier, owner, expires, encrypted):
         try:
             plaintext = self.cipher.decrypt(
                 encrypted[:12], encrypted[12:], json_bytes([identifier, owner.hex(), expires])
             )
-            return expires, json.loads(plaintext)
+            return json.loads(plaintext)
         except (InvalidTag, ValueError):
             raise GatewayError(503, "review_unavailable") from None
+
+    def verify(self):
+        """Validate the database and each encrypted row without exposing source."""
+        with self.connect() as db:
+            if db.execute("PRAGMA quick_check").fetchall() != [("ok",)]:
+                raise GatewayError(503, "review_unavailable")
+            count = 0
+            for identifier, owner, expires, encrypted in db.execute(
+                "SELECT identifier, owner, expires, encrypted FROM reviews"
+            ):
+                self._decode(identifier, owner, expires, encrypted)
+                count += 1
+            return count
 
     def _save(self, db, identifier, owner, expires, record):
         db.execute("UPDATE reviews SET encrypted=? WHERE identifier=?",
