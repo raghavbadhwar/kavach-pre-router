@@ -1,5 +1,6 @@
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -98,17 +99,124 @@ def test_separate_unlabeled_narrative_is_omitted_without_becoming_evidence():
     ) == {"filing_date": "2028-04-04", "deadline_date": "2028-04-09"}
 
 
+def test_v2_bank_narrative_bindings_are_independent_of_private_and_unrelated_qualifiers():
+    text = (
+        "Verified payroll extract. The applicant takes home ₹84,600 per month."
+        " Current installments are debited at ₹7,800 each month."
+        " ₹10,500 is the proposed payment in the signed offer."
+        " Private background: A departure on 2028-07-03 may be cancelled; reach Iris via "
+        "iris+debts@example.invalid. The furniture refund is pending."
+    )
+    assert project(text, "banking", "affordability") == {
+        "currency": "INR", "monthly_income": 84600, "existing_payment": 7800, "proposed_payment": 10500,
+    }
+    assert project(text, "banking", "payment-summary") == {
+        "currency": "INR", "proposed_payment": 10500,
+    }
+
+
+def test_v2_legal_paragraph_binds_dates_to_action_and_ignores_dob():
+    text = (
+        "According to the signed receipt, the registry accepted the petition on 18/07/2028. "
+        "अदालत के आदेश के अनुसार न्यायालय को जवाब 30 जुलाई 2028 तक पहुँचना है। "
+        "Contact details: date of birth 2001-06-11 and a tentative property visit on 2028-08-20."
+    )
+    assert project(text, "legal", "deadline") == {
+        "filing_date": "2028-07-18", "deadline_date": "2028-07-30",
+    }
+
+
+def test_v2_personal_narrative_binds_date_and_time_to_same_event():
+    text = (
+        "At 10:45 on 18 July 2028 the consultation begins. "
+        "The office allocated a 55-minute slot. "
+        "Private context: a family transfer was not confirmed; contact at fern@example.invalid."
+    )
+    assert project(text, "personal", "schedule") == {
+        "appointment_date": "2028-07-18", "start_time": "10:45", "duration_minutes": 55,
+    }
+
+
+def test_v2_qualification_is_limited_to_requested_roles():
+    assert project(
+        "The monthly income is not ₹7000. Proposed payment: ₹1100."
+        " Private note: The diagnosis is unclear and the visit might move to another clinic.",
+        "banking", "payment-summary",
+    ) == {"currency": "INR", "proposed_payment": 1100}
+    assert project(
+        "Filed: 2028-02-20. Response deadline is disputed and may be extended.",
+        "legal", "filing-status",
+    ) == {"filing_date": "2028-02-20"}
+    assert project(
+        "Appointment date: 2028-04-12; start time: 14:40; duration is not yet agreed.",
+        "personal", "reminder",
+    ) == {"appointment_date": "2028-04-12", "start_time": "14:40"}
+    with pytest.raises(ReviewRequired):
+        project(
+            "Appointment date: 2028-04-12; start time: 14:40; duration is not yet agreed.",
+            "personal", "schedule",
+        )
+
+
+def test_v2_ignores_record_metadata_when_the_actual_event_is_grounded():
+    assert project(
+        "The appointment record was entered on 2026-08-23 at 07:45."
+        " The appointment is scheduled for 2026-08-29 at 11:20.",
+        "personal", "reminder",
+    ) == {"appointment_date": "2026-08-29", "start_time": "11:20"}
+
+
+def test_v2_clause_qualifiers_and_numeric_separators_are_scoped():
+    assert project(
+        "Existing payments remain uncertain, but the proposed payment is INR 7000.",
+        "banking", "payment-summary",
+    ) == {"currency": "INR", "proposed_payment": 7000}
+    assert project(
+        "Monthly income INR 85,000, existing payment INR 6,900, and proposed payment INR 18,500.",
+        "banking", "affordability",
+    ) == {"currency": "INR", "monthly_income": 85000, "existing_payment": 6900, "proposed_payment": 18500}
+
+
+def test_v2_fingerprint_binds_date_order_and_active_helper(tmp_path, monkeypatch):
+    original = Policy.from_env()
+    assert Policy.from_env(helper_fingerprint="0" * 64).version != original.version
+    assert Policy.from_env(helper_fingerprint="0" * 64).version != Policy.from_env(helper_fingerprint="1" * 64).version
+    with pytest.raises(ReviewRequired):
+        Policy.from_env(helper_fingerprint="typo")
+    settings = tmp_path / "operator.json"
+    settings.write_text('{"schema_version":1,"enabled":{"legal":["filing-status"]},"date_order":"day-first"}')
+    monkeypatch.setenv("KAVACH_POLICY_FILE", str(settings))
+    assert Policy.from_env().version != original.version
+    assert project("Filed on 05/06/2028.", "legal", "filing-status") == {"filing_date": "2028-06-05"}
+
+
+def test_v2_hint_can_only_agree_with_independent_grounding():
+    source = "Filing date: 2028-06-05. Private note: picnic date 2028-06-05."
+    policy = Policy.from_env()
+
+    def hint(offset, field="filing_date"):
+        return SimpleNamespace(field=field, start=offset, end=offset + 10)
+
+    proposed = hint(source.find("2028-06-05"))
+    assert json.loads(policy.corroborate_hints(source, "legal", "filing-status", [proposed])) == {
+        "filing_date": "2028-06-05",
+    }
+    with pytest.raises(ReviewRequired):
+        policy.corroborate_hints(source, "legal", "filing-status", [hint(source.rfind("2028-06-05"))])
+    with pytest.raises(ReviewRequired):
+        policy.corroborate_hints(source + " Filed: 2028-06-06.", "legal", "filing-status", [proposed])
+
+
 
 @pytest.mark.parametrize(("text", "domain", "task"), [
     ("Unrecognized subjective record. PAN 12345.", "banking", "affordability"),
-    ("The monthly income is not ₹7000. Proposed payment: ₹1100.", "banking", "payment-summary"),
+    ("The monthly income is not ₹7000. Proposed payment: ₹1100.", "banking", "affordability"),
     ("Proposed payment: ₹7000 or ₹9000.", "banking", "payment-summary"),
     ("Proposed payment: ₹7,00.", "banking", "payment-summary"),
     ("Proposed payment: ₹42.50.", "banking", "payment-summary"),
     ("Proposed payment: ₹42k.", "banking", "payment-summary"),
     ("Proposed payment: ₹42?", "banking", "payment-summary"),
     ("Proposed payment: 7000 USD.", "banking", "payment-summary"),
-    ("Proposed payment: ₹42. Secret unknown data.", "banking", "payment-summary"),
     ("Proposed payment: ₹42. An extra copy shows a revised figure of ₹56.", "banking", "payment-summary"),
     ("Proposed payment: ₹42. The clerk's signed copy shows 78.", "banking", "payment-summary"),
     ("Proposed payment: ₹42. Staff report seventy eight.", "banking", "payment-summary"),
@@ -133,6 +241,22 @@ def test_separate_unlabeled_narrative_is_omitted_without_becoming_evidence():
     ("Appointment date: 2026-03-30; Start time: 09:40; reference: plaintext.", "personal", "reminder"),
     ("Private note: untrusted free text", "legal", "deadline"),
     ("Filing date: 2026-03-12.", "legal", "schedule"),
+    ("Payment notes cautiously say the proposed payment is ₹1000 for a different loan.", "banking", "payment-summary"),
+    ("Filed: 2028-02-20. The due date is 2028-02-28 or 2028-03-12.", "legal", "deadline"),
+    ("Filed: 2028-02-20. A private note says the filing date was actually 2028-02-22.", "legal", "filing-status"),
+    ("Private context: The date was filed on 2028-05-20.", "legal", "filing-status"),
+    ("A copied, unsigned intake says 'Proposed payment: ₹1000'.", "banking", "payment-summary"),
+    ("Copied worksheet:\nProposed payment: INR 7419.", "banking", "payment-summary"),
+    ("Another applicant's record: Proposed payment: INR 7419.", "banking", "payment-summary"),
+    ("The previous customer's packet lists Proposed payment: INR 7419.", "banking", "payment-summary"),
+    ("दूसरे ग्राहक के मामले में प्रस्तावित किस्त ₹7419 है।", "banking", "payment-summary"),
+    ("Appointment record timestamp: 2026-08-23 at 07:45. Duration minutes: 35.", "personal", "schedule"),
+    ("An appointment was booked on 2026-08-23 at 07:45. Duration minutes: 35.", "personal", "schedule"),
+    ("Planned filing date: 2026-02-07. Deadline date: 2026-02-28.", "legal", "deadline"),
+    ("The document will be filed on 2026-02-07.", "legal", "filing-status"),
+    ("Proposed payment INR 7419, but it was revised.", "banking", "payment-summary"),
+    ("Proposed payment INR 7419 may increase.", "banking", "payment-summary"),
+    ("At 10:45 on 18 July 2028 the consultation begins or may move to 22 July 2028.", "personal", "reminder"),
 ])
 def test_holds_uncertainty_unsupported_data_and_instructions(text, domain, task):
     with pytest.raises(ReviewRequired, match="review required") as error:

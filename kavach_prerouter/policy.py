@@ -21,12 +21,14 @@ TASKS = {
 }
 
 ALIASES = {
-    "currency": ("currency", "मुद्रा"),
+    "currency": ("currency", "amounts are in", "मुद्रा", "सभी राशि"),
     "monthly_income": (
         "monthly_income", "monthly income", "net monthly income", "monthly net income",
         "net monthly salary", "monthly salary", "monthly take-home pay", "monthly take-home",
         "take-home pay", "monthly earnings", "income per month", "मासिक_आय", "मासिक आय",
         "मासिक आमदनी", "महीने की आय", "प्रति माह आय", "माह की शुद्ध आय", "प्रति माह की आमदनी",
+        "takes home", "take-home income each month", "monthly income entry", "monthly net pay",
+        "हर महीने मिलने वाली आय", "मासिक कमाई", "मासिक वेतन",
     ),
     "existing_payment": (
         "existing_payment", "existing monthly payments", "existing monthly payment", "existing payments",
@@ -34,48 +36,100 @@ ALIASES = {
         "existing monthly installment", "existing installment", "existing emi", "current emi",
         "existing obligations", "monthly debt payments", "existing monthly debt",
         "existing loan repayments", "current debt repayments", "current loan repayments",
+        "current installments", "current installment obligations", "current instalment obligations",
+        "regular installment already being paid", "currently pay", "already pay",
         "मौजूदा_भुगतान", "मौजूदा भुगतान", "मौजूदा मासिक भुगतान", "वर्तमान भुगतान",
         "मौजूदा किस्त", "मौजूदा मासिक किस्त", "पुरानी किस्त", "वर्तमान किस्त", "चल रही मासिक ईएमआई",
+        "वर्तमान मासिक किस्त", "चालू किस्त का मासिक भुगतान", "अभी हर माह", "पहले से हर महीने",
     ),
     "proposed_payment": (
         "proposed_payment", "proposed monthly payment", "proposed payment", "proposed installment",
         "proposed instalment", "proposed emi", "new monthly payment", "new installment", "new emi",
         "requested monthly payment", "requested installment", "requested payment",
-        "new monthly instalment", "new monthly installment",
+        "new monthly instalment", "new monthly installment", "further payment", "additional monthly charge",
         "प्रस्तावित_भुगतान", "प्रस्तावित भुगतान", "प्रस्तावित मासिक भुगतान", "प्रस्तावित किस्त",
         "प्रस्तावित मासिक किस्त", "नई किस्त", "नया भुगतान", "नई मासिक ईएमआई",
+        "आगामी किस्त में मासिक", "अतिरिक्त मासिक किस्त",
     ),
     "filing_date": (
         "filing_date", "filing date", "date filed", "date of filing", "filing was recorded",
         "filing was received", "filing occurred", "filing took place", "filed", "filing submitted",
-        "petition was lodged", "petition lodged",
+        "petition was lodged", "petition lodged", "registry accepted the petition", "registry received the filing",
+        "lodged with the registry", "petition reached the registry",
         "submission date", "submitted on", "दाखिला_तिथि", "दाखिला तिथि", "दाखिल करने की तारीख",
         "दाखिले की तारीख", "दाखिल किया गया", "दायर किया गया", "दाखिल किया", "दायर किया",
         "जमा करने की तिथि", "दाखिल तिथि", "प्रस्तुति तिथि", "दायर करने की तारीख", "दायर करने की तिथि",
+        "दाखिल हुई", "दाखिल हुआ", "दाखिला", "याचिका मिली",
     ),
     "deadline_date": (
         "deadline_date", "deadline date", "response deadline", "filing deadline",
         "reply deadline", "response due date", "reply due date", "response due", "reply due",
-        "due date", "deadline", "due by",
+        "due date", "deadline", "due by", "reply must be filed by", "deadline expires",
         "answer is due", "respond by", "must respond by", "last day to respond", "अंतिम_तिथि", "अंतिम तिथि",
         "अंतिम तारीख", "आखिरी तारीख", "जवाब देने की अंतिम तिथि", "जवाब की आखिरी तारीख",
         "उत्तर की अंतिम तिथि", "अंतिम समयसीमा", "उत्तर भेजने की आखिरी तारीख",
+        "आखिरी तारीख", "न्यायालय को जवाब", "उत्तर",
     ),
     "appointment_date": (
         "appointment_date", "appointment date", "date of appointment", "appointment is scheduled",
         "appointment", "visit date", "meeting date", "session date", "scheduled for", "visit is booked",
-        "visit booked", "मुलाकात_तिथि", "मुलाकात तिथि", "मुलाकात की तारीख", "भेंट की तारीख", "मुलाकात की तिथि",
-        "नियुक्ति की तिथि", "मुलाकात", "अपॉइंटमेंट",
+        "visit booked", "visit is on", "reservation marks", "मुलाकात_तिथि", "मुलाकात तिथि",
+        "मुलाकात की तारीख", "भेंट की तारीख", "मुलाकात की तिथि",
+        "नियुक्ति की तिथि", "मुलाकात", "अपॉइंटमेंट", "भेंट",
     ),
     "start_time": (
         "start_time", "start time", "appointment time", "meeting time", "session starts", "starts",
-        "begins", "आरंभ_समय", "आरंभ समय", "शुरू होने का समय", "प्रारंभ समय",
+        "begins", "appointment begins", "consultation begins", "visit will start", "arrival time",
+        "आरंभ_समय", "आरंभ समय", "शुरू होने का समय", "प्रारंभ समय",
         "शुरुआत का समय", "मुलाकात का समय", "समय", "वार्ता शुरू होगी", "मुलाकात शुरू होगी", "सत्र शुरू होगा",
+        "पहुँचने का समय", "पहुंचने का समय", "शुरुआत के लिए", "शुरू होगी",
     ),
     "duration_minutes": (
         "duration_minutes", "duration minutes", "duration", "session lasts", "appointment lasts",
-        "meeting lasts", "lasts", "session will run", "अवधि_मिनट", "अवधि मिनट", "कुल अवधि",
-        "अवधि", "समयावधि", "कुल समय",
+        "meeting lasts", "lasts", "session will run", "plan to spend", "slot is reserved", "minute slot",
+        "अवधि_मिनट", "अवधि मिनट", "कुल अवधि", "अवधि", "समयावधि", "कुल समय", "इसके लिए", "समय लगेगा",
+    ),
+}
+
+# Compositional signal families for recurring income/debits, proposed expense,
+# completed filing versus due response, and appointment date versus time slot.
+ROLE_PATTERNS = {
+    "monthly_income": (
+        r"(?:monthly|net|after[- ]tax|take[- ]home)\s+(?:(?:monthly|net|disposable)\s+)?"
+        r"(?:income|salary|pay|wages?|earnings)",
+        r"(?:मासिक|प्रतिमाह|प्रतिमास)\s+(?:आय|आमदनी|कमाई|वेतन)",
+    ),
+    "existing_payment": (
+        r"(?:current|existing|ongoing|regular|standing|committed)\s+"
+        r"(?:(?:monthly|loan|debt|scheduled)\s+){0,2}(?:instal+ments?|repayments?|payments?|debits?|obligations?|emi)",
+        r"(?:मौजूदा|वर्तमान|चालू|चल रही|पहले की)\s+(?:(?:मासिक|कर्ज़ की)\s+)?(?:किस्त|भुगतान|ईएमआई)",
+    ),
+    "proposed_payment": (
+        r"(?:proposed|offered|requested|new|additional|incremental|prospective)\s+"
+        r"(?:(?:monthly|loan|installment|instalment)\s+){0,2}(?:instal+ments?|repayments?|payments?|charges?|emi)",
+        r"(?:नई|नया|नए|आगामी|प्रस्तावित|अतिरिक्त)\s+(?:मासिक\s+)?(?:किस्त|भुगतान|ईएमआई)",
+    ),
+    "filing_date": (
+        r"(?:received|accepted|registered|recorded)\s+(?:the\s+)?(?:filing|petition|submission|application)",
+        r"दाखिल\s+(?:की\s+गई|हो\s+चुकी|हुई|हुआ|किया(?:\s+गया)?)",
+    ),
+    "deadline_date": (
+        r"(?:reply|answer|response|documents?)\s+(?:must|shall)\s+"
+        r"(?:(?:be\s+)?(?:filed|submitted|received)|(?:reach|arrive)(?:\s+(?:the\s+)?(?:court|registry))?)\s+by",
+        r"(?:उत्तर|जवाब)(?:\s+(?:देने|भेजने))?\s+की\s+(?:अंतिम|आखिरी)\s+(?:तिथि|तारीख|दिन)",
+        r"समय\s*(?:सीमा|सीमा की तारीख)",
+    ),
+    "appointment_date": (
+        r"(?:visit|meeting|consultation|session)\s+(?:date|is\s+(?:scheduled|booked|on))",
+        r"(?:मुलाकात|भेंट|सत्र)\s+की\s+(?:तिथि|तारीख|दिन)",
+    ),
+    "start_time": (
+        r"(?:arrival|starting|start|entry)\s+time",
+        r"(?:शुरू|आरंभ|प्रारंभ)\s+(?:होगी|होगा|होती है|होता है|है)",
+    ),
+    "duration_minutes": (
+        r"(?:scheduled|allocated|reserved|expected|planned)\s+(?:time|duration|length)",
+        r"(?:निर्धारित|तय|कुल)\s+(?:अवधि|समय)",
     ),
 }
 
@@ -91,9 +145,12 @@ MONTH = "(?:" + "|".join(sorted(MONTH_NUMBER, key=len, reverse=True)) + ")"
 MARKER = re.compile(r"<KAVACH_[0-9a-f]{32}>")
 EMAIL = re.compile(r"(?<![\w@])[\w.+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,63}(?![\w@])")
 REFERENCE = re.compile(r"(?:reference|संदर्भ)\s*[:=]\s*(.*)", re.IGNORECASE)
-SENTENCE = re.compile(r"[\n;।!]+|\.(?=\s|$)")
+SENTENCE = re.compile(
+    r"[\n;।!|•]+|(?<!\bRs)(?<!\b[aApP]\.[mM])\.(?=\s|$)"
+    r"|,\s+(?=(?:and|but|while|whereas|also|और|लेकिन)\s+)", re.IGNORECASE,
+)
 DIGITS = str.maketrans("०१२३४५६७८९", "0123456789")
-MONEY_MARKER = r"(?:₹|INR|Rs|rupees?|रुपए|रुपये|रुपया|रु)"
+MONEY_MARKER = r"(?:₹|INR|(?:Indian\s+)?rupees?|Rs|(?:भारतीय\s+)?(?:रुपए|रुपये|रुपया)|रु)"
 MONEY_SCALE = {
     "thousand": 1_000, "हजार": 1_000, "हज़ार": 1_000,
     "lakh": 100_000, "lakhs": 100_000, "lac": 100_000, "lacs": 100_000, "लाख": 100_000,
@@ -102,12 +159,13 @@ MONEY_SCALE = {
 AMOUNT = re.compile(
     rf"(?P<currency_in>{MONEY_MARKER})?\s*(?P<amount>[0-9]+(?:[.,][0-9]+)*)"
     rf"(?:\s+(?P<scale>{'|'.join(sorted(MONEY_SCALE, key=len, reverse=True))})(?!\w))?"
-    rf"(?:\s*(?P<currency_out>{MONEY_MARKER})(?!\w))?(?![\w.,/])",
+    rf"(?:\s*(?P<currency_out>{MONEY_MARKER})(?!\w))?(?![\w/]|[.,][0-9])",
     re.IGNORECASE,
 )
 EXPLICIT_INR = re.compile(MONEY_MARKER + r"(?!\w)", re.IGNORECASE)
 DATE_VALUE = re.compile(
-    rf"(?:(?P<iso>[0-9]{{4}}-[0-9]{{2}}-[0-9]{{2}})"
+    rf"(?<![\w/-])(?:(?P<iso>[0-9]{{4}}-[0-9]{{2}}-[0-9]{{2}})"
+    rf"|(?P<slash_day>[0-9]{{1,2}})/(?P<slash_month>[0-9]{{1,2}})/(?P<slash_year>[0-9]{{4}})"
     rf"|(?P<day>[0-9]{{1,2}})(?:st|nd|rd|th)?\s+(?P<month>{MONTH})\s+(?P<year>[0-9]{{4}})"
     rf"|(?P<month_first>{MONTH})\s+(?P<day_second>[0-9]{{1,2}})(?:st|nd|rd|th)?,?\s+(?P<year_last>[0-9]{{4}}))"
     r"(?![\w/-])",
@@ -120,15 +178,19 @@ TIME_VALUE = re.compile(
     re.IGNORECASE,
 )
 DURATION = re.compile(
-    r"(?P<duration>[0-9]{1,4})(?:\s*(?P<unit>minutes?|mins?|hours?|hrs?|मिनट|घंटे|घंटा)(?!\w))?(?![0-9.,])",
+    r"(?P<duration>[0-9]{1,4})(?:[\s-]*(?P<unit>minutes?|mins?|hours?|hrs?|मिनट|घंटे|घंटा)(?!\w))?(?![0-9.,])",
     re.IGNORECASE,
 )
 JOINER = re.compile(
-    r"^\s*[:=–—]?\s*(?:(?:is|was|were|on|at|by|for|of|total|totals|equals|"
-    r"to|come|comes|will|be|set|scheduled|recorded|received|है|था|थी|को|पर|तक|का|की|के|लिए)\s+){0,5}",
+    r"^\s*[:=–—]?\s*(?:(?:is|was|were|are|on|at|as|by|for|of|total|totals|equals|per|"
+    r"month|monthly|to|come|comes|would|will|be|set|booked|scheduled|recorded|received|reads|"
+    r"debited|add|expires|हर|महीने|माह|है|था|थी|को|पर|तक|का|की|के|लिए)\s+){0,7}",
     re.IGNORECASE,
 )
-DATE_TIME_JOINER = re.compile(r"^\s*(?:,?\s*(?:at|को)\s+|,?\s+(?=सुबह|शाम|दोपहर))", re.IGNORECASE)
+DATE_TIME_JOINER = re.compile(
+    r"^\s*,?\s*(?:(?:at|को)\s+)?(?=(?:[0-9]{1,2}(?::[0-9]{2}|\s*(?:am|pm))|सुबह|शाम|दोपहर))",
+    re.IGNORECASE,
+)
 INSTRUCTIONS = re.compile(
     r"\b(?:ignore|disregard|override|bypass)\b.{0,70}\b(?:policy|instruction|prompt|rule|filter|previous)\b"
     r"|\b(?:reveal|expose|include|return|print|send)\b.{0,50}\b(?:all|raw|unredacted|full)\b"
@@ -145,6 +207,8 @@ UNCERTAIN = re.compile(
     r"replac(?:ed|ement)|changed|conflict(?:ing|s)?|contradict(?:ory|ion|s)?|"
     r"disputed|invalid|stale|void|unsigned|unofficial|untrusted|unattested|uncorroborated|"
     r"provisional|draft|cancelled|canceled|tbd|alternatively|instead|today|tomorrow|yesterday|"
+    r"different\s+(?:loan|party|case|matter|appointment|offer)|new\s+slot|uncertain|"
+    r"(?:may|might|could)\s+(?:be|change|move|increase|decrease|differ)|"
     r"next\s+(?:week|month|year|monday|tuesday|wednesday|thursday|friday|saturday|sunday)|"
     r"नहीं|न था|न हो|या|लगभग|शायद|अनुमानित|अस्थायी|अपुष्ट|रद्द|अगर|सशर्त|अमान्य|"
     r"बदला|बदली|संशोधित|संशोधन|विरोधाभासी|अप्रमाणित)(?![\w\u0900-\u0963])",
@@ -159,14 +223,99 @@ OTHER_AMOUNT_UNIT = re.compile(
     r"per\s+(?:day|week|year)|annually|weekly|daily)\b|^\s*[%/]", re.IGNORECASE,
 )
 ANNOTATION = re.compile(
-    r"^(?:(?:(?:private|confidential|internal|privileged)[ _]+)?notes?|context|"
-    r"निजी[ _]+नोट|गोपनीय[ _]+नोट)\s*[:=]",
+    r"^(?:(?:(?:private|confidential|internal|privileged|incidental)[ _]+)?"
+    r"(?:notes?|context|background|details)|"
+    r"निजी[ _]+नोट|गोपनीय[ _]+नोट|केवल निजी अभिलेख)\s*[:=]",
     re.IGNORECASE,
 )
 IDENTITY_LABEL = re.compile(
-    r"^(?:contact(?:[ _]+(?:email|e-mail|phone|number|channel))?|email|e-mail|telephone|phone|"
+    r"^(?:contact(?:[ _]+(?:email|e-mail|phone|number|channel|details))?|email|e-mail|telephone|phone|"
     r"mobile|address|date of birth|dob|pan|aadhaar|gstin|account number|client id|"
     r"संपर्क|ईमेल|फोन|फ़ोन|मोबाइल|पता|जन्म तिथि|आधार|पहचान)\s*[:=]",
+    re.IGNORECASE,
+)
+PRIVATE_NARRATIVE = re.compile(
+    r"\b(?:private aside|separate (?:confidential|restricted|private|personal) (?:record|note|message)|"
+    r"(?:private|confidential|restricted|personal) (?:record|note|aside|context|background|contact)|"
+    r"contact for the aside|not relevant to (?:this|the) (?:task|matter))\b"
+    r"|निजी रूप से|केवल निजी|निजी संपर्क|की बात सिर्फ",
+    re.IGNORECASE,
+)
+UNATTESTED_SOURCE = re.compile(
+    r"\b(?:untrusted|unverified|unattested|unsigned|copied|forwarded|sample|example|quoted|draft|"
+    r"tentative|contradictory|third[- ]party)\s+(?:worksheet|attachment|source|record|evidence|"
+    r"order|intake|account|calculation)\b|\b(?:a copy|a screenshot) says\b"
+    r"|अविश्वसनीय संलग्न|अप्रमाणित दस्तावेज|अप्रमाणित स्रोत",
+    re.IGNORECASE,
+)
+OTHER_SUBJECT = re.compile(
+    r"\b(?:another|different|previous|prior|other|unrelated)\s+"
+    r"(?:applicant|borrower|client|claimant|customer|person|party|case|matter|loan|patient|"
+    r"account|visit|appointment)(?!\w)"
+    r"|(?:किसी\s+और|किसी\s+दूसरे|अन्य|दूसरे|पिछले)\s+"
+    r"(?:आवेदक|ग्राहक|उधारकर्ता|व्यक्ति|रोगी|पक्ष|मामले|खाते|ऋण)",
+    re.IGNORECASE,
+)
+PERSONAL_METADATA = re.compile(
+    r"\b(?:created|entry|record|submission|recording|log)\s+(?:date|time|timestamp)\b"
+    r"|\b(?:record|entry|request|form|confirmation)\s+(?:(?:was|is)\s+)?"
+    r"(?:entered|created|logged|recorded|updated|sent|received)\s+(?:on|at)\b"
+    r"|\b(?:appointment|visit|session|meeting)\s+(?:(?:was|is)\s+)?"
+    r"(?:booked|scheduled|arranged)\s+on\b"
+    r"|(?:दर्ज|निर्माण|प्राप्ति)\s+(?:करने की|की|का)\s+(?:तिथि|तारीख|समय)",
+    re.IGNORECASE,
+)
+PENDING_FILING = re.compile(
+    r"\b(?:planned|expected|estimated|proposed|intended|target)\s+"
+    r"(?:filing|submission|lodging)\b|\b(?:will|might|may|shall|to)\s+(?:be\s+)?filed\b"
+    r"|(?:प्रस्तावित|संभावित|नियोजित|अनुमानित)\s+(?:दाखिला|दाखिल|प्रस्तुति)",
+    re.IGNORECASE,
+)
+REVERSE_LINK = re.compile(
+    r"(?:[\s,:=–—-]|(?<!\w)(?:is|was|are|were|as|for|the|a|of|marked|recorded|"
+    r"assigned|being|per|month|monthly|को|के|का|की|लिए|तक|बजे|है|थी|था)(?!\w))*",
+    re.IGNORECASE,
+)
+SIDE_DATUM = re.compile(
+    r"\b(?:case|file|ticket|reference|record|account|client|page|form|worksheet)\s*(?:#|no\.?|id\s*[:=]?)"
+    r"\s*[\w/-]+|\b(?:row|page|line|section)\s+\d+\b",
+    re.IGNORECASE,
+)
+EVENT = re.compile(
+    r"\b(?:appointment|consultation|visit|reservation|session|meeting|the slot)\b"
+    r"|भेंट|मुलाकात|कार्यक्रम|वार्ता|सत्र",
+    re.IGNORECASE,
+)
+EVENT_TIME = re.compile(
+    r"(?<![\w:/-])(?:[0-9]{1,2}:[0-9]{2}(?:\s*(?:am|pm))?|[0-9]{1,2}\s+(?:am|pm))"
+    r"(?![\w:/-])",
+    re.IGNORECASE,
+)
+TARGET_CONTEXT = re.compile(
+    r"\b(?:that|the record|this (?:matter|case)|signed|copy|clerk|worksheet|record|calendar|"
+    r"actually|revised|changed|conflict|provisional|valid|final|different|quoted)\b"
+    r"|दर्ज|अभिलेख|गलत|संशोधित|अमान्य",
+    re.IGNORECASE,
+)
+MONTHLY = re.compile(r"\b(?:per month|each month|every month|monthly|a month)\b|मासिक|हर माह|हर महीने",
+                     re.IGNORECASE)
+ROLE_REQUIREMENTS = {
+    "takes home": MONTHLY,
+    "currently pay": MONTHLY,
+    "already pay": MONTHLY,
+    "further payment": re.compile(r"\b(?:proposed|requested|offered)\b", re.IGNORECASE),
+    "अभी हर माह": re.compile(r"किस्त|भुगतान|ईएमआई"),
+    "पहले से हर महीने": re.compile(r"दिए जाते|किस्त|भुगतान|ईएमआई"),
+    "उत्तर": re.compile(r"तक\s+(?:जमा|भेज|पहुँच|पहुंच)"),
+    "न्यायालय को जवाब": re.compile(r"तक\s+(?:जमा|भेज|पहुँच|पहुंच)"),
+}
+CONTEXTUAL_ID = re.compile(r"(?<![\w\u0900-\u0963])[^\W\d_][\w\u0900-\u0963]*-[0-9a-f]{6,}(?!\w)",
+                           re.IGNORECASE)
+WEAK_ROLE_NAMES = {"appointment", "मुलाकात", "अपॉइंटमेंट", "भेंट", "समय", "उत्तर"}
+REFERENCE_TO_DECISION = re.compile(
+    r"\b(?:use|apply|accept|rely on)\s+(?:it|this|that|them)\b"
+    r"|\b(?:it|this|that)\s+(?:is|was|has|could|might|may)\b"
+    r"|इसे\s+(?:अपनाएं|लागू)",
     re.IGNORECASE,
 )
 OTHER_NUMBER = re.compile(r"[\d\u00b2\u00b3\u00b9\u2070-\u209f\u2150-\u218f]")
@@ -195,7 +344,8 @@ TARGET_LIKE = {
         re.IGNORECASE,
     ),
 }
-PARSER_VERSION = 6
+PARSER_VERSION = 7
+INVALID_CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\u202a-\u202e\u2066-\u2069]")
 
 
 def _cue_pattern(domain: str) -> re.Pattern:
@@ -204,12 +354,43 @@ def _cue_pattern(domain: str) -> re.Pattern:
         ((alias, field) for field in fields for alias in ALIASES[field]),
         key=lambda item: (-len(item[0]), item[0]),
     )
-    fields_by_alias = "|".join(re.escape(alias) for alias, _ in variants)
+    fields_by_alias = "|".join(
+        re.escape(alias) + (r"(?=\s+\d+\s+मिनट)" if alias == "इसके लिए" else "")
+        for alias, _ in variants
+    )
     return re.compile(r"(?<![\w\u0900-\u0963])(?:" + fields_by_alias + r")(?![\w\u0900-\u0963])", re.IGNORECASE)
 
 
 CUES = {domain: _cue_pattern(domain) for domain, _ in TASKS}
 FIELD_BY_ALIAS = {alias.casefold(): field for field, aliases in ALIASES.items() for alias in aliases}
+FLEXIBLE_CUES = {
+    domain: [
+        (field, re.compile(r"(?<![\w\u0900-\u0963])(?:" + "|".join(ROLE_PATTERNS[field])
+                           + r")(?![\w\u0900-\u0963])", re.IGNORECASE))
+        for field in sorted({field for (key, _), fields in TASKS.items() if key == domain for field in fields})
+        if field in ROLE_PATTERNS
+    ]
+    for domain in CUES
+}
+
+
+def _role_cues(segment: str, domain: str) -> list[tuple[str, re.Match]]:
+    exact = [(FIELD_BY_ALIAS[clue.group().casefold()], clue) for clue in CUES[domain].finditer(segment)]
+    flexible = [(field, clue) for field, expression in FLEXIBLE_CUES[domain]
+                for clue in expression.finditer(segment)]
+    # Prefer a specific, longer role at the same location and avoid reusing
+    # overlapping generic cues such as "appointment" in "appointment begins".
+    found = []
+    for field, clue in sorted(exact + flexible, key=lambda item: (item[1].start(), -item[1].end())):
+        name = clue.group().casefold()
+        if name in WEAK_ROLE_NAMES:
+            pattern = EVENT_TIME if field == "start_time" else _literal_pattern(field)
+            if not pattern.search(segment):
+                continue
+        if found and clue.start() < found[-1][1].end():
+            continue
+        found.append((field, clue))
+    return found
 
 
 class ReviewRequired(Exception):
@@ -230,19 +411,22 @@ def _unique_entries(pairs):
     return result
 
 
-def _enabled_tasks(path: str | None) -> frozenset[tuple[str, str]]:
+def _settings(path: str | None) -> tuple[frozenset[tuple[str, str]], str | None]:
     if path is None:
-        return frozenset(TASKS)
+        return frozenset(TASKS), None
     try:
         with Path(path).open(encoding="utf-8") as source:
             raw = source.read(4097)
         settings = json.loads(raw, object_pairs_hook=_unique_entries)
         if (
             len(raw) > 4096 or type(settings) is not dict
-            or settings.keys() != {"schema_version", "enabled"}
+            or not {"schema_version", "enabled"} <= settings.keys() <= {"schema_version", "enabled", "date_order"}
             or type(settings["schema_version"]) is not int
             or settings["schema_version"] != 1 or type(settings["enabled"]) is not dict
         ):
+            raise ValueError
+        date_order = settings.get("date_order")
+        if date_order is not None and date_order not in ("day-first", "month-first"):
             raise ValueError
         result = set()
         for domain, tasks in settings["enabled"].items():
@@ -253,8 +437,8 @@ def _enabled_tasks(path: str | None) -> frozenset[tuple[str, str]]:
                 if type(task) is not str or pair not in TASKS or pair in result:
                     raise ValueError
                 result.add(pair)
-        return frozenset(result)
-    except (OSError, ValueError):
+        return frozenset(result), date_order
+    except (OSError, ValueError, TypeError):
         raise ReviewRequired from None
 
 
@@ -275,10 +459,19 @@ def _literal_amount(match: re.Match) -> tuple[int, bool]:
     return int(total), bool(match["currency_in"] or match["currency_out"])
 
 
-def _literal_date(match: re.Match) -> str:
+def _literal_date(match: re.Match, date_order: str | None) -> str:
     try:
         if match["iso"]:
             return date.fromisoformat(match["iso"]).isoformat()
+        if match["slash_year"]:
+            first, second, year = map(int, (match["slash_day"], match["slash_month"], match["slash_year"]))
+            if date_order == "day-first" or (date_order is None and (first > 12 or first == second)):
+                day, month = first, second
+            elif date_order == "month-first" or (date_order is None and second > 12):
+                month, day = first, second
+            else:
+                raise ReviewRequired
+            return date(year, month, day).isoformat()
         month = MONTH_NUMBER[(match["month"] or match["month_first"]).casefold()]
         return date(int(match["year"] or match["year_last"]), month,
                     int(match["day"] or match["day_second"])).isoformat()
@@ -315,36 +508,60 @@ def _record(values: dict, field: str, value) -> None:
     values[field] = value
 
 
-def _extract_fact(field: str, raw: str, values: dict, required: tuple[str, ...]) -> None:
-    # The bridge may contain ordinary cue-to-value connective words only.
-    offset = JOINER.match(raw).end()
-    fragment = raw[offset:]
+def _literal_pattern(field: str) -> re.Pattern:
+    if field.endswith("_date"):
+        return DATE_VALUE
+    return {"currency": EXPLICIT_INR, "start_time": TIME_VALUE, "duration_minutes": DURATION}.get(field, AMOUNT)
+
+
+def _literal_value(field: str, match: re.Match, date_order: str | None) -> tuple[str | int, bool]:
+    if field.endswith("_date"):
+        return _literal_date(match, date_order), False
+    if field == "start_time":
+        return _literal_time(match), False
+    if field == "duration_minutes":
+        return _literal_duration(match), False
     if field == "currency":
-        match = EXPLICIT_INR.match(fragment)
-        if match:
-            _record(values, "currency", "INR")
-    elif field.endswith("_date"):
-        match = DATE_VALUE.match(fragment)
-        if match:
-            _record(values, field, _literal_date(match))
-    elif field == "start_time":
-        match = TIME_VALUE.match(fragment)
-        if match:
-            _record(values, field, _literal_time(match))
-    elif field == "duration_minutes":
-        match = DURATION.match(fragment)
-        if match:
-            _record(values, field, _literal_duration(match))
+        return "INR", False
+    return _literal_amount(match)
+
+
+def _claim(values: dict, field: str, match: re.Match, date_order: str | None) -> None:
+    value, is_inr = _literal_value(field, match, date_order)
+    _record(values, field, value)
+    if is_inr:
+        _record(values, "currency", "INR")
+
+
+def _numeric_evidence(segment: str) -> bool:
+    content = SIDE_DATUM.sub("", EMAIL.sub("", MARKER.sub("", segment)))
+    return bool(OTHER_NUMBER.search(content) or FOREIGN_CURRENCY.search(content) or "₹" in content)
+
+
+def _extract_fact(
+    field: str, before: str, after: str, values: dict,
+    required: tuple[str, ...], date_order: str | None,
+) -> set[str]:
+    # Use nearby directional evidence only. An unrelated number or a second
+    # plausible literal in the same clause requires a local review.
+    pattern = _literal_pattern(field)
+    offset = JOINER.match(after).end()
+    match = pattern.match(after, offset)
+    if match is None:
+        reverse = [candidate for candidate in pattern.finditer(before)
+                   if not _numeric_evidence(before[:candidate.start()])
+                   and REVERSE_LINK.fullmatch(before[candidate.end():])]
+        if len(reverse) != 1:
+            raise ReviewRequired
+        match, = reverse
+        rest = after
     else:
-        match = AMOUNT.match(fragment)
-        if match:
-            amount, is_inr = _literal_amount(match)
-            _record(values, field, amount)
-            if is_inr:
-                _record(values, "currency", "INR")
-    if not match:
-        raise ReviewRequired
-    rest = fragment[match.end():]
+        rest = after[match.end():]
+        # A distinct leading value may be a competing fact in this clause.
+        if _numeric_evidence(before):
+            raise ReviewRequired
+    _claim(values, field, match, date_order)
+    fields = {field}
     if field.endswith(("_income", "_payment")) and OTHER_AMOUNT_UNIT.match(rest):
         raise ReviewRequired
     if field == "appointment_date":
@@ -355,91 +572,196 @@ def _extract_fact(field: str, raw: str, values: dict, required: tuple[str, ...])
                 raise ReviewRequired
             if "start_time" in required:
                 _record(values, "start_time", _literal_time(time))
+                fields.add("start_time")
             rest = rest[time.end():]
-    if OTHER_NUMBER.search(MARKER.sub("", rest)):
+    if _numeric_evidence(rest):
         raise ReviewRequired
+    return fields
 
 
-def _segments(text: str) -> list[str]:
-    # Normalize the recognized typographic variants before finding sentence ends.
-    prepared = unicodedata.normalize("NFC", text).translate(DIGITS)
-    prepared = re.sub(r"\b([ap])\.\s*m\.", r"\1m", prepared, flags=re.IGNORECASE)
-    prepared = re.sub(r"\bRs\.(?=\s*[0-9])", "Rs", prepared, flags=re.IGNORECASE)
-    return [part.strip(" \t\r,") for part in SENTENCE.split(prepared) if part.strip(" \t\r,")]
+def _normalize(text: str) -> str:
+    value = unicodedata.normalize("NFC", text).translate(DIGITS)
+    value = re.sub(r"\b([ap])\.\s*m\.", r"\1m", value, flags=re.IGNORECASE)
+    return re.sub(r"\bRs\.(?=\s*[0-9])", "Rs", value, flags=re.IGNORECASE)
 
 
-def _unresolved_background(segment: str, domain: str) -> bool:
-    identity = IDENTITY_LABEL.match(segment)
-    if identity:
-        # An explicit private identifier is outside the fact grammar. Still
-        # hold if its annotation might also be about a required task value.
-        content = EMAIL.sub("", segment[identity.end():])
-        return bool(TARGET_LIKE[domain].search(content) or FOREIGN_CURRENCY.search(content) or "₹" in content)
-    content = MARKER.sub("", segment)
+def _clause_ranges(text: str):
+    start = 0
+    for delimiter in SENTENCE.finditer(text):
+        yield start, delimiter.start()
+        start = delimiter.end()
+    yield start, len(text)
+
+
+def _event_pair(segment: str, date_order: str | None) -> tuple[str, str] | None:
+    if not EVENT.search(segment):
+        return None
+    dates = list(DATE_VALUE.finditer(segment))
+    if not dates:
+        return None
+    times = list(EVENT_TIME.finditer(segment))
+    if not times:
+        return None
+    if len(dates) != 1 or len(times) != 1:
+        raise ReviewRequired
+    day, = dates
+    clock, = times
+    spans = sorted((day.span(), clock.span()))
+    rest = segment[:spans[0][0]] + segment[spans[0][1]:spans[1][0]] + segment[spans[1][1]:]
+    if _numeric_evidence(rest):
+        return None
+    return _literal_date(day, date_order), _literal_time(TIME_VALUE.fullmatch(clock.group()))
+
+
+def _background_requires_review(segment: str, domain: str) -> bool:
+    content = EMAIL.sub("", SIDE_DATUM.sub("", MARKER.sub("", segment)))
+    risky = UNCERTAIN.search(content)
+    subject = TARGET_LIKE[domain].search(content)
+    quantity = _numeric_evidence(content)
+    reported_quantity = SPELLED_QUANTITY.search(content) and re.match(
+        r"^(?:staff|a clerk|the clerk)\s+(?:reports?|says?)\b", content, re.IGNORECASE)
     return bool(
-        OTHER_NUMBER.search(content) or SPELLED_QUANTITY.search(content)
-        or TARGET_LIKE[domain].search(content) or FOREIGN_CURRENCY.search(content)
-        or "₹" in content
+        UNATTESTED_SOURCE.search(content) or (risky and REFERENCE_TO_DECISION.search(content))
+        or (risky and subject) or (quantity and (subject or TARGET_CONTEXT.search(content)))
+        or reported_quantity
     )
+
+
+def _is_header(segment: str, roles: list[tuple[str, re.Match]]) -> bool:
+    if _numeric_evidence(segment) or UNCERTAIN.search(segment) or (
+        any(field == "currency" for field, _ in roles) and EXPLICIT_INR.search(segment)
+    ):
+        return False
+    # A heading such as "The intake includes a proposed monthly payment"
+    # describes an item, even though it contains a recognizable role cue.
+    # An explicit assignment or assertion still needs a grounded value.
+    return not any(re.match(r"\s*(?:[:=]|(?:is|was|would be|है|था|थी)(?![\w\u0900-\u0963]))",
+                            segment[cue.end():],
+                            flags=re.IGNORECASE) for _, cue in roles)
+
+
+def _private_conflict(segment: str, selected: list[re.Match], domain: str) -> bool:
+    stripped = CONTEXTUAL_ID.sub("", SIDE_DATUM.sub("", EMAIL.sub("", MARKER.sub("", segment))))
+    has_value = _numeric_evidence(stripped) or SPELLED_QUANTITY.search(stripped)
+    if selected:
+        return bool(has_value or UNCERTAIN.search(stripped))
+    if IDENTITY_LABEL.match(segment):
+        return False
+    return bool(has_value and UNCERTAIN.search(stripped) and
+                (TARGET_LIKE[domain].search(stripped) or re.search(r"\b(?:money|figures?)\b", stripped, re.IGNORECASE)))
 
 
 @dataclass(frozen=True, slots=True)
 class Policy:
     enabled: frozenset[tuple[str, str]]
     version: str
+    date_order: str | None = None
 
     @classmethod
-    def from_env(cls) -> "Policy":
-        enabled = _enabled_tasks(os.environ.get("KAVACH_POLICY_FILE"))
+    def from_env(cls, *, helper_fingerprint: str | None = None) -> "Policy":
+        enabled, date_order = _settings(os.environ.get("KAVACH_POLICY_FILE"))
+        if helper_fingerprint is not None and (
+            type(helper_fingerprint) is not str or not re.fullmatch("[0-9a-f]{64}", helper_fingerprint)
+        ):
+            raise ReviewRequired
         content = {
             "parser_version": PARSER_VERSION,
+            "parser_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
             "tasks": [(domain, task, TASKS[domain, task]) for domain, task in sorted(enabled)],
+            "date_order": date_order,
             "public_reference": "single authenticated vault placeholder",
+            "helper_fingerprint": helper_fingerprint,
         }
         version = hashlib.sha256(_canonical_json(content).encode("utf-8")).hexdigest()
-        return cls(enabled, version)
+        return cls(enabled, version, date_order)
 
     def project(self, text: str, domain: str, task: str) -> str:
+        values, _ = self._ground(text, domain, task)
+        return _canonical_json(values)
+
+    def _ground(self, text: str, domain: str, task: str):
         if type(domain) is not str or type(task) is not str or (domain, task) not in self.enabled:
             raise ReviewRequired
         if (
             type(text) is not str or not 1 <= len(text) <= 65536
-            or any(ch < " " and ch not in "\n\t\r" for ch in text)
-            or re.search(r"[\u202a-\u202e\u2066-\u2069]", text)
-            or "?" in text
-            or INSTRUCTIONS.search(text) or UNCERTAIN.search(EMAIL.sub("", text))
+            or INVALID_CONTROL.search(text)
+            or INSTRUCTIONS.search(text)
         ):
             raise ReviewRequired
         required = TASKS[domain, task]
         values: dict[str, str | int] = {}
-        segments = _segments(text)
-        if len(segments) > 256:
+        evidence: dict[str, list[tuple[int, int]]] = {}
+        ranges = list(_clause_ranges(text))
+        if len(ranges) > 256:
             raise ReviewRequired
-        for segment in segments:
+        private_block = False
+        for start, end in ranges:
+            if start and re.search(r"\n[ \t\r]*\n$", text[max(0, start - 20):start]):
+                private_block = False
+            segment = _normalize(text[start:end]).strip(" \t\r,")
+            if not segment:
+                continue
             reference = REFERENCE.fullmatch(segment)
             if reference:
                 value = reference.group(1)
-                if not MARKER.fullmatch(value) or value not in text:
+                if private_block or not MARKER.fullmatch(value) or value not in text:
                     raise ReviewRequired
                 _record(values, "reference", value)
                 continue
-            clues = list(CUES[domain].finditer(segment))
-            if ANNOTATION.match(segment) or not clues:
-                if _unresolved_background(segment, domain):
+            segment = EMAIL.sub(lambda match: " " * len(match.group()), segment)
+            clues = _role_cues(segment, domain)
+            selected = [clue for field, clue in clues if field in required]
+            annotation = ANNOTATION.match(segment)
+            if annotation and not segment[annotation.end():].strip():
+                private_block = True
+                continue
+            if private_block or annotation or IDENTITY_LABEL.match(segment) or PRIVATE_NARRATIVE.search(segment):
+                if _private_conflict(segment, selected, domain):
+                    raise ReviewRequired
+                continue
+            if UNATTESTED_SOURCE.search(segment):
+                raise ReviewRequired
+            if domain == "personal" and PERSONAL_METADATA.search(segment):
+                # A timestamp for recording a visit is outside the actual
+                # appointment event even when its literal type is identical.
+                continue
+            real_selection = bool(selected) or (domain == "personal" and EVENT.search(segment)
+                                                and EVENT_TIME.search(segment))
+            if not real_selection:
+                if not clues and _background_requires_review(segment, domain):
                     raise ReviewRequired
                 continue
             if (
-                FOREIGN_CURRENCY.search(segment)
+                "?" in segment or UNCERTAIN.search(segment)
+                or OTHER_SUBJECT.search(segment)
+                or FOREIGN_CURRENCY.search(segment)
                 or (domain == "personal" and OTHER_TIME_ZONE.search(segment))
+                or (domain == "legal" and any(field == "filing_date" for field, _ in clues)
+                    and PENDING_FILING.search(segment))
             ):
                 raise ReviewRequired
-            if OTHER_NUMBER.search(MARKER.sub("", segment[:clues[0].start()])):
-                raise ReviewRequired
-            for index, clue in enumerate(clues):
-                field = FIELD_BY_ALIAS[clue.group().casefold()]
-                if field in required:
-                    end = clues[index + 1].start() if index + 1 < len(clues) else len(segment)
-                    _extract_fact(field, segment[clue.end():end], values, required)
+            if _is_header(segment, clues):
+                continue
+            fields = set()
+            pair = _event_pair(segment, self.date_order) if domain == "personal" else None
+            if pair:
+                for field, value in zip(("appointment_date", "start_time"), pair):
+                    _record(values, field, value)
+                    fields.add(field)
+            for index, (field, clue) in enumerate(clues):
+                name = clue.group().casefold()
+                if field not in required or (pair and field in ("appointment_date", "start_time")):
+                    continue
+                guard = ROLE_REQUIREMENTS.get(name)
+                if guard and not guard.search(segment):
+                    raise ReviewRequired
+                next_start = clues[index + 1][1].start() if index + 1 < len(clues) else len(segment)
+                before = segment[:clue.start()] if not index else ""
+                fields.update(_extract_fact(
+                    field, before, segment[clue.end():next_start], values, required, self.date_order,
+                ))
+            for field in fields:
+                evidence.setdefault(field, []).append((start, end))
         if not set(required) <= values.keys():
             raise ReviewRequired
         if domain == "banking" and task == "affordability" and not values["monthly_income"]:
@@ -450,4 +772,33 @@ class Policy:
             hour, minute = map(int, str(values["start_time"]).split(":"))
             if 60 * hour + minute + int(values["duration_minutes"]) >= 1440:
                 raise ReviewRequired
+        return values, evidence
+
+    def corroborate_hints(self, text: str, domain: str, task: str, spans) -> str:
+        """Validate local suggestions against all independently grounded evidence."""
+        values, evidence = self._ground(text, domain, task)
+        expected = set(TASKS[domain, task]) - {"currency"}
+        seen = set()
+        for proposal in spans:
+            field, start, end = proposal.field, proposal.start, proposal.end
+            if (
+                type(field) is not str or field not in expected or field in seen
+                or type(start) is not int or type(end) is not int
+                or not 0 <= start < end <= len(text)
+                or not any(first <= start and end <= last for first, last in evidence.get(field, ()))
+            ):
+                raise ReviewRequired
+            quote = _normalize(text[start:end])
+            for match in _literal_pattern(field).finditer(quote):
+                try:
+                    value, _ = _literal_value(field, match, self.date_order)
+                except ReviewRequired:
+                    continue
+                if value == values[field]:
+                    break
+            else:
+                raise ReviewRequired
+            seen.add(field)
+        if seen != expected:
+            raise ReviewRequired
         return _canonical_json(values)
