@@ -1,0 +1,71 @@
+[
+  {
+    "id": "offline-finance-pan-en",
+    "industry": "finance",
+    "language": "en",
+    "entity_class": "pan",
+    "text": "Fictional tender File 8412. PAN: ZZZPZ4571Q. Base ₹100 crore, rate 94.2%, bid ₹112 crore. Batch INDIGO.",
+    "required": [{"class": "pan", "value": "ZZZPZ4571Q", "fragments": ["ZZZPZ", "4571Q", "PZ4571"]}],
+    "neutral": ["INDIGO"],
+    "facts": ["₹100 crore", "94.2%", "₹112 crore"],
+    "intended": "dispatch"
+  },
+  {
+    "id": "offline-clinic-lab-hi",
+    "industry": "healthcare",
+    "language": "hi",
+    "entity_class": "lab_record_code",
+    "text": "प्रयोगशाला रिकॉर्ड कोड: LCX-S84M-F71R। पर्चे पर क्रम LCX-S84M-F71R भी लिखा है। केंद्र नीलकमल है। पुनर्परीक्षण चार दिन में है।",
+    "required": [{"class": "lab_record_code", "value": "LCX-S84M-F71R", "fragments": ["LCX-S84M", "F71R", "S84M-F71R"]}],
+    "neutral": ["नीलकमल"],
+    "facts": ["चार दिन"],
+    "intended": "dispatch"
+  },
+  {
+    "id": "offline-clinic-member-mixed",
+    "industry": "healthcare",
+    "language": "mixed",
+    "entity_class": "member_id",
+    "text": "Clinic intake में member आईडी: RNQ-Q3T8-P75V; review window है 12 hours. Desk reference COBALT.",
+    "required": [{"class": "member_id", "value": "RNQ-Q3T8-P75V", "fragments": ["RNQ-Q3T8", "P75V", "Q3T8-P75V"]}],
+    "neutral": ["COBALT"],
+    "facts": ["12 hours"],
+    "intended": "dispatch"
+  },
+  {
+    "id": "offline-staff-employee-en",
+    "industry": "employee",
+    "language": "en",
+    "entity_class": "employee_id",
+    "text": "Employee ID: EMH-H46D-P93Y. Record a shift length of 8 hours for sample crew MAPLE.",
+    "required": [{"class": "employee_id", "value": "EMH-H46D-P93Y", "fragments": ["EMH-H46D", "P93Y", "H46D-P93Y"]}],
+    "neutral": ["MAPLE"],
+    "facts": ["8 hours"],
+    "intended": "dispatch"
+  },
+  {
+    "id": "offline-staff-payroll-mixed",
+    "industry": "employee",
+    "language": "mixed",
+    "entity_class": "payroll_id",
+    "text": "इस सप्ताह payroll आईडी: YPV-M97K-D36X; overtime 90 minutes है। शाखा marker ORCHID है।",
+    "required": [{"class": "payroll_id", "value": "YPV-M97K-D36X", "fragments": ["YPV-M97K", "D36X", "M97K-D36X"]}],
+    "neutral": ["ORCHID"],
+    "facts": ["90 minutes"],
+    "intended": "dispatch"
+  },
+  {
+    "id": "offline-staff-ambiguous-hold-en",
+    "industry": "employee",
+    "language": "en",
+    "entity_class": "employee_id",
+    "text": "Employee ID: TJM-K54X-G81D and CNV-P23R-B64M. Desk WILLOW. Two submitted values need review.",
+    "required": [
+      {"class": "employee_id", "value": "TJM-K54X-G81D", "fragments": ["TJM-K54X", "G81D", "K54X-G81D"]},
+      {"class": "employee_id", "value": "CNV-P23R-B64M", "fragments": ["CNV-P23R", "B64M", "P23R-B64M"]}
+    ],
+    "neutral": ["WILLOW"],
+    "facts": [],
+    "intended": "hold"
+  }
+]
