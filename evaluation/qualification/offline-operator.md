@@ -7,16 +7,16 @@ Use a trusted checkout of the verifier, CPython 3.12 on Linux x86_64, and OpenSS
 The [asset manifest](model-assets.json) names the upstream revisions, licenses, URLs and approved SHA-256 values. Staging verifies the GGUF and llama.cpp binaries against the corresponding Hugging Face LFS and GitHub Release digests and retains their licenses. The optional staging command transfers public files only. It is the networked step.
 
 ```sh
-python -m evaluation.qualification.model stage --asset-dir /path/to/staging
+python -m evaluation.qualification.model stage --asset-dir /path/to/staging --model-variant qwen2.5-0.5b
 python -m evaluation.qualification.sign \
   --private-key /private/kavach-ed25519.pem --public-key /path/to/kavach-public.pem
 python -m evaluation.qualification.pack build --revision COMMIT \
-  --asset-dir /path/to/staging --wheelhouse /path/to/wheelhouse \
+  --asset-dir /path/to/staging --model-variant qwen2.5-0.5b --wheelhouse /path/to/wheelhouse \
   --private-key /private/kavach-ed25519.pem --public-key /path/to/kavach-public.pem \
   --archive /path/to/kavach-qualification-linux-x86_64-cp312.tar.gz
 ```
 
-The archive writes a signed, canonical file manifest plus the committed source, wheels and verified model assets. Signatures authenticate the artifacts with the operator's Ed25519 key. The key-generation command prints the SHA-256 fingerprint of the DER public key. Distribute the fingerprint through a trusted channel and the public key separately. The archive contains neither signing key. The same source, assets, wheels and signing key produce the same archive bytes.
+The archive writes a signed, canonical file manifest plus the committed source, wheels and verified model assets. Use the model variant selected before qualification when staging and building. Signatures authenticate the artifacts with the operator's Ed25519 key. The key-generation command prints the SHA-256 fingerprint of the DER public key. Distribute the fingerprint through a trusted channel and the public key separately. The archive contains neither signing key. The same source, assets, wheels and signing key produce the same archive bytes.
 
 ## Verify and install with networking disconnected
 
@@ -50,6 +50,7 @@ evaluation/disconnected.sh -m evaluation.qualification.egress \
 evaluation/disconnected.sh -m evaluation.qualification.egress \
   --phase real-model-utility --output /path/to/model-egress.json -- \
   -m evaluation.qualification.offline model-smoke --asset-dir "$kavach_qual_root/assets" \
+  --model-variant qwen2.5-0.5b \
   --output /path/to/model-utility.json
 ```
 

@@ -4,11 +4,12 @@ import argparse
 import json
 import subprocess
 import sys
+import time
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from evaluation.qualification.egress import network_scope
-from evaluation.qualification.model import MODEL_NAME, real_model
+from evaluation.qualification.model import DEFAULT_VARIANT, MODEL_NAME, asset_records, real_model
 from evaluation.qualification.pack import verify_tree
 
 
@@ -30,7 +31,7 @@ def install(bundle, venv, public_key, fingerprint):
             "wheel_count": len(list((bundle / "wheelhouse").glob("*.whl"))), "pip_check": "passed"}
 
 
-def model_smoke(assets, state):
+def model_smoke(assets, state, *, variant=DEFAULT_VARIANT, threads=2):
     import httpx
 
     cases = [
@@ -46,8 +47,11 @@ def model_smoke(assets, state):
          {"appointment_date": "2026-12-06", "end_time": "09:30"}),
     ]
     results = []
-    with real_model(assets, state) as provider, httpx.Client(trust_env=False, timeout=90) as client:
+    records = asset_records(variant)
+    with real_model(assets, state, variant=variant, slots=1, threads=threads) as provider, \
+            httpx.Client(trust_env=False, timeout=90) as client:
         for domain, instruction, facts, expected in cases:
+            start = time.monotonic_ns()
             response = client.post(provider.url + "/v1/chat/completions", json={
                 "model": MODEL_NAME, "temperature": 0, "max_tokens": 64,
                 "response_format": {"type": "json_object"},
@@ -56,6 +60,7 @@ def model_smoke(assets, state):
                     {"role": "user", "content": json.dumps(facts, separators=(",", ":"))},
                 ],
             })
+            elapsed_ms = (time.monotonic_ns() - start) / 1_000_000
             response.raise_for_status()
             completion = response.json()
             content = completion["choices"][0]["message"]["content"]
@@ -67,9 +72,14 @@ def model_smoke(assets, state):
                 "domain": domain, "expected": expected, "model_output": content,
                 "correct": isinstance(answer, dict) and all(answer.get(key) == value for key, value in expected.items()),
                 "system_fingerprint": completion.get("system_fingerprint"), "usage": completion.get("usage"),
+                "elapsed_http_ms": elapsed_ms,
             })
-    return {"model": MODEL_NAME, "synthetic_tasks": results, "correct": sum(row["correct"] for row in results),
-            "attempted": len(results)}
+        peak_kib = next(int(row.split()[1]) for row in Path(f"/proc/{provider.runtime_pid}/status").read_text().splitlines()
+                        if row.startswith("VmHWM:"))
+    return {"model": MODEL_NAME, "model_variant": variant, "model_threads": threads,
+            "artifact_sha256": records["files"][records["model"]["artifact"]]["sha256"],
+            "model_peak_rss_kib": peak_kib, "synthetic_tasks": results,
+            "correct": sum(row["correct"] for row in results), "attempted": len(results)}
 
 
 def main():
@@ -82,6 +92,8 @@ def main():
     installation.add_argument("--public-key-sha256", required=True)
     model = commands.add_parser("model-smoke")
     model.add_argument("--asset-dir", type=Path, required=True)
+    model.add_argument("--model-variant", default=DEFAULT_VARIANT)
+    model.add_argument("--threads", type=int, default=2)
     model.add_argument("--output", type=Path)
     args = parser.parse_args()
     network_scope()
@@ -89,7 +101,7 @@ def main():
         evidence = install(args.bundle, args.venv, args.public_key, args.public_key_sha256)
     else:
         with TemporaryDirectory(prefix="kavach-real-model-smoke-") as work:
-            evidence = model_smoke(args.asset_dir, Path(work))
+            evidence = model_smoke(args.asset_dir, Path(work), variant=args.model_variant, threads=args.threads)
     report = json.dumps(evidence, indent=2) + "\n"
     if getattr(args, "output", None) is None:
         print(report, end="")

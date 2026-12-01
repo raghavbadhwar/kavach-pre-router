@@ -46,8 +46,7 @@ def test_bundle_reproducibility_fingerprint_and_tamper_detection(tmp_path, monke
     (assets / "model.gguf").write_bytes(b"fictional test fixture")
     (wheels / "fixture.whl").write_bytes(b"fictional wheel")
     records = {"files": {"model.gguf": {"sha256": pack.digest(assets / "model.gguf")}}}
-    monkeypatch.setattr(pack, "asset_records", lambda: records)
-    monkeypatch.setattr(pack, "verify_assets", lambda _: records)
+    monkeypatch.setattr(pack, "verify_assets", lambda *_: records)
     subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
     subprocess.run(["git", "add", "README.md"], cwd=repo, check=True)
     subprocess.run([

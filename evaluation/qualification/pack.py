@@ -11,7 +11,7 @@ import tarfile
 from pathlib import Path, PurePosixPath
 from tempfile import TemporaryDirectory
 
-from evaluation.qualification.model import asset_records, digest, verify_assets
+from evaluation.qualification.model import DEFAULT_VARIANT, digest, verify_assets
 from evaluation.qualification.sign import fingerprint, sign_file, verify_signature
 
 
@@ -35,8 +35,8 @@ def add_archive_member(archive, name, data, size, mode=0o644):
     archive.addfile(member, data)
 
 
-def build(repo, revision, assets, wheelhouse, private_key, public_key, target):
-    verify_assets(assets)
+def build(repo, revision, assets, wheelhouse, private_key, public_key, target, *, model_variant=DEFAULT_VARIANT):
+    verified_assets = verify_assets(assets, model_variant)
     trusted = fingerprint(public_key)
     wheels = sorted(wheelhouse.glob("*.whl"))
     if not wheels:
@@ -52,7 +52,7 @@ def build(repo, revision, assets, wheelhouse, private_key, public_key, target):
             (path.relative_to(work).as_posix(), path)
             for path in source.rglob("*") if path.is_file()
         ]
-        files.extend((f"assets/{name}", assets / name) for name in asset_records()["files"])
+        files.extend((f"assets/{name}", assets / name) for name in verified_assets["files"])
         files.extend((f"wheelhouse/{path.name}", path) for path in wheels)
         files.sort()
         artifacts = []
@@ -68,7 +68,7 @@ def build(repo, revision, assets, wheelhouse, private_key, public_key, target):
                 "executable": bool(path.stat().st_mode & 0o111),
             })
         manifest = {
-            "schema_version": 1, "candidate_commit": candidate,
+            "schema_version": 1, "candidate_commit": candidate, "model_variant": model_variant,
             "signature": {"algorithm": "Ed25519", "public_key_sha256": trusted},
             "artifacts": artifacts,
         }
@@ -189,6 +189,7 @@ def main():
     create.add_argument("--repo", type=Path, default=Path.cwd())
     create.add_argument("--revision", default="HEAD")
     create.add_argument("--asset-dir", type=Path, required=True)
+    create.add_argument("--model-variant", default=DEFAULT_VARIANT)
     create.add_argument("--wheelhouse", type=Path, required=True)
     create.add_argument("--private-key", type=Path, required=True)
     create.add_argument("--public-key", type=Path, required=True)
@@ -201,10 +202,11 @@ def main():
     args = parser.parse_args()
     if args.action == "build":
         result = build(args.repo, args.revision, args.asset_dir, args.wheelhouse,
-                       args.private_key, args.public_key, args.archive)
+                       args.private_key, args.public_key, args.archive, model_variant=args.model_variant)
     else:
         result = verify_archive(args.archive, args.public_key, args.public_key_sha256, args.extract)
-    print(json.dumps({"candidate_commit": result["candidate_commit"], "artifacts": len(result["artifacts"]),
+    print(json.dumps({"candidate_commit": result["candidate_commit"], "model_variant": result["model_variant"],
+                      "artifacts": len(result["artifacts"]),
                       "signature": result["signature"]}, indent=2))
 
 
