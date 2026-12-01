@@ -2,7 +2,7 @@
 
 Kavach is a local privacy gateway for banking, legal and personal records. The default high-assurance profile sends a task-specific subset of facts to a loopback provider. Requests with missing or ambiguous evidence enter local review. The structural compatibility profile masks recognized identifiers and restores them within an authenticated tenant, matter and session.
 
-The qualification lab includes a real CPU model, separate fictional development and evaluation data, an operator recovery drill and an independent release scorecard. [Qualification criteria](evaluation/qualification/scorecard.md) · [Signed offline installation](evaluation/qualification/offline-operator.md)
+The qualification lab includes a real CPU model, separate fictional development and evaluation data, an operator recovery drill and an independent release scorecard. [Frozen release and first-request commands](evaluation/qualification/RELEASE_V4.md) · [Qualification criteria](evaluation/qualification/scorecard.md) · [Signed offline installation](evaluation/qualification/offline-operator.md)
 
 ## Install and run the fictional demo
 
