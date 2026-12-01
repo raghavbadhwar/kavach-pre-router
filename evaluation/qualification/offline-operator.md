@@ -63,3 +63,16 @@ evaluation/disconnected.sh -m evaluation.qualification.egress \
 The fixture runtime exercises the gateway through code that returns scripted synthetic responses. The real-model smoke runs live CPU inference on three fictional tasks and records the actual model outputs before marking answers correct or incorrect. Use the frozen qualification scorer for the larger task-disposition and utility claims.
 
 The runner creates a separate network namespace with only loopback and no default route. Reviewer-generated IPv4 and IPv6 isolation probes run before the trace and are recorded separately. `strace -ff` follows child executions and socket operations, including failed non-loopback attempts. Reports include operation and destination counts and executable basenames. Payload strings and command lines are omitted. The tracer treats non-loopback attempts and unresolved destination families as failed evidence.
+
+## Reproduce the public release checks together
+
+Use a clean gateway checkout and a separate worktree at the recorded historical gateway revision. Build the checked-out workbench with its lockfile before disconnecting. Use the verified Python environment and staged model assets. The replay starts real loopback processes and records each command, exit status, test results and artifact hashes in `replay.json`. Run the same command again after an interruption to verify and reuse completed steps.
+
+```sh
+git worktree add --detach ../kavach-baseline 20cda8f979d8c93cfa42552ccd51187bd6ba2fb4
+"$KAVACH_LAB_PYTHON" -m evaluation.qualification.release_replay \
+  --baseline ../kavach-baseline --workbench ../kavach --assets "$kavach_qual_root/assets" \
+  --output ../kavach-public-evidence
+```
+
+The public replay covers MaskFlow, the full gateway suite, routed disclosures, the officer workbench, recovery, interrupted upgrade and actual local inference with human approval. Independently run the blind comparison and continuous load measurement to establish the qualification score. [Blind evaluation](holdout_contract.md) · [Paired load measurement](load.md)
