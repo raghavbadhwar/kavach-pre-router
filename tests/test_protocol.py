@@ -1,6 +1,9 @@
 import json
 import unittest
 
+import httpx
+from openai import AsyncOpenAI
+
 from kavach_prerouter.errors import GatewayError
 from kavach_prerouter.protocol import prepare, restore_response, stream_response
 
@@ -122,6 +125,19 @@ class StructuredTests(unittest.TestCase):
         self.assertNotIn(RAW, json.dumps(sanitized))
         self.assertEqual(sanitized["input"][2]["output"][1]["file_id"], "file-upstream")
 
+    def test_rejects_unknown_reply_tools_and_duplicate_arguments(self):
+        for call in (
+            {"type": "custom", "id": "call-1", "custom": {"name": "lookup", "input": TOKEN}},
+            {"type": "function", "id": "call-1", "function": {
+                "name": "lookup", "arguments": '{"contact":"first","c\\u006fntact":"duplicate"}',
+            }},
+        ):
+            reply = {"choices": [{"message": {"role": "assistant", "tool_calls": [call]}}]}
+            with self.subTest(tool_type=call["type"]):
+                with self.assertRaises(GatewayError) as raised:
+                    restore_response(CHAT, reply, restore)
+                self.assertEqual(raised.exception.status, 502)
+
     def test_rejects_unchecked_fields_and_nontext_embeddings(self):
         for path, data in (
             (CHAT, {"model": "kavach-echo", "messages": [{"role": "user", "content": RAW, "private": RAW}]}),
@@ -194,6 +210,58 @@ class StreamingTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(json.loads(actual), {"contact": RAW})
 
+    async def test_strict_sdk_stream_parses_interleaved_parallel_tools(self):
+        parts = (json.dumps({"contact": TOKEN}), json.dumps({"contact": TOKEN + " (alternate)"}))
+
+        def call(index, arguments, *, first=False):
+            function = {"arguments": arguments}
+            entry = {"index": index, "function": function}
+            if first:
+                entry.update(id=f"call-{index}", type="function")
+                function["name"] = ("lookup", "verify")[index]
+            return entry
+
+        events = [
+            chat_chunk({"role": "assistant", "tool_calls": [call(0, parts[0][:20], first=True)]}),
+            chat_chunk({"tool_calls": [call(1, parts[1][:21], first=True)]}),
+            chat_chunk({"tool_calls": [call(0, parts[0][20:]), call(1, parts[1][21:])]}),
+            chat_chunk({}, "tool_calls"),
+            "[DONE]",
+        ]
+
+        class GatewayStream(httpx.AsyncByteStream):
+            async def __aiter__(self):
+                async for chunk in stream_response(CHAT, provider_events(events), restore):
+                    yield chunk
+
+        def request(_):
+            return httpx.Response(200, headers={"Content-Type": "text/event-stream"}, stream=GatewayStream())
+
+        tools = [{
+            "type": "function",
+            "function": {"name": name, "strict": True, "parameters": {
+                "type": "object", "properties": {"contact": {"type": "string"}},
+                "required": ["contact"], "additionalProperties": False,
+            }},
+        } for name in ("lookup", "verify")]
+        async with AsyncOpenAI(
+            base_url="http://127.0.0.1:1/v1", api_key="fictional-key",
+            http_client=httpx.AsyncClient(transport=httpx.MockTransport(request)),
+        ) as api:
+            async with api.chat.completions.stream(
+                model="kavach-echo", messages=[{"role": "user", "content": "Fictional contact"}], tools=tools,
+            ) as stream:
+                done_events = [event async for event in stream if event.type == "tool_calls.function.arguments.done"]
+                final = await stream.get_final_completion()
+
+        self.assertEqual([event.name for event in done_events], ["lookup", "verify"])
+        self.assertEqual([event.parsed_arguments for event in done_events], [
+            {"contact": RAW}, {"contact": RAW + " (alternate)"},
+        ])
+        self.assertEqual([call.function.parsed_arguments for call in final.choices[0].message.tool_calls], [
+            {"contact": RAW}, {"contact": RAW + " (alternate)"},
+        ])
+
     async def test_responses_interleaves_text_and_tool_arguments(self):
         arguments = json.dumps({"contact": TOKEN})
         chunks = await collect_stream(RESPONSES, [
@@ -229,7 +297,11 @@ class StreamingTests(unittest.IsolatedAsyncioTestCase):
         cases = [
             [chat_chunk({"content": TOKEN[:15]}), chat_chunk({}, "stop"), "[DONE]"],
             [chat_chunk({"content": "ordinary text"})],
-            [chat_chunk({"tool_calls": [{"index": 0, "function": {"arguments": '{"invalid":'}}]}),
+            [chat_chunk({"tool_calls": [{"index": 0, "type": "function", "id": "call-1",
+              "function": {"name": "lookup", "arguments": '{"invalid":'}}]}),
+             chat_chunk({}, "tool_calls"), "[DONE]"],
+            [chat_chunk({"tool_calls": [{"index": 0, "type": "custom", "id": "call-1",
+              "custom": {"name": "lookup", "input": TOKEN}}]}),
              chat_chunk({}, "tool_calls"), "[DONE]"],
         ]
         for events in cases:

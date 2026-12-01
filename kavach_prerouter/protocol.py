@@ -17,6 +17,7 @@ EMBEDDINGS = "/v1/embeddings"
 MODELS = "/v1/models"
 _SYMBOL = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}\Z")
 _TOOL = re.compile(r"[A-Za-z0-9_-]{1,64}\Z")
+_FUNCTION_TYPE = re.compile("function")
 _JSON_LITERAL = re.compile(r'"(?:[^"\\]|\\.)*"')
 TextTransform = Callable[[str], str]
 
@@ -455,6 +456,29 @@ def _vectors(payload):
     return payload
 
 
+def _valid_chat_tools(message):
+    if message.get("function_call") is not None:
+        return False
+    calls = message.get("tool_calls")
+    if calls is None:
+        return True
+    if not isinstance(calls, list):
+        return False
+    identifiers = set()
+    for call in calls:
+        if not isinstance(call, dict) or call.keys() != {"id", "type", "function"} or call["type"] != "function":
+            return False
+        identifier, function = call["id"], call["function"]
+        if not isinstance(identifier, str) or not _SYMBOL.fullmatch(identifier) or identifier in identifiers:
+            return False
+        identifiers.add(identifier)
+        if not isinstance(function, dict) or function.keys() != {"name", "arguments"}:
+            return False
+        if not isinstance(function["name"], str) or not _TOOL.fullmatch(function["name"]):
+            return False
+    return True
+
+
 def restore_response(path: str, payload: dict, restore: TextTransform) -> dict:
     """Restore authorized response values without changing provider vectors."""
     if not isinstance(payload, dict):
@@ -471,7 +495,8 @@ def restore_response(path: str, payload: dict, restore: TextTransform) -> dict:
     if path == CHAT:
         choices = payload.get("choices")
         if not isinstance(choices, list) or not choices or any(
-            not isinstance(choice, dict) or not isinstance(choice.get("message"), dict) for choice in choices
+            not isinstance(choice, dict) or not isinstance(choice.get("message"), dict)
+            or not _valid_chat_tools(choice["message"]) for choice in choices
         ):
             raise _upstream()
     elif path == RESPONSES:
@@ -538,22 +563,64 @@ def _index(value):
     return value
 
 
+class _ChatTool:
+    def __init__(self):
+        self.metadata = {}
+        self.arguments = _Arguments()
+
+    def add(self, delta):
+        if not delta.keys() <= {"index", "id", "type", "function"}:
+            raise _upstream()
+        self.remember("id", delta.get("id"), _SYMBOL)
+        self.remember("type", delta.get("type"), _FUNCTION_TYPE)
+        function = delta.get("function")
+        if function is None:
+            return
+        if not isinstance(function, dict) or not function.keys() <= {"name", "arguments"}:
+            raise _upstream()
+        self.remember("name", function.get("name"), _TOOL)
+        if function.get("arguments") is not None:
+            self.arguments.add(function["arguments"])
+
+    def remember(self, key, value, pattern):
+        if value is None:
+            return
+        if not isinstance(value, str) or not pattern.fullmatch(value):
+            raise _upstream()
+        if self.metadata.setdefault(key, value) != value:
+            raise _upstream()
+
+    def finish(self, index, restore):
+        if self.metadata.keys() != {"id", "type", "name"}:
+            raise _upstream()
+        return {
+            "index": index, "id": self.metadata["id"], "type": self.metadata["type"],
+            "function": {
+                "name": self.metadata["name"],
+                "arguments": self.arguments.finish(restore),
+            },
+        }
+
+
 class _ChatChunks:
     def __init__(self, restore):
         self.restore = restore
         self.text = {}
-        self.arguments = {}
+        self.tools = {}
 
     def transform(self, frame):
         choices = frame.get("choices")
         if not isinstance(choices, list):
             raise _upstream()
         output = []
+        finishes = []
         for choice in choices:
             if not isinstance(choice, dict) or not isinstance(choice.get("delta"), dict):
                 raise _upstream()
             index = _index(choice.get("index"))
             source = choice["delta"]
+            if source.get("function_call") is not None:
+                raise _upstream()
             delta = _restore_tree({key: item for key, item in source.items()
                                    if key not in ("content", "refusal", "tool_calls")}, self.restore)
             for field in ("content", "refusal"):
@@ -566,52 +633,52 @@ class _ChatChunks:
                 elif field in source:
                     delta[field] = None
 
-            calls = self.tool_calls(index, source.get("tool_calls", []))
+            if source.get("tool_calls") is not None:
+                self.collect_tools(index, source["tool_calls"])
+            metadata = _restore_tree(
+                {key: item for key, item in choice.items() if key != "delta"}, self.restore
+            )
             if choice.get("finish_reason") is not None:
                 for field in ("content", "refusal"):
                     pending = self.text.pop((index, field), None)
                     if pending and (tail := pending.finish()):
                         delta[field] = (delta.get(field) or "") + tail
-                for key in [key for key in self.arguments if key[0] == index]:
-                    call_index = key[1]
-                    arguments = self.arguments.pop(key).finish(self.restore)
-                    call = calls.setdefault(call_index, {"index": call_index})
-                    call.setdefault("function", {})["arguments"] = arguments
-            if calls or "tool_calls" in source:
-                delta["tool_calls"] = list(calls.values())
-            output.append({
-                **_restore_tree({key: item for key, item in choice.items() if key != "delta"}, self.restore),
-                "delta": delta,
-            })
+                tool_group = self.tools.pop(index, {})
+                if tool_group:
+                    indices = sorted(tool_group)
+                    if indices != list(range(len(indices))):
+                        raise _upstream()
+                    calls = [tool_group[number].finish(number, self.restore) for number in indices]
+                    if len({call["id"] for call in calls}) != len(calls):
+                        raise _upstream()
+                    delta["tool_calls"] = calls
+                    # SDKs may finalize the previous call as soon as a new
+                    # index appears. Emit complete calls before the finish.
+                    finishes.append({**metadata, "delta": {}})
+                    metadata["finish_reason"] = None
+            output.append({**metadata, "delta": delta})
         envelope = _restore_tree({key: item for key, item in frame.items() if key != "choices"}, self.restore)
-        return {**envelope, "choices": output}
+        yield {**envelope, "choices": output}
+        if finishes:
+            yield {**envelope, "choices": finishes}
 
-    def tool_calls(self, index, source):
+    def collect_tools(self, index, source):
         if not isinstance(source, list):
             raise _upstream()
-        calls = {}
-        for call in source:
-            if not isinstance(call, dict):
+        if not source:
+            return
+        tools = self.tools.setdefault(index, {})
+        seen = set()
+        for delta in source:
+            if not isinstance(delta, dict):
                 raise _upstream()
-            call_index = _index(call.get("index"))
-            if call_index in calls:
+            number = _index(delta.get("index"))
+            if number in seen:
                 raise _upstream()
-            mapped = _restore_tree({key: item for key, item in call.items() if key != "function"}, self.restore)
-            function = call.get("function")
-            if function is not None:
-                if not isinstance(function, dict):
-                    raise _upstream()
-                mapped["function"] = _restore_tree(
-                    {key: item for key, item in function.items() if key != "arguments"}, self.restore
-                )
-                if "arguments" in function:
-                    key = (index, call_index)
-                    if key not in self.arguments:
-                        self.arguments[key] = _Arguments()
-                    self.arguments[key].add(function["arguments"])
-                    mapped["function"]["arguments"] = ""
-            calls[call_index] = mapped
-        return calls
+            seen.add(number)
+            if number not in tools:
+                tools[number] = _ChatTool()
+            tools[number].add(delta)
 
 
 _RESPONSE_TEXT_FIELDS = {"response.output_text": "text", "response.refusal": "refusal"}
@@ -736,7 +803,7 @@ async def stream_response(path: str, lines: AsyncIterator[str], restore: TextTra
     responses = _ResponsesChunks(restore) if path == RESPONSES else None
     async for name, data in _events(lines):
         if data == "[DONE]":
-            if chat and not chat.arguments and not chat.text:
+            if chat and not chat.tools and not chat.text:
                 yield b"data: [DONE]\n\n"
                 return
             if responses and responses.finished:
@@ -751,7 +818,8 @@ async def stream_response(path: str, lines: AsyncIterator[str], restore: TextTra
         if chat:
             if name not in (None, "message"):
                 raise _upstream()
-            yield _sse(chat.transform(frame))
+            for restored in chat.transform(frame):
+                yield _sse(restored)
         else:
             if name not in (None, "message", frame.get("type")):
                 raise _upstream()
