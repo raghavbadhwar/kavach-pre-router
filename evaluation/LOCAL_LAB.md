@@ -1,4 +1,6 @@
-# Kavach offline privacy lab
+# Kavach structural privacy lab
+
+This record covers the earlier structural masking experiment. For the current six-task gateway, signed 69-wheel runtime, actual local model and workbench, use the [frozen release guide](qualification/RELEASE_V4.md).
 
 The transfer archive includes the gateway, its tests, a fictional labeled corpus, a loopback echo provider, a release baseline, observed results and 67 hash-locked Python wheels. No accounts or model downloads are needed. The echo provider makes visible exactly what an inference provider would receive. It does not perform inference.
 
