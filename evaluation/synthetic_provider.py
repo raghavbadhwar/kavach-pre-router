@@ -120,10 +120,11 @@ def fixture_provider():
                 base = {"id": "chatcmpl-fixture", "created": 1700000000, "model": payload["model"]}
                 if payload.get("tools"):
                     arguments = json.dumps({"value": text}, ensure_ascii=False)
-                    message = {"role": "assistant", "content": None, "tool_calls": [{
-                        "id": "call_fixture", "type": "function",
-                        "function": {"name": payload["tools"][0]["function"]["name"], "arguments": arguments}
-                    }]}
+                    message = {"role": "assistant", "content": None, "tool_calls": [
+                        {"id": f"call_fixture_{index}", "type": "function",
+                         "function": {"name": tool["function"]["name"], "arguments": arguments}}
+                        for index, tool in enumerate(payload["tools"])
+                    ]}
                     reason = "tool_calls"
                 else:
                     message = {"role": "assistant", "content": text}
@@ -138,12 +139,13 @@ def fixture_provider():
                         return f"data: {json.dumps(packet, ensure_ascii=False)}\n\n"
 
                     if reason == "tool_calls":
-                        tool = message["tool_calls"][0]
-                        begin = {**tool, "index": 0, "function": {**tool["function"], "arguments": ""}}
-                        deltas = ({"tool_calls": [{"index": 0, "function": {"arguments": arguments[i:i + 5]}}]}
-                                  for i in range(0, len(arguments), 5))
-                        pieces = [chunk({"role": "assistant", "tool_calls": [begin]}),
-                                  *(chunk(delta) for delta in deltas)]
+                        pieces = [chunk({"role": "assistant"})]
+                        for index, tool in enumerate(message["tool_calls"]):
+                            begin = {**tool, "index": index, "function": {**tool["function"], "arguments": ""}}
+                            pieces.append(chunk({"tool_calls": [begin]}))
+                            pieces.extend(chunk({"tool_calls": [
+                                {"index": index, "function": {"arguments": arguments[i:i + 5]}}
+                            ]}) for i in range(0, len(arguments), 5))
                     else:
                         pieces = [chunk({"role": "assistant"}), *(chunk({"content": text[i:i + 5]})
                                                                  for i in range(0, len(text), 5))]
@@ -155,21 +157,54 @@ def fixture_provider():
                     text_values(source, fixture.files))
                 item = {"type": "message", "role": "assistant", "id": "msg_fixture", "status": "completed",
                         "content": [{"type": "output_text", "text": text, "annotations": []}]}
+                if payload.get("tools"):
+                    item = {"type": "function_call", "name": payload["tools"][0]["name"],
+                            "id": "fc_fixture", "call_id": "call_fixture", "status": "completed",
+                            "arguments": json.dumps({"value": text}, ensure_ascii=False)}
                 response = {"id": "resp_fixture", "object": "response", "created_at": 1700000000,
                             "model": payload["model"], "status": "completed", "output": [item]}
                 if not payload.get("stream"):
                     self.json_response(response)
                     return
 
+                sequence = 0
+
                 def event(name, **fields):
-                    packet = {"type": name, **fields}
+                    nonlocal sequence
+                    packet = {"type": name, "sequence_number": sequence, **fields}
+                    sequence += 1
                     return f"event: {name}\ndata: {json.dumps(packet, ensure_ascii=False)}\n\n"
 
+                started = event("response.created", response={**response, "output": [], "status": "in_progress"})
+                if item["type"] == "function_call":
+                    arguments = item["arguments"]
+                    fields = {"item_id": item["id"], "output_index": 0}
+                    self.sse([
+                        started,
+                        event("response.output_item.added", output_index=0,
+                              item={**item, "status": "in_progress", "arguments": ""}),
+                        *(event("response.function_call_arguments.delta", delta=arguments[i:i + 5], **fields)
+                          for i in range(0, len(arguments), 5)),
+                        event("response.function_call_arguments.done", arguments=arguments, **fields),
+                        event("response.output_item.done", output_index=0, item=item),
+                        event("response.completed", response=response),
+                    ])
+                    return
+
                 anchors = {"item_id": item["id"], "output_index": 0, "content_index": 0}
-                self.sse([event("response.output_text.delta", delta=text[i:i + 5], **anchors)
-                          for i in range(0, len(text), 5)] +
-                         [event("response.output_text.done", text=text, **anchors),
-                          event("response.completed", response=response)])
+                part = item["content"][0]
+                self.sse([
+                    started,
+                    event("response.output_item.added", output_index=0,
+                          item={**item, "status": "in_progress", "content": []}),
+                    event("response.content_part.added", part={**part, "text": ""}, **anchors),
+                    *(event("response.output_text.delta", delta=text[i:i + 5], **anchors)
+                      for i in range(0, len(text), 5)),
+                    event("response.output_text.done", text=text, logprobs=[], **anchors),
+                    event("response.content_part.done", part=part, **anchors),
+                    event("response.output_item.done", output_index=0, item=item),
+                    event("response.completed", response=response),
+                ])
                 return
             self.json_response({"error": "unknown fixture route"}, 404)
 

@@ -1,0 +1,12 @@
+{
+  "gateway": {
+    "synthetic_only": true,
+    "input": "Fictional tender #8,412. PAN (ZZZPZ4571Q), GSTIN 07ZZZPZ4571Q1Z2; Aadhaar 2345 6789 0124. Email bidder.8412@example.invalid; again ZZZPZ4571Q. Base ₹100 crore, rate 94.2%, bid ₹112 crore, neutral ref 1234 5678 9012.",
+    "exact_provider_request_utf8": "{\"messages\":[{\"role\":\"user\",\"content\":\"Fictional tender #8,412. PAN (<KAVACH_aac5b6744adfa0f5fbbb14aea73b70d3>), GSTIN <KAVACH_d15d6395186d38120db8837d1d74322d>; Aadhaar <KAVACH_03500328bc58b95c357859e91794a4eb>. Email <KAVACH_c3d2a3737aedffd5f8069a41289b93c1>; again <KAVACH_aac5b6744adfa0f5fbbb14aea73b70d3>. Base ₹100 crore, rate 94.2%, bid ₹112 crore, neutral ref 1234 5678 9012.\"}],\"model\":\"kavach-echo\"}",
+    "restored": "Fictional tender #8,412. PAN (ZZZPZ4571Q), GSTIN 07ZZZPZ4571Q1Z2; Aadhaar 2345 6789 0124. Email bidder.8412@example.invalid; again ZZZPZ4571Q. Base ₹100 crore, rate 94.2%, bid ₹112 crore, neutral ref 1234 5678 9012.",
+    "protected_identifiers_seen_upstream": 0,
+    "neutral_reference_preserved": true,
+    "local_requests": 1,
+    "simulated_external_requests": 0
+  }
+}

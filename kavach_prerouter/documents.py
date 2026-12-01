@@ -192,12 +192,12 @@ async def upload(request: Request, scope, vault, sender) -> dict:
     file_id = await run_in_threadpool(vault.put_file, scope, {
         "metadata": metadata, "upstream_id": upstream_id,
         "content_type": content_type, "original": base64.b64encode(raw).decode("ascii"),
-    })
+    }, protected_text=protected)
     return {"id": file_id, **metadata}
 
 
 def resolve_file(scope, file_id: str, vault) -> str:
-    record = vault.get_file(scope, file_id)
+    record = vault.get_file(scope, file_id, renew_tokens=True)
     upstream_id = record.get("upstream_id")
     if not isinstance(upstream_id, str) or not FILE_ID.fullmatch(upstream_id):
         raise GatewayError(500, "invalid_stored_file")

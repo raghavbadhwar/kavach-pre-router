@@ -50,11 +50,11 @@ class ScopedTestVault:
     def mask(self, scope, value):
         return value.replace(IDENTIFIER, TOKEN)
 
-    def put_file(self, scope, record):
+    def put_file(self, scope, record, *, protected_text=None):
         self.files[scope, "file-kavach"] = record
         return "file-kavach"
 
-    def get_file(self, scope, file_id):
+    def get_file(self, scope, file_id, *, renew_tokens=False):
         try:
             return self.files[scope, file_id]
         except KeyError:

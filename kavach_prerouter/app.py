@@ -9,7 +9,7 @@ from pathlib import Path
 from fastapi import FastAPI, Request
 from starlette.responses import JSONResponse, StreamingResponse
 
-from . import protocol
+from . import documents, protocol
 from .adviser import advise
 from .errors import GatewayError
 from .security import Sender, Vault, authenticate
@@ -132,14 +132,9 @@ def create_app() -> FastAPI:
         model = payload.get("model")
         if not isinstance(model, str) or model not in models:
             raise GatewayError(400, "unsupported_model")
-        def resolve_file(file_id):
-            from .documents import resolve_file as lookup
-
-            return lookup(scope, file_id, vault)
-
         outbound = protocol.prepare(
             path, payload, lambda text: vault.mask(scope, text),
-            resolve_file,
+            lambda file_id: documents.resolve_file(scope, file_id, vault),
         )
         stream = outbound.get("stream") is True
         response = await sender.request(scope, "POST", path, json=outbound, stream=stream)
@@ -175,21 +170,15 @@ def create_app() -> FastAPI:
 
     @app.post("/v1/files")
     async def upload(request: Request):
-        from .documents import upload as upload_document
-
-        return await upload_document(request, scope_for(request), vault, sender)
+        return await documents.upload(request, scope_for(request), vault, sender)
 
     @app.get("/v1/files/{file_id}")
     async def file_metadata(request: Request, file_id: str):
-        from .documents import retrieve
-
-        return await retrieve(scope_for(request), file_id, content=False, vault=vault, sender=sender)
+        return await documents.retrieve(scope_for(request), file_id, content=False, vault=vault, sender=sender)
 
     @app.get("/v1/files/{file_id}/content")
     async def file_content(request: Request, file_id: str):
-        from .documents import retrieve
-
-        return await retrieve(scope_for(request), file_id, content=True, vault=vault, sender=sender)
+        return await documents.retrieve(scope_for(request), file_id, content=True, vault=vault, sender=sender)
 
     @app.post("/internal/v1/advice")
     async def advice(request: Request):
