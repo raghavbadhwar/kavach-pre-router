@@ -266,6 +266,23 @@ PRIVATE_HEADING = re.compile(
     r"(?:\s*,\s*निजी टिप्पणी)?\s*[:=：–—]",
     re.IGNORECASE,
 )
+# A labeled attachment carries no operative authority. Keep the body available
+# for conflict checks, including any actual amount, date or alternate claim.
+ATTACHMENT_LABEL = (
+    r"(?:(?:(?:strictly|access[- ]?)\s*)?(?:restricted|private|confidential|privileged|internal)\s+"
+    r"(?:annex(?:ure)?|appendix|attachment|enclosure|supplement|addendum|sidebar)"
+    r"|(?:निजी|गोपनीय|प्रतिबंधित|आंतरिक|आन्तरिक)\s+"
+    r"(?:परिशिष्ट|अनुलग्नक|संलग्नक|प्रपत्र|संलग्न\s+पत्र))"
+)
+ATTACHMENT = re.compile(r"^" + ATTACHMENT_LABEL + r"(?![\w\u0900-\u0963])", re.IGNORECASE)
+ATTACHMENT_HEADING = re.compile(r"^" + ATTACHMENT_LABEL + r"\s*[:=：–—]", re.IGNORECASE)
+# Record identifiers can contain digits. Treat a named owner or grammatical
+# actor as an identity only at the beginning of an explicitly private attachment.
+ATTACHMENT_OWNER = re.compile(
+    r"^\s*(?:for\s+[^\W\d_][\w\u0900-\u0963'-]*(?=\s*[:=：–—]|$)"
+    r"|[:=：–—]\s*[^\W\d_][\w\u0900-\u0963]*-[\w]+(?=\s+(?:ने|recorded|reported|noted)(?![\w\u0900-\u0963])))",
+    re.IGNORECASE,
+)
 QUOTE = re.compile(
     r'(?m:^[ \t]*>[^\n]*(?:\n[ \t]*>[^\n]*)*)|```[\s\S]*?```|“[^”]*”|‘[^’]*’|«[^»]*»|「[^」]*」'
     r'|『[^』]*』|"[^"]*"|＂[^＂]*＂|(?<!`)`[^`\n]*`(?!`)|(?<!\w)\'[^\'\n]*\'(?!\w)'
@@ -693,7 +710,8 @@ def _operative_source(text: str, domain: str, required: tuple[str, ...]) -> str:
         for delimiter in SENTENCE.finditer(prefix, 0, heading_end):
             heading_start = delimiter.end()
         heading = _normalize(prefix[heading_start:heading_end]).strip()
-        private = PRIVATE_HEADING.fullmatch(heading) or ANNOTATION.fullmatch(heading)
+        private = (PRIVATE_HEADING.fullmatch(heading) or ANNOTATION.fullmatch(heading)
+                   or ATTACHMENT_HEADING.fullmatch(heading))
         detached = private or NONOPERATIVE_HEADING.fullmatch(heading)
         quoted = _normalize(quote.group())
         if detached:
@@ -749,7 +767,9 @@ def _is_header(segment: str, roles: list[tuple[str, re.Match]]) -> bool:
 
 
 def _private_conflict(segment: str, domain: str, required: tuple[str, ...]) -> bool:
-    stripped = _strip_side_data(segment)
+    attachment = ATTACHMENT.match(segment)
+    content = ATTACHMENT_OWNER.sub("", segment[attachment.end():], count=1) if attachment else segment
+    stripped = _strip_side_data(content)
     if "-" in stripped:
         stripped = CONTEXTUAL_ID.sub("", stripped)
     has_value = _numeric_evidence(stripped) or SPELLED_QUANTITY.search(stripped)
@@ -846,11 +866,13 @@ class Policy:
                 continue
             if "@" in segment:
                 segment = EMAIL.sub(lambda match: " " * len(match.group()), segment)
-            annotation = ANNOTATION.match(segment) or PRIVATE_HEADING.match(segment)
+            annotation = (ANNOTATION.match(segment) or PRIVATE_HEADING.match(segment)
+                          or ATTACHMENT_HEADING.match(segment))
             if annotation and not segment[annotation.end():].strip():
                 private_block = True
                 continue
-            if private_block or annotation or IDENTITY_LABEL.match(segment) or PRIVATE_NARRATIVE.search(segment):
+            if (private_block or annotation or IDENTITY_LABEL.match(segment) or ATTACHMENT.match(segment)
+                    or PRIVATE_NARRATIVE.search(segment)):
                 if _private_conflict(segment, domain, required):
                     raise ReviewRequired
                 continue
