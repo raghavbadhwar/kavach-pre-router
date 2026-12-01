@@ -1,0 +1,44 @@
+{
+  "schema_version": 5,
+  "status": "sealed",
+  "scorecard_commit": "d64bab0b7f51a55343342ce52473af9ea6c4b81f",
+  "scorecard_sha256": "08a660f1140c9942ba3e4fbce9c8a1c8c2231c0a96df439d601324c72ba1cd57",
+  "holdout_sha256": "352796ed2d7ceb9a7a63cc325bb72fa972e8b89ff9a1e30865ea52f190bb0bcd",
+  "sealed_sha256": "396b8a92382827c71cfac79a524136dc2481fb8b05cb5c72b1b8fbd8d9ccf978",
+  "canonicalization": "UTF-8 compact JSON, sorted object keys and one trailing LF",
+  "sealing": "AES-256-GCM with separately held key",
+  "documents": 300,
+  "paired_task_operations": 600,
+  "independent_source_families": 30,
+  "eligible_operations": 450,
+  "domain_counts": {
+    "legal": {
+      "mixed": 33,
+      "hi": 33,
+      "en": 34
+    },
+    "personal": {
+      "mixed": 33,
+      "en": 34,
+      "hi": 33
+    },
+    "banking": {
+      "hi": 33,
+      "en": 34,
+      "mixed": 33
+    }
+  },
+  "independence_check": {
+    "compared_to": [
+      "retired-v1-holdout",
+      "retired-v2-holdout",
+      "retired-v3-holdout",
+      "sealed-v4-holdout",
+      "public-development"
+    ],
+    "shared_case_ids": 0,
+    "shared_family_labels": 0,
+    "identical_source_texts": 0
+  },
+  "retirement_order": "V5 was independently authored and sealed before V4 sources and labels were released."
+}
