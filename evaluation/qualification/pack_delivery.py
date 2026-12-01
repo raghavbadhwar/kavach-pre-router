@@ -10,6 +10,7 @@ from tempfile import TemporaryDirectory
 from evaluation.capture_environment import capture_fingerprint
 from evaluation.qualification.model import DEFAULT_VARIANT, asset_records, digest
 from evaluation.qualification.pack import BASELINE_REVISION, DEPLOYMENT, verify_archive
+from evaluation.qualification.sbom import SBOM
 from evaluation.qualification.sign import verify_signature
 
 
@@ -80,6 +81,11 @@ def runtime(stage, destination, expected_commit, public_key, trusted, classifica
     install = json.loads(log[log.rfind("\n{\n") + 1:])
     if install["candidate_commit"] != expected_commit or install["verified_artifacts"] != len(manifest["artifacts"]):
         raise ValueError("The clean install does not attest to this archive's candidate")
+    sbom_checksum = None
+    if manifest["schema_version"] == 2:
+        sbom_checksum = next(entry["sha256"] for entry in manifest["artifacts"] if entry["path"] == SBOM)
+        if digest(extracted / SBOM) != sbom_checksum or install.get("sbom_sha256") != sbom_checksum:
+            raise ValueError("The clean install does not attest to the archive's signed SBOM")
     phase_results = {}
     with publication(destination) as ready:
         evidence = ready / "evidence"
@@ -112,6 +118,9 @@ def runtime(stage, destination, expected_commit, public_key, trusted, classifica
         }
         if deployment is not None:
             summary["deployment"] = deployment
+        if sbom_checksum is not None:
+            shutil.copyfile(extracted / SBOM, ready / Path(SBOM).name)
+            summary["sbom"] = {"format": "CycloneDX 1.6", "path": Path(SBOM).name, "sha256": sbom_checksum}
         write_json(ready / "delivery.json", summary)
         (ready / f"{ARCHIVE}.sha256").write_text(f"{summary['archive_sha256']}  {ARCHIVE}\n", encoding="utf-8")
         (ready / "SHA256SUMS").write_text(checksums(ready), encoding="utf-8")

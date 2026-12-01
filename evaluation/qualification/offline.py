@@ -11,6 +11,7 @@ from tempfile import TemporaryDirectory
 from evaluation.qualification.egress import network_scope
 from evaluation.qualification.model import DEFAULT_VARIANT, MODEL_NAME, asset_records, real_model
 from evaluation.qualification.pack import verify_tree
+from evaluation.qualification.sbom import SBOM
 
 
 def install(bundle, venv, public_key, fingerprint):
@@ -27,8 +28,11 @@ def install(bundle, venv, public_key, fingerprint):
         "--find-links", str(bundle / "wheelhouse"), "-r", str(bundle / "source/requirements.lock"),
     ], check=True)
     subprocess.run([*pip, "check"], check=True)
-    return {"candidate_commit": manifest["candidate_commit"], "verified_artifacts": len(manifest["artifacts"]),
-            "wheel_count": len(list((bundle / "wheelhouse").glob("*.whl"))), "pip_check": "passed"}
+    receipt = {"candidate_commit": manifest["candidate_commit"], "verified_artifacts": len(manifest["artifacts"]),
+               "wheel_count": len(list((bundle / "wheelhouse").glob("*.whl"))), "pip_check": "passed"}
+    if manifest["schema_version"] == 2:
+        receipt["sbom_sha256"] = next(entry["sha256"] for entry in manifest["artifacts"] if entry["path"] == SBOM)
+    return receipt
 
 
 def model_smoke(assets, state, *, variant=DEFAULT_VARIANT, threads=2):

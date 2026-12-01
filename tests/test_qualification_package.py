@@ -11,6 +11,7 @@ import pytest
 from evaluation.qualification import pack, pack_delivery
 from evaluation.qualification.egress import summarize_trace
 from evaluation.qualification.model import MODEL_NAME, record_model
+from evaluation.qualification.sbom import SBOM, verify_sbom
 from evaluation.qualification.sign import generate_keypair
 from evaluation.synthetic_provider import fixture_provider
 
@@ -55,23 +56,18 @@ def test_trace_counts_unclassified_ipc_even_when_connection_fails(tmp_path):
     assert "/private/proxy" not in json.dumps(result)
 
 
-def test_bundle_reproducibility_fingerprint_and_tamper_detection(tmp_path, monkeypatch):
+def test_bundle_reproducibility_fingerprint_and_tamper_detection(tmp_path, monkeypatch, offline_bundle_assets):
     repo = tmp_path / "repo"
-    assets = tmp_path / "assets"
-    wheels = tmp_path / "wheels"
-    for directory in (repo, assets, wheels):
-        directory.mkdir()
+    assets, wheels = offline_bundle_assets
+    repo.mkdir()
     (repo / "README.md").write_text("fictional source\n")
+    (repo / "requirements.lock").write_text("fixture==1.0\n")
     for name in ("kavach_prerouter/__init__.py", *pack.BASELINE_PATHS[1:]):
         item = repo / name
         item.parent.mkdir(parents=True, exist_ok=True)
         item.write_text("# synthetic baseline module\n")
-    (assets / "model.gguf").write_bytes(b"fictional test fixture")
-    (wheels / "fixture.whl").write_bytes(b"fictional wheel")
-    records = {"files": {"model.gguf": {"sha256": pack.digest(assets / "model.gguf")}}}
-    monkeypatch.setattr(pack, "verify_assets", lambda *_: records)
     subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
-    subprocess.run(["git", "add", "--", "README.md", *pack.BASELINE_PATHS], cwd=repo, check=True)
+    subprocess.run(["git", "add", "--", "README.md", "requirements.lock", *pack.BASELINE_PATHS], cwd=repo, check=True)
     subprocess.run([
         "git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "-qm", "fixture",
     ], cwd=repo, check=True)
@@ -96,18 +92,33 @@ def test_bundle_reproducibility_fingerprint_and_tamper_detection(tmp_path, monke
 
     extracted = tmp_path / "extracted"
     manifest = pack.verify_archive(archive_a, public_key, trusted, extracted)
-    assert len(manifest["artifacts"]) == 11
+    assert manifest["schema_version"] == 2 and len(manifest["artifacts"]) == 16
     assert manifest["baseline_commit"] == manifest["candidate_commit"]
     assert (extracted / "baseline/evaluation/harness.py").is_file()
     assert pack.verify_tree(extracted, public_key, trusted) == manifest
     assert not list(extracted.rglob("*.pem"))
+    sbom_file = extracted / SBOM
+    original = sbom_file.read_bytes()
+    sbom = json.loads(original)
+    components = {entry["name"]: entry for entry in sbom["components"]}
+    assert components["fixture"]["version"] == "1.0"
+    assert components["fixture"]["licenses"] == [{"expression": "MIT"}]
+    assert components["Fixture model"]["type"] == "machine-learning-model"
+    assert components["Fixture runtime"]["properties"][0]["value"] == "assets/runtime-LICENSE"
+    sbom["components"].pop()
+    with pytest.raises(ValueError, match="SBOM does not match"):
+        verify_sbom(json.dumps(sbom), manifest)
+    sbom_file.write_bytes(original + b" ")
+    with pytest.raises(ValueError, match="Artifact hash or size mismatch"):
+        pack.verify_tree(extracted, public_key, trusted)
+    sbom_file.write_bytes(original)
 
     stage = tmp_path / "lifecycle"
     stage.mkdir()
     shutil.copyfile(archive_a, stage / pack_delivery.ARCHIVE)
     shutil.copytree(extracted, stage / "extracted")
-    install = {"candidate_commit": manifest["candidate_commit"], "verified_artifacts": 11,
-               "wheel_count": 1, "pip_check": "passed"}
+    install = {"candidate_commit": manifest["candidate_commit"], "verified_artifacts": 16,
+               "wheel_count": 1, "pip_check": "passed", "sbom_sha256": pack.digest(sbom_file)}
     (stage / "install.log").write_text("Synthetic CLI output\n" + json.dumps(install, indent=2) + "\n")
     for phase in pack_delivery.PHASES:
         pack_delivery.write_json(stage / f"{phase}-egress.json", {
@@ -123,6 +134,8 @@ def test_bundle_reproducibility_fingerprint_and_tamper_detection(tmp_path, monke
                                    "engineering-preview")
     assert result["install"] == install
     assert result["archive_sha256"] == pack.digest(archive_a)
+    assert result["sbom"]["sha256"] == install["sbom_sha256"]
+    assert (runtime_dir / "sbom.cdx.json").read_bytes() == original
     subprocess.run(["sha256sum", "-c", "SHA256SUMS"], cwd=runtime_dir, check=True)
 
     (extracted / "source/README.md").write_text("unexpected content\n")

@@ -13,6 +13,7 @@ from tempfile import TemporaryDirectory
 
 from evaluation.qualification.deployment import PROXY_KIT_SHA256, read_deployment, verify_packaged_deployment
 from evaluation.qualification.model import DEFAULT_VARIANT, digest, verify_assets
+from evaluation.qualification.sbom import MAX_SBOM_BYTES, SBOM, build_sbom, verify_sbom
 from evaluation.qualification.sign import fingerprint, sign_file, verify_signature
 
 
@@ -110,11 +111,19 @@ def build(repo, revision, assets, wheelhouse, private_key, public_key, target, *
         if deployment is not None:
             verify_packaged_deployment({entry["path"]: entry["sha256"] for entry in artifacts}, deployment)
         manifest = {
-            "schema_version": 1, "candidate_commit": candidate, "baseline_commit": previous,
+            "schema_version": 2, "candidate_commit": candidate, "baseline_commit": previous,
             "model_variant": model_variant,
             "signature": {"algorithm": "Ed25519", "public_key_sha256": trusted},
             "artifacts": artifacts,
         }
+        sbom = build_sbom(dict(files), manifest, verified_assets)
+        sbom_path = work / "sbom.cdx.json"
+        sbom_path.write_text(json.dumps(sbom, sort_keys=True, separators=(",", ":")) + "\n", encoding="utf-8")
+        size = sbom_path.stat().st_size
+        if size > MAX_SBOM_BYTES:
+            raise ValueError("The SBOM exceeds the signed verifier's size limit")
+        artifacts.append({"path": SBOM, "size": size, "sha256": digest(sbom_path), "executable": False})
+        files.append((SBOM, sbom_path))
         manifest_bytes = (json.dumps(manifest, sort_keys=True, indent=2) + "\n").encode()
         manifest_file = work / MANIFEST
         signature_file = work / SIGNATURE
@@ -146,13 +155,16 @@ def safe_artifact_name(name):
 def checked_manifest(path, signature, public_key, trusted):
     verify_signature(public_key, trusted, path, signature)
     manifest = json.loads(path.read_bytes())
-    if manifest["schema_version"] != 1 or manifest["signature"] != {
+    version = manifest["schema_version"]
+    if type(version) is not int or version not in {1, 2} or manifest["signature"] != {
         "algorithm": "Ed25519", "public_key_sha256": trusted,
     }:
         raise ValueError("Signature metadata differs from the configured trust root")
     files = {safe_artifact_name(entry["path"]): entry for entry in manifest["artifacts"]}
     if len(files) != len(manifest["artifacts"]):
         raise ValueError("Manifest contains duplicate paths")
+    if (version == 2) != (SBOM in files) or (SBOM in files and not 0 < files[SBOM]["size"] <= MAX_SBOM_BYTES):
+        raise ValueError("Manifest does not contain the expected bounded SBOM")
     verify_component_inventory(files)
     return manifest, files
 
@@ -201,7 +213,7 @@ def verify_archive(archive_path, public_key, trusted, extract=None):
                 if part.mode != mode or part.size != entry["size"]:
                     raise ValueError(f"Archive header does not match {part.name}")
                 with archive.extractfile(part) as stream:
-                    if extract is None:
+                    if extract is None and part.name != SBOM:
                         check_stream(stream, entry)
                     else:
                         target = work / part.name
@@ -211,6 +223,8 @@ def verify_archive(archive_path, public_key, trusted, extract=None):
                         target.chmod(mode)
             if files:
                 raise ValueError("Archive omitted one or more signed artifacts")
+            if manifest["schema_version"] == 2:
+                verify_sbom((work / SBOM).read_bytes(), manifest)
         if extract is not None:
             extract.mkdir(mode=0o700)
             for child in work.iterdir():
@@ -235,6 +249,8 @@ def verify_tree(root, public_key, trusted):
             check_stream(stream, entry)
     if files:
         raise ValueError("Extracted bundle omitted one or more signed artifacts")
+    if manifest["schema_version"] == 2:
+        verify_sbom((root / SBOM).read_bytes(), manifest)
     return manifest
 
 

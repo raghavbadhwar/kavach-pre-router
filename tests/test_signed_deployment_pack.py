@@ -7,21 +7,20 @@ from stat import S_IMODE
 import pytest
 
 from evaluation.qualification import deployment, pack, pack_delivery
+from evaluation.qualification.sbom import SBOM
 from evaluation.qualification.sign import generate_keypair
 
 
 @pytest.fixture
-def transfer(tmp_path, monkeypatch):
-    repo, assets, wheels = (tmp_path / name for name in ("source", "model", "wheels"))
-    for directory in (repo, assets, wheels):
-        directory.mkdir()
+def transfer(tmp_path, offline_bundle_assets):
+    assets, wheels = offline_bundle_assets
+    repo = tmp_path / "source"
+    repo.mkdir()
+    (repo / "requirements.lock").write_text("fixture==1.0\n")
     for file in deployment.ENTRYPOINTS.values():
         path = repo / file
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text("# synthetic launcher\n")
-    (assets / "model.gguf").write_bytes(b"synthetic model")
-    (wheels / "sample.whl").write_bytes(b"synthetic wheel")
-    monkeypatch.setattr(pack, "verify_assets", lambda *_: {"files": {"model.gguf": {}}})
     subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
     subprocess.run(["git", "add", "."], cwd=repo, check=True)
     subprocess.run(["git", "-c", "user.name=test", "-c", "user.email=test@example.invalid",
@@ -75,7 +74,8 @@ def test_proxy_bundle_enforces_exact_kit_and_extracts_verified_bytes(tmp_path, t
     program.chmod(0o755)
     binary = "binary/test-qualification-proxy.deb"
     subprocess.run(["dpkg-deb", "--build", str(package), str(kit / binary)], check=True, capture_output=True)
-    notice = "notice.txt"
+    (kit / "notices").mkdir()
+    notice = "notices/test-qualification-proxy.copyright"
     (kit / notice).write_text("test notice\n")
     inventory = kit / "SHA256SUMS"
     inventory.write_text("".join(f"{pack.digest(kit / path)}  {path}\n" for path in sorted((binary, notice))))
@@ -96,6 +96,11 @@ def test_proxy_bundle_enforces_exact_kit_and_extracts_verified_bytes(tmp_path, t
     (kit / notice).write_bytes(original)
     manifest = pack.build(repo, "HEAD", assets, wheels, private, public, archive, **options)
     assert pack.verify_archive(archive, public, trust, extracted) == manifest
+    components = {item["name"]: item for item in json.loads((extracted / SBOM).read_bytes())["components"]}
+    assert components["test-qualification-proxy"]["version"] == "1"
+    assert {entry["value"] for entry in components["test-qualification-proxy"]["properties"]} == {
+        "all", "components/haproxy/" + notice,
+    }
     with pytest.raises(ValueError, match="independently selected proxy deployment"):
         pack.extract_proxy(extracted, public, trust, "0" * 64, private_runtime)
     assert not private_runtime.exists()

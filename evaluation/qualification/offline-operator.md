@@ -20,6 +20,10 @@ python -m evaluation.qualification.pack build --revision COMMIT \
 
 The archive writes a signed, canonical file manifest plus the committed source, wheels and verified model assets. Its `baseline/` contains the actual `20cda8f` gateway and the three evaluation modules needed to run it. Use the model variant selected before qualification when staging and building. Signatures authenticate the artifacts with the operator's Ed25519 key. The key-generation command prints the SHA-256 fingerprint of the DER public key. Distribute the fingerprint through a trusted channel and the public key separately. The archive contains neither signing key. The same source, assets, wheels and signing key produce the same archive bytes.
 
+New archives use manifest schema 2 and include `assets/sbom.cdx.json` in the signed file inventory. The CycloneDX 1.6 SBOM identifies the gateway revision and Python lock digest, each bundled wheel's version and available license declarations and notice files, the pinned model and native inference runtime, and any selected Debian proxy packages and accompanying source and license files. Each component records the path and SHA-256 of a shipped artifact. Wheel notices stay inside their wheels. The archive inventory covers the application source and archived baseline by file. The host supplies the OS and Python runtime. [CycloneDX 1.6 format](https://cyclonedx.org/docs/1.6/json/)
+
+Use the trusted current verifier for schema 2. The verification and installation commands below check the SBOM against the signed archive inventory and lock. The delivery includes an identical inspectable `sbom.cdx.json` and records its SHA-256 in `delivery.json` and the install receipt. The verifier still accepts earlier schema 1 archives. [Third-party notices](../../docs/THIRD_PARTY_NOTICES.md)
+
 ## Verify and install with networking disconnected
 
 From an independent trusted checkout, pin the expected public-key fingerprint before verifying. Make the extraction directory new.
