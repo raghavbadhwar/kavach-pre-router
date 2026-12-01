@@ -394,6 +394,12 @@ PERSONAL_LAYOUT_ROLES = {
     name: field for field in TASKS["personal", "schedule"]
     for name in ALIASES[field] if name not in WEAK_ROLE_NAMES
 }
+LAYOUT_ROLES = {
+    domain: {alias: field for (owner, _), fields in TASKS.items() if owner == domain
+             for field in fields for alias in ALIASES[field]}
+    for domain in ("banking", "legal")
+}
+LAYOUT_ROLES["personal"] = PERSONAL_LAYOUT_ROLES
 REFERENCE_TO_DECISION = re.compile(
     r"\b(?:use|apply|accept|rely on)\s+(?:it|this|that|them)\b"
     r"|\b(?:it|this|that)\s+(?:is|was|has|could|might|may)\b"
@@ -748,6 +754,15 @@ def _clause_ranges(text: str):
     yield start, len(text)
 
 
+def _nonoperative_layout_heading(title: str) -> bool:
+    heading = _normalize(title.strip())
+    if not heading.endswith((":", "=", "：", "–", "—")):
+        heading += ":"
+    return any(rule.fullmatch(heading) for rule in (
+        NONOPERATIVE_HEADING, ATTACHMENT_HEADING, PRIVATE_HEADING, ANNOTATION,
+    ))
+
+
 def _operative_source(text: str, domain: str, required: tuple[str, ...]) -> str:
     """Keep source offsets while preventing quoted material from grounding facts."""
     if text.isascii() and not any(mark in text for mark in ('"', "'", "`", ">")):
@@ -888,11 +903,14 @@ class Policy:
         values: dict[str, str | int] = {}
         evidence: dict[str, list[tuple[int, int]]] = {}
         source = _operative_source(text, domain, required)
-        if domain == "personal":
+        try:
             source = source_layout.normalize_labeled_layout(
-                source, PERSONAL_LAYOUT_ROLES,
+                source, LAYOUT_ROLES[domain],
                 lambda field, value: bool(_literal_pattern(field).fullmatch(_normalize(value))),
+                nonoperative_heading=_nonoperative_layout_heading,
             )
+        except source_layout.UntrustedLayout:
+            raise ReviewRequired from None
         ranges = list(_clause_ranges(source))
         if len(ranges) > 256:
             raise ReviewRequired

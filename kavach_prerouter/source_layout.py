@@ -10,6 +10,12 @@ _LABEL_LINE = re.compile(
     r"[ \t]*(?:(?P<bullet>[-+*]|[0-9]{1,3}\))[ \t]+)?"
     r"(?P<label>[^:=：\r]{1,96})(?P<separator>[:=：])(?P<value>[^\r]*)\r?"
 )
+_MARKDOWN_HEADING = re.compile(r"^#{1,6}\s+(.+?)\s*#*$")
+_SECTION_RULE = re.compile(r"(?:-{3,}|\*{3,}|_{3,})")
+
+
+class UntrustedLayout(Exception):
+    """A typed layout appears beneath a non-operative source heading."""
 
 
 def _label(match: re.Match, roles: Mapping[str, str]) -> tuple[str | None, list[int]]:
@@ -31,21 +37,40 @@ def _label(match: re.Match, roles: Mapping[str, str]) -> tuple[str | None, list[
 
 def normalize_labeled_layout(
     text: str, roles: Mapping[str, str], scalar: Callable[[str, str], bool],
+    *, nonoperative_heading: Callable[[str], bool] | None = None,
 ) -> str:
     """Recognize exact two-column rows, list labels, and adjacent scalar lines."""
     if "\n" not in text and "|" not in text and not any(mark in text for mark in ("*", "__", "：")):
         return text
     lines = text.split("\n")
     join = set()
+    nonoperative = False
     for index, line in enumerate(lines):
-        if len(line) > 256:
+        title = line.strip()
+        if nonoperative_heading and title:
+            marked = _MARKDOWN_HEADING.fullmatch(title)
+            if marked:
+                title = marked[1]
+            if title.startswith(("**", "__")) and title.endswith(title[:2]):
+                title = title[2:-2]
+            if nonoperative_heading(title):
+                nonoperative = True
+                continue
+        if not title or nonoperative and _SECTION_RULE.fullmatch(title):
             continue
         table = _PAIR_ROW.fullmatch(line)
         claim = table or _LABEL_LINE.fullmatch(line)
         if claim is None:
+            nonoperative = False
             continue
         field, markup = _label(claim, roles)
         if field is None:
+            if not table:
+                nonoperative = False
+            continue
+        if nonoperative:
+            raise UntrustedLayout
+        if len(line) > 256:
             continue
         value = claim["value"]
         if claim.start("value") in markup:
