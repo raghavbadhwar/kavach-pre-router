@@ -107,3 +107,27 @@ evaluation/disconnected.sh -m evaluation.qualification.load \
   --profile high-assurance --gateway-workers 4 --blocking-workers 1 --seconds 1800 --output "$run/load"
 "$KAVACH_LAB_PYTHON" -m evaluation.qualification.verify_load "$run/load" --checkout "$PWD"
 ```
+
+### Fourth frozen candidate
+
+The measured gateway is `9a8e1af5ebfa59b6ee1c13edaaa5d9185faf3d64`. The independent wire check accepted 450 eligible operations, held all 150 ineligible operations, and verified all 1,030 required facts and 750 neutral controls. The formal load uses the same authenticated 69-wheel install as the offline release, with the load generator and provider bound to CPUs 0 and 1 on both routes. The 60-second preflight and the predeclared 1,800-second run have separate output directories. [Release and fresh-checkout commands](../../evaluation/qualification/RELEASE_V4.md) · [Matched model settings](../../evaluation/qualification/scorecard-v4-run-settings.json)
+
+In this workspace, inspect the running formal test with `cat /workspace/scratch/kavach-v4-native-formal1800/progress.json`. If an interruption stops it before the 1,800-second window ends, preserve the partial evidence and restart the full window in a fresh directory. The following command reproduces the recorded host placement.
+
+```sh
+export KAVACH_ARCH_CHECKOUT=/workspace/kavach-qualification-v4
+export KAVACH_ARCH_SHA=9a8e1af5ebfa59b6ee1c13edaaa5d9185faf3d64
+export KAVACH_ARCH_BUNDLE=/workspace/scratch/kavach-qualification-v4.EB90EYWc
+out="$(mktemp -d /workspace/scratch/kavach-v4-restart.XXXXXXXX)/timing"
+KAVACH_ARCH_SECONDS=1800 /workspace/scratch/kavach-load-operations/architecture_trial.sh "$out" 0,1,2,3,4
+```
+
+Run the public checks once the formal timing window closes. The replay checks the hashes of completed phases when resumed with the same output directory.
+
+```sh
+cd /workspace/kavach-qualification-v4
+stage=/workspace/scratch/kavach-qualification-v4.EB90EYWc
+"$stage/venv/bin/python" -m evaluation.qualification.release_replay \
+  --baseline /workspace/kavach-qualification-baseline --workbench /workspace/kavach-workbench \
+  --assets "$stage/extracted/assets" --output /workspace/scratch/kavach-qual-integration/public-v4
+```
