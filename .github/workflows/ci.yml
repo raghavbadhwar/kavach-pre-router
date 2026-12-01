@@ -35,3 +35,7 @@ jobs:
         run: python -m pytest -q
       - name: Run the synthetic demo
         run: python -m evaluation.demo
+      - name: Exercise high-assurance automatic and reviewed disclosures
+        run: python -m evaluation.qualification.review_smoke --output "$RUNNER_TEMP/review.json"
+      - name: Check bounded routing and audit evidence
+        run: python -m evaluation.qualification.routing --output "$RUNNER_TEMP/routing.json"
