@@ -252,6 +252,7 @@ def extract_proxy(bundle, public_key, trusted, deployment_sha256, destination):
         root.mkdir(mode=0o700)
         for package in sorted(packages):
             subprocess.run(["dpkg-deb", "-x", str(package), str(root)], check=True)
+        root.chmod(0o700)
         deployment = read_deployment(bundle / "source", bundle / DEPLOYMENT, deployment_sha256, root)
         if deployment.record["candidate_commit"] != manifest["candidate_commit"]:
             raise ValueError("Deployment does not select the archived candidate commit")

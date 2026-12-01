@@ -2,6 +2,7 @@ import json
 import shutil
 import subprocess
 from argparse import Namespace
+from stat import S_IMODE
 
 import pytest
 
@@ -102,4 +103,5 @@ def test_proxy_bundle_enforces_exact_kit_and_extracts_verified_bytes(tmp_path, t
     assert observation["deployment_sha256"] == selected
     assert (private_runtime / program_name).read_bytes() == program.read_bytes()
     assert (private_runtime / program_name).stat().st_mode & 0o111
+    assert S_IMODE(private_runtime.stat().st_mode) == 0o700
     assert not list(extracted.rglob("*.pem"))
