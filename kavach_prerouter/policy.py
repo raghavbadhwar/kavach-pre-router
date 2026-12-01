@@ -235,6 +235,17 @@ OTHER_AMOUNT_UNIT = re.compile(
     r"^\s*(?:[kmb]|million|billion|trillion|bitcoin|paise|percent|प्रति(?:\s+(?:दिन|सप्ताह))|"
     r"per\s+(?:day|week|year)|annually|weekly|daily)\b|^\s*[%/]", re.IGNORECASE,
 )
+NONMONTHLY_PERIOD = re.compile(
+    r"\b(?:(?:per|every|each|a)\s+(?:day|week|fortnight|quarter|year)|"
+    r"hourly|daily|weekly|fortnightly|quarterly|annually)\b"
+    r"|(?:प्रति|हर)\s+(?:दिन|सप्ताह|हफ़्ते|हफ्ते|पखवाड़े|वर्ष|साल)",
+    re.IGNORECASE,
+)
+FILING_UPPER_BOUND = re.compile(
+    r"(?:\b(?:by|before|until|through|at\s+the\s+latest)\b|(?<![\w\u0900-\u0963])(?:तक|से पहले)"
+    r"(?![\w\u0900-\u0963]))", re.IGNORECASE,
+)
+FILING_BOUND_BEFORE_DATE = re.compile(FILING_UPPER_BOUND.pattern + r"\s*[:–—]?\s*$", re.IGNORECASE)
 ANNOTATION = re.compile(
     r"^(?:(?:(?:private|confidential|internal|privileged|incidental)[ _]+)?"
     r"(?:notes?|context|background|details)|"
@@ -609,15 +620,26 @@ def _extract_fact(
         if len(reverse) != 1:
             raise ReviewRequired
         match, = reverse
+        if field == "filing_date" and (
+            FILING_BOUND_BEFORE_DATE.search(before[:match.start()])
+            or FILING_UPPER_BOUND.search(before[match.end():])
+        ):
+            raise ReviewRequired
         rest = after
     else:
         rest = after[match.end():]
+        if field == "filing_date" and (
+            FILING_UPPER_BOUND.search(after[:match.start()]) or FILING_UPPER_BOUND.match(rest.lstrip())
+        ):
+            raise ReviewRequired
         # A distinct leading value may be a competing fact in this clause.
         if _numeric_evidence(before):
             raise ReviewRequired
     _claim(values, field, match, date_order)
     fields = {field}
-    if field.endswith(("_income", "_payment")) and OTHER_AMOUNT_UNIT.match(rest):
+    if field.endswith(("_income", "_payment")) and (
+        OTHER_AMOUNT_UNIT.match(rest) or NONMONTHLY_PERIOD.search(before) or NONMONTHLY_PERIOD.search(rest)
+    ):
         raise ReviewRequired
     if field == "appointment_date":
         joined = DATE_TIME_JOINER.match(rest)

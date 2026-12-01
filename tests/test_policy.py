@@ -273,6 +273,12 @@ def test_private_scope_and_artifact_title_do_not_carry_task_values():
     ("दाखिला दिनांक 2028-07-17 था। गोपनीय विवरण में दाखिला दिनांक 2028-07-19 संशोधित है।", "legal", "filing-status"),
     ("Deadline date: 2028-06-05. Draft filing record: 2028-05-17.", "legal", "deadline"),
     ("Payment notice draft. For proposed payment, use ₹6700 if accepted.", "banking", "payment-summary"),
+    ("Filed by 2028-05-17.", "legal", "filing-status"),
+    ("By 2028-05-17 the petition was lodged.", "legal", "filing-status"),
+    ("दाखिला २०२८-०५-१७ तक हुआ।", "legal", "filing-status"),
+    ("Proposed payment: INR 920 every week.", "banking", "payment-summary"),
+    ("The proposed installment is INR 920 per fortnight.", "banking", "payment-summary"),
+    ("The weekly proposed installment is INR 920.", "banking", "payment-summary"),
 ])
 def test_role_composition_keeps_attribution_and_unit_guards(source, domain, task):
     with pytest.raises(ReviewRequired):
