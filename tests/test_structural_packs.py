@@ -82,3 +82,15 @@ def test_overlapping_ranges_reduce_to_one_exact_reversible_value(tmp_path):
 def test_repeated_protection_work_is_bounded():
     with pytest.raises(GatewayError, match="too_many_protected_values"):
         exact_spans("A" * (MAX_PROTECTED_SPANS + 4), {"AAAA"})
+
+
+def test_calendar_month_exception_is_local_to_typed_fields(tmp_path):
+    vault = Vault(tmp_path / "vault.db", b"C" * 32)
+    scope = Scope("clinic", "renewal", "visit")
+    source = ("Renewal month November. The billing month is October. "
+              "Person name: November. April Andrews has sent the renewal.")
+    masked = vault.mask(scope, source)
+    assert masked.startswith("Renewal month November. The billing month is October.")
+    assert "Person name: November" not in masked and "April Andrews" not in masked
+    assert vault.restore(scope, masked) == source
+    assert "November" not in vault.mask(scope, "Renewal month November.", required_values={"November"})

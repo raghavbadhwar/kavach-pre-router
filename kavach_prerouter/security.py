@@ -125,8 +125,10 @@ def require_hidden(text: str, protected) -> None:
         raise GatewayError(422, "unverified_protected_value")
 
 
-def _protection_ranges(text: str) -> list[tuple[int, int]]:
-    detected = [(span.start, span.end) for span in detect_patterns_only(text)]
+def _protection_ranges(text: str, *, preserve_calendar: bool = False) -> list[tuple[int, int]]:
+    calendar = structural_packs.calendar_month_spans(text) if preserve_calendar else ()
+    detected = [(span.start, span.end) for span in detect_patterns_only(text)
+                if span.entity_type != "PERSON_NAME" or (span.start, span.end) not in calendar]
     if len(text) < 15 or "Z" not in text:
         return detected
     # MaskFlow's contextual scoring can select the PAN inside a valid GSTIN.
@@ -558,7 +560,7 @@ class Vault:
         owner = self._scope_key(scope)
         if TOKEN_PREFIX in text:
             raise GatewayError(422, "reserved_placeholder")
-        ranges = _protection_ranges(text)
+        ranges = _protection_ranges(text, preserve_calendar=not scope.qualified)
         if not scope.qualified:
             required = structural_packs.required_values(text).union(required_values)
             if required:

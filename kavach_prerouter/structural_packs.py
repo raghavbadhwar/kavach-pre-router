@@ -37,6 +37,19 @@ _QUOTED_END = re.compile(r"(?=[\s.,;!?।|)\]}]|$)")
 _QUOTES = {'"': '"', "'": "'", "`": "`", "“": "”", "‘": "’", "«": "»", "「": "」", "『": "』"}
 
 
+_MONTH_FIELD = re.compile(
+    r"(?<![\w-])(?:renewal|billing|reporting|appointment|filing|coverage|statement)\s+month"
+    r"(?:\s+is\s+|\s*[:=：]\s*|\s+)"
+    r"(January|February|March|April|May|June|July|August|September|October|November|December)"
+    r"(?=[ \t]*(?:[.,;।|]|$))",
+    re.IGNORECASE | re.MULTILINE,
+)
+
+
+def calendar_month_spans(text: str) -> set[tuple[int, int]]:
+    return {match.span(1) for match in _MONTH_FIELD.finditer(text)}
+
+
 def protected_field(label: str) -> str | None:
     """Identify a known class on a typed JSON or CSV field name."""
     return _FIELDS.get(_SEPARATORS.sub(" ", unicodedata.normalize("NFC", label.strip()).casefold()))
