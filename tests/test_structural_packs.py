@@ -1,0 +1,84 @@
+import pytest
+
+from kavach_prerouter.errors import GatewayError
+from kavach_prerouter.security import TOKEN, Scope, Vault
+from kavach_prerouter.structural_packs import (
+    MAX_PROTECTED_SPANS,
+    PACK_VERSIONS,
+    exact_spans,
+    protected_field,
+    required_values,
+    validated_value,
+)
+
+
+@pytest.mark.parametrize(("field", "label", "document"), [
+    ("lab_record_code", "lab_record_code", "Lab record code: LAB-2CF81."),
+    ("lab_record_code", "प्रयोगशाला रिकॉर्ड कोड", "प्रयोगशाला रिकॉर्ड कोड：LAB-2CF81।"),
+    ("lab_record_code", "lab record कोड", "- **Lab record कोड:** LAB-2CF81;"),
+    ("member_id", "सदस्य आईडी", "सदस्य आईडी = «LAB-2CF81» के लिए।"),
+    ("member_id", "member आईडी", '`member आईडी`: "LAB-2CF81".'),
+    ("employee_id", "कर्मचारी आईडी", "कर्मचारी आईडी: LAB-2CF81, काम की सूचना।"),
+    ("employee_id", "employee आईडी", "Employee आईडी: LAB-2CF81"),
+    ("employee_id", "employee_id", "| **Employee ID** | LAB-2CF81 |"),
+    ("payroll_id", "वेतन आईडी", "वेतन आईडी: LAB-2CF81"),
+    ("payroll_id", "payroll आईडी", '{"Payroll आईडी":"LAB-2CF81"}'),
+])
+def test_supported_declarations_retain_the_exact_id(field, label, document):
+    assert protected_field(label) == field
+    assert required_values(document) == {"LAB-2CF81"}
+    assert required_values("Nearby unrelated reference LAB-2CF82.") == set()
+
+
+@pytest.mark.parametrize("source", [
+    "Member ID:",
+    "Employee ID: EMP",
+    "Employee ID: EMP-03 17",
+    "Employee ID: EMP-0317]tail",
+    "Payroll ID: PAY-0321-",
+    "Lab record code: LAB-9988¥S",
+    "Lab record code: LAB-१२३४",
+    'Member ID: "MEM-0317',
+    'Member ID: "MEM-0317"tail',
+])
+def test_invalid_or_incomplete_declarations_fail_closed(source):
+    with pytest.raises(GatewayError) as caught:
+        required_values(source)
+    assert (caught.value.status, caught.value.code) == (422, "unverified_protected_value")
+
+
+def test_case_sensitive_values_and_pack_versions():
+    assert PACK_VERSIONS == {"common": 1, "india-financial": 1, "healthcare": 1, "employee": 1}
+    assert protected_field("  EMPLOYEE_ID  ") == "employee_id"
+    assert protected_field("neutral_employee_id") is None
+    assert validated_value("Ab.001_LAB/02") == "Ab.001_LAB/02"
+    for value in (" LAB-1234", "LAB-1234 ", 1234, "A" * 49):
+        with pytest.raises(GatewayError, match="unverified_protected_value"):
+            validated_value(value)
+
+
+def test_vault_covers_complete_declared_repeated_and_bound_values(tmp_path):
+    vault = Vault(tmp_path / "vault.db", b"K" * 32)
+    scope = Scope("hospital", "case", "entry")
+    original = "Lab record code: LAB-2CF81; copied as LAB-2CF81. Neutral LAB-2CF82. Other private EMP-0317."
+    protected = vault.mask(scope, original, required_values={"EMP-0317"})
+    assert protected.count("<KAVACH_") == 3
+    visible = TOKEN.sub("", protected)
+    assert all(value not in visible for value in ("LAB-2CF81", "2CF81", "EMP-0317", "0317"))
+    assert "LAB-2CF82" in protected
+    assert vault.restore(scope, protected) == original
+    assert vault.mask(scope, original, required_values={"EMP-0317"}) == protected
+
+
+def test_overlapping_ranges_reduce_to_one_exact_reversible_value(tmp_path):
+    vault = Vault(tmp_path / "vault.db", b"M" * 32)
+    scope = Scope("office", "case", "entry")
+    source = "A-018-K9"
+    transformed = vault.mask(scope, source, required_values={"A-018", "018-K9"})
+    assert transformed.startswith("<KAVACH_") and transformed.count("<KAVACH_") == 1
+    assert vault.restore(scope, transformed) == source
+
+
+def test_repeated_protection_work_is_bounded():
+    with pytest.raises(GatewayError, match="too_many_protected_values"):
+        exact_spans("A" * (MAX_PROTECTED_SPANS + 4), {"AAAA"})

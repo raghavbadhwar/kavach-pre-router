@@ -22,6 +22,7 @@ from maskflow_pack_india import load_recognizers as load_india_recognizers
 from maskflow_pack_india.patterns import GSTIN_RE, validate_gstin
 from maskflow_pack_intl import load_recognizers as load_intl_recognizers
 
+from . import structural_packs
 from .errors import GatewayError
 from .observability import audit_event
 from .revocations import CREDENTIAL_ID, REALM, Revocations
@@ -128,9 +129,12 @@ def _protection_ranges(text: str) -> list[tuple[int, int]]:
                  if validate_gstin(match.group()) is not None]
     if not validated:
         return detected
+    return _merge_ranges(detected + validated)
 
+
+def _merge_ranges(ranges: list[tuple[int, int]]) -> list[tuple[int, int]]:
     merged: list[tuple[int, int]] = []
-    for start, end in sorted(detected + validated):
+    for start, end in sorted(ranges):
         if merged and start < merged[-1][1]:
             previous_start, previous_end = merged[-1]
             merged[-1] = (previous_start, max(previous_end, end))
@@ -545,11 +549,15 @@ class Vault:
         self._cipher = cipher
         return count
 
-    def mask(self, scope: Scope, text: str) -> str:
+    def mask(self, scope: Scope, text: str, *, required_values=()) -> str:
         owner = self._scope_key(scope)
         if TOKEN_PREFIX in text:
             raise GatewayError(422, "reserved_placeholder")
         ranges = _protection_ranges(text)
+        if not scope.qualified:
+            required = structural_packs.required_values(text).union(required_values)
+            if required:
+                ranges = _merge_ranges(ranges + structural_packs.exact_spans(text, required))
         if not ranges:
             return text
 
