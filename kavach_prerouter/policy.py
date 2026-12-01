@@ -262,6 +262,34 @@ NONMONTHLY_PERIOD = re.compile(
     r"|(?:प्रति|हर)\s+(?:दिन|सप्ताह|हफ़्ते|हफ्ते|पखवाड़े|वर्ष|साल)",
     re.IGNORECASE,
 )
+# The supplied scalar must itself be a recurring monthly amount. A fee,
+# tax or exceptional bonus is a different measure even next to a valid role.
+_NON_SINGLE_MONTH = (
+    r"(?:[2-9]|[1-9][0-9]+|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|"
+    r"other|alternate|second|दो|तीन|चार|पाँच|पांच|छह|सात|आठ|नौ|दस|दूसरे)"
+)
+ALTERNATE_CADENCE = re.compile(
+    rf"(?:\b(?:per|every|each|once in)\b|हर|प्रति)\s+{_NON_SINGLE_MONTH}\s+"
+    r"(?:months?|महीने|महीनों|माह)|\b(?:bi[- ]?monthly|semi[- ]?annually|twice a month)\b"
+    r"|एकमुश्त|अर्धवार्षिक|त्रैमासिक", re.IGNORECASE,
+)
+_INCIDENTAL_AMOUNT = (
+    r"(?:(?:one[- ]time|non[- ]recurring|single|processing|application|late|origination|"
+    r"administrative|income|payroll|service|statutory|annual|एकमुश्त|प्रसंस्करण)\s+){0,3}"
+    r"(?:tax(?:es)?|fees?|surcharges?|refunds?|bonuses|bonus|penalt(?:y|ies)|"
+    r"deductions?|lev(?:y|ies)|शुल्क|जुर्माना|कटौती|बोनस|कर)"
+)
+DIFFERENT_MEASURE = re.compile(
+    rf"(?:\b(?:in|as|for|towards?)\s+(?:(?:a|an|the)\s+)?{_INCIDENTAL_AMOUNT}"
+    rf"|{_INCIDENTAL_AMOUNT}\s+(?:के रूप में|के लिए|for\s+(?:the\s+)?(?:proposed|existing|monthly)))"
+    r"(?![\w\u0900-\u0963])", re.IGNORECASE,
+)
+
+
+def _other_financial_measure(text):
+    return NONMONTHLY_PERIOD.search(text) or ALTERNATE_CADENCE.search(text) or DIFFERENT_MEASURE.search(text)
+
+
 FILING_UPPER_BOUND = re.compile(
     r"(?:\b(?:by|before|until|through|at\s+the\s+latest)\b|(?<![\w\u0900-\u0963])(?:तक|से पहले)"
     r"(?![\w\u0900-\u0963]))", re.IGNORECASE,
@@ -767,7 +795,7 @@ def _extract_fact(
     _claim(values, field, match, date_order)
     fields = {field}
     if field.endswith(("_income", "_payment")) and (
-        OTHER_AMOUNT_UNIT.match(rest) or NONMONTHLY_PERIOD.search(before) or NONMONTHLY_PERIOD.search(rest)
+        OTHER_AMOUNT_UNIT.match(rest) or _other_financial_measure(before) or _other_financial_measure(rest)
     ):
         raise ReviewRequired
     if field == "appointment_date":
@@ -799,7 +827,7 @@ def _concept_proof(segment: str, domain: str):
     ):
         return None
     if domain == "banking" and (
-        NONMONTHLY_PERIOD.search(segment) or OTHER_AMOUNT_UNIT.match(clause.after)
+        _other_financial_measure(segment) or OTHER_AMOUNT_UNIT.match(clause.after)
         or clause.before.rstrip().endswith(("-", "−", "+", "/", "."))
     ):
         return None
