@@ -38,8 +38,8 @@ _QUOTES = {'"': '"', "'": "'", "`": "`", "“": "”", "‘": "’", "«": "»",
 
 
 _MONTH_FIELD = re.compile(
-    r"(?<![\w-])(?:renewal|billing|reporting|appointment|filing|coverage|statement)\s+month"
-    r"(?:\s+is\s+|\s*[:=：]\s*|\s+)"
+    r"(?<![\w-])(?:renewal|billing|reporting|appointment|filing|coverage|statement)[ \t]+month"
+    r"(?:[ \t]+is[ \t]+|[ \t]*[:=：][ \t]*|[ \t]+)"
     r"(January|February|March|April|May|June|July|August|September|October|November|December)"
     r"(?=[ \t]*(?:[.,;।|]|$))",
     re.IGNORECASE | re.MULTILINE,
