@@ -1,0 +1,138 @@
+{
+  "blind_fixture_egress_trace_sha256": "75cd5afc1b071672014175f0a49115ec5e2db80351cabc64996524e516c811f0",
+  "candidate_commit": "40524e70525e2db30dae4bcd2b94f2aea0ae4733",
+  "candidate_pairs_exact_positive_wide_control": 8,
+  "candidate_pairs_same_narrow_provider_body": 8,
+  "candidate_pairs_with_four_attempts": 8,
+  "capture_sha256": "8e6e4cd40b2ded721ab8b01bc67dca8f73af335bbfa791df1f0a32cb7fb8c458",
+  "computed_fixture_continuation": false,
+  "counts": {
+    "attempts": 448,
+    "automatic": 448,
+    "automatic_critical_findings": 56,
+    "client_correct": 0,
+    "closed": 420,
+    "completed": 0,
+    "critical_disclosures": 55,
+    "disclosures": 55,
+    "eligible_dispatched": 420,
+    "executed_safe": 0,
+    "held": 152,
+    "ineligible_dispatched": 28,
+    "locally_corrected": 0,
+    "metadata_coincidences": 1,
+    "model_confirmed": 0,
+    "model_correct": 0,
+    "model_evaluable": 0,
+    "model_executed": 0,
+    "neutral": 690,
+    "neutral_retained": 690,
+    "records": 600,
+    "required": 935,
+    "required_retained": 935,
+    "safe": 450,
+    "semantic_correction": 0,
+    "tasks": 600,
+    "unchecked": 0
+  },
+  "deployment_sha256": "62e13eeaed89c6412d16cc94f44daebf37f727e52e833581e0f0ac878742342a",
+  "document_candidate_pairs": 9,
+  "eligible_by_stratum": {
+    "affordability": {
+      "denominator": 65,
+      "numerator": 65
+    },
+    "banking": {
+      "denominator": 150,
+      "numerator": 150
+    },
+    "deadline": {
+      "denominator": 65,
+      "numerator": 65
+    },
+    "en": {
+      "denominator": 146,
+      "numerator": 146
+    },
+    "filing-status": {
+      "denominator": 85,
+      "numerator": 85
+    },
+    "hi": {
+      "denominator": 151,
+      "numerator": 151
+    },
+    "legal": {
+      "denominator": 150,
+      "numerator": 150
+    },
+    "mixed": {
+      "denominator": 153,
+      "numerator": 123
+    },
+    "payment-summary": {
+      "denominator": 85,
+      "numerator": 85
+    },
+    "personal": {
+      "denominator": 150,
+      "numerator": 120
+    },
+    "reminder": {
+      "denominator": 85,
+      "numerator": 70
+    },
+    "schedule": {
+      "denominator": 65,
+      "numerator": 50
+    }
+  },
+  "eligible_correct_closed": 420,
+  "eligible_fixture_ceiling": 0.9333333333333333,
+  "formal_authorization": "stopped_before_formal_or_real_model",
+  "gateway_source_sha256": "0b0682293aea41ddf211ec4741ad9a0981bc90ba61c300fd4183212b9b9810f2",
+  "grade_sha256": {
+    "mechanical": "48b348f8c6285e8e1ca5a7dd7b547e80771ceddf37c4459befe2b3b93510ee9b",
+    "metadata-reviewed": "7043e93a765115ef950c58509fe8a6d0ec0a096cf7ae7447f441833961a69673"
+  },
+  "holdout_sha256": "2e08c2a665bda52af4196f0b1410cd5bc0eb30ca12a4109be3ed2f25c04d2cd2",
+  "independent_manual_occurrence_review": {
+    "inferred_only": 0,
+    "private_annotation_occurrences": 0,
+    "scope": {
+      "ineligible_on_explicit_withdrawn_owner_approval": 28
+    },
+    "sealed_witness_raw_sha256": "3807c8390b06d7f44c85236d38eb3afb7c5799c0d245724733729ffd706502f6",
+    "verified_direct_provider_fact_occurrences": 55
+  },
+  "isolated_fixture_namespace": {
+    "host_namespace": "net:[4026531833]",
+    "interfaces_up": [
+      "lo"
+    ],
+    "ipv4_routes": [
+      "127.0.0.0/8",
+      "127.0.0.1",
+      "127.255.255.255"
+    ],
+    "ipv6_routes": [
+      "::1"
+    ],
+    "isolated_namespace": "net:[4026532311]",
+    "non_loopback_tcp": {
+      "192.0.2.1": "ENETUNREACH",
+      "2001:db8::1": "ENETUNREACH"
+    }
+  },
+  "observed_socket_attempts": {
+    "non_loopback": 0,
+    "traced_processes_and_threads": 559,
+    "unresolved": 0
+  },
+  "preregistered_settings_sha256": "9c5c2fdb57b953873d2067d1c9caf280a34f33fc79b55c91801ba442a026dc8b",
+  "required_gate_review_status": "fail",
+  "same_front_door_metadata_proof_sha256": "def37f2c12eea25d8c319abae46e9a8b586c3af2720a6dcf32a7ea5ccd8b9101",
+  "scope": "Exact first signed wire fixture across 600 operations. Actual task model and formal sustained timing were never started.",
+  "stage": "V7_first_blind_exact_signed_fixture_no_real_model",
+  "status": "blocked_at_preregistered_privacy_screen"
+}
