@@ -46,6 +46,7 @@ def normalize_labeled_layout(
     lines = text.split("\n")
     join = set()
     nonoperative = False
+    restricted_level = None
     for index, line in enumerate(lines):
         title = line.strip()
         if title:
@@ -54,12 +55,17 @@ def normalize_labeled_layout(
                 title = title[marked.end():].rstrip("#").rstrip()
             if title.startswith(("**", "__")) and title.endswith(title[:2]):
                 title = title[2:-2]
+            level = len(marked.group().rstrip()) if marked else None
             if nonoperative_heading(title):
+                if level is not None and (restricted_level is None or level < restricted_level):
+                    restricted_level = level
                 nonoperative = True
                 lines[index] = " " * len(line)
                 continue
-            if nonoperative and operative_heading(title):
+            if (nonoperative and operative_heading(title)
+                    and (restricted_level is None or level is None or level <= restricted_level)):
                 nonoperative = False
+                restricted_level = None
                 lines[index] = " " * len(line)
                 continue
         if not title:
