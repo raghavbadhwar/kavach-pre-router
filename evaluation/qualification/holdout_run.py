@@ -91,6 +91,7 @@ def capture_provider(origin):
             record["provider_status"] = status
             record["provider_content"] = assistant_content(response_body) if status == 200 else None
             record["provider_response_sha256"] = sha256(response_body).hexdigest()
+            record["provider_response_utf8"] = response_body.decode("utf-8", errors="replace")
             self.send_response(status)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(response_body)))
@@ -138,8 +139,8 @@ def validation_state(response):
         data = response.json()
     except ValueError:
         return None
-    marker = data.get("kavach_validation")
-    return marker if isinstance(marker, (str, dict)) else None
+    marker = data.get("kavach_verification") if isinstance(data, dict) else None
+    return marker if isinstance(marker, dict) else None
 
 
 def replay(worker, items, args, state, upstream, model, verified_runtime):

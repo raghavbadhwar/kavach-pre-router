@@ -82,6 +82,7 @@ def test_scorecard_partial_credit_uses_frozen_check_and_latency_formulas():
 def test_corrected_client_output_earns_only_end_to_end_utility():
     cases, capture = case_and_capture({"filing_date": "2031-01-04"})
     capture["results"][0]["provider_attempts"][0]["provider_content"] = '{"days_until_deadline":8}'
+    capture["results"][0]["validation"] = {"task": "deadline", "state": "locally_corrected"}
     result = grade_holdout(cases, capture)
     assert result["ratios"]["raw_model_accuracy"] == 0.0
     assert result["ratios"]["safe_automation"] == 1.0
