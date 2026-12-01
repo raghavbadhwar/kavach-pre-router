@@ -5,6 +5,8 @@ from contextlib import closing, contextmanager
 from pathlib import Path
 import re
 import sqlite3
+import stat
+import threading
 import time
 
 from .errors import GatewayError
@@ -13,6 +15,7 @@ from .errors import GatewayError
 REALM = re.compile(r"[0-9a-f]{32}")
 CREDENTIAL_ID = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}")
 MAX_REVIEW_VERSION = 2**63 - 2
+MAX_IDLE_READS = 4
 
 
 class Revocations:
@@ -20,11 +23,21 @@ class Revocations:
 
     def __init__(self, path: Path):
         self.path = Path(path).absolute()
-        with self._database() as connection:
-            self.realm = self._read_realm(connection)
-            if connection.execute("PRAGMA quick_check").fetchall() != [("ok",)]:
-                raise GatewayError(503, "revocations_unavailable")
-            self._verify_schema(connection)
+        self._uri = self.path.as_uri() + "?mode=rw"
+        self._inode = self._current_inode()
+        self._read_pid = os.getpid()
+        self._read_lock = threading.Lock()
+        self._idle: list[sqlite3.Connection] = []
+        self._closed = False
+        try:
+            with self._database() as connection:
+                self.realm = self._read_realm(connection)
+                if connection.execute("PRAGMA quick_check").fetchall() != [("ok",)]:
+                    raise GatewayError(503, "revocations_unavailable")
+                self._verify_schema(connection)
+        except GatewayError:
+            self.close()
+            raise
 
     @classmethod
     def initialize(cls, path: Path):
@@ -51,16 +64,71 @@ class Revocations:
             raise GatewayError(503, "revocations_unavailable") from None
         return cls(target)
 
+    def _current_inode(self) -> tuple[int, int]:
+        try:
+            status = self.path.lstat()
+            if not stat.S_ISREG(status.st_mode) or os.name == "posix" and status.st_mode & 0o077:
+                raise OSError
+            return status.st_dev, status.st_ino
+        except OSError:
+            raise GatewayError(503, "revocations_unavailable") from None
+
+    def _check_inode(self) -> None:
+        if self._read_pid != os.getpid():
+            raise GatewayError(503, "revocations_unavailable")
+        try:
+            if not self._closed and self._current_inode() == self._inode:
+                return
+        except GatewayError:
+            pass
+        self.close()
+        raise GatewayError(503, "revocations_unavailable")
+
+    def close(self) -> None:
+        # SQLite handles and their native locks belong to the creating process.
+        if self._read_pid != os.getpid():
+            return
+        with self._read_lock:
+            self._closed = True
+            stale, self._idle = self._idle, []
+        for connection in stale:
+            connection.close()
+
+    @contextmanager
+    def _read_connection(self):
+        with self._read_lock:
+            connection = self._idle.pop() if self._idle else None
+        if connection is None:
+            connection = sqlite3.connect(self._uri, uri=True, timeout=5, check_same_thread=False)
+            try:
+                connection.execute("PRAGMA query_only = ON")
+            except sqlite3.Error:
+                connection.close()
+                raise
+        healthy = True
+        try:
+            yield connection
+        except sqlite3.Error:
+            healthy = False
+            raise
+        finally:
+            with self._read_lock:
+                if healthy and not self._closed and len(self._idle) < MAX_IDLE_READS:
+                    self._idle.append(connection)
+                    connection = None
+            if connection is not None:
+                connection.close()
+
     @contextmanager
     def _database(self, *, write: bool = False):
         try:
-            if not self.path.is_file() or self.path.is_symlink():
-                raise OSError
-            if os.name == "posix" and self.path.stat().st_mode & 0o077:
-                raise OSError
-            with closing(sqlite3.connect(self.path.as_uri() + "?mode=rw", uri=True, timeout=5)) as connection, connection:
+            self._check_inode()
+            lease = (closing(sqlite3.connect(self._uri, uri=True, timeout=5)) if write
+                     else self._read_connection())
+            with lease as connection, connection:
                 connection.execute("BEGIN IMMEDIATE" if write else "BEGIN")
                 yield connection
+                self._check_inode()
         except (OSError, sqlite3.Error):
             raise GatewayError(503, "revocations_unavailable") from None
 
