@@ -48,7 +48,7 @@ evaluation/disconnected.sh -m evaluation.qualification.egress \
   tests/test_high_assurance.py::test_old_review_snapshot_cannot_repeat_after_storage_rotation \
   tests/test_qualification_vault.py::test_recovery_operator_preserves_bindings_and_live_revocation \
   tests/test_qualification_vault.py::test_recovery_rolls_back_a_killed_rotation_process \
-  tests/test_restored_tenants.py \
+  tests/test_restored_tenants.py tests/test_restored_expiry.py \
   tests/test_recovery_integrity.py > "$qualification_stage/recovery-test.txt"
 evaluation/disconnected.sh -m evaluation.qualification.egress \
   --phase historical-migration-and-rollback --output "$qualification_stage/upgrade-egress.json" -- \
