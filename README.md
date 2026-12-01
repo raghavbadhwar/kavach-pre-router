@@ -14,6 +14,24 @@ NEXT_TELEMETRY_DISABLED=1 npm start -- --port 3915
 
 Open [the local workbench](http://127.0.0.1:3915). The initial policy is **On-prem only**. Select a matter, follow a page/line citation, switch comparison modes, and submit the analyst draft followed by manager sign-off to unlock JSON and print/PDF export. The comparison uses only built-in fixtures and never sends raw input.
 
+## Local pre-router and File #8,412
+
+Start the independent gateway and its local echo provider using the [Kavach Pre-Router instructions](https://github.com/raghavbadhwar/kavach-pre-router). Point the workbench at its loopback base URL and the same mode-`0600` file containing the gateway's 32-byte signing key in hex.
+
+```sh
+KAVACH_GATEWAY_URL=http://127.0.0.1:3916 \
+KAVACH_GATEWAY_SIGNING_KEY_FILE=/absolute/path/to/gateway.key \
+NEXT_TELEMETRY_DISABLED=1 npm start -- --port 3915
+```
+
+Use the gateway port from your local launch. In the workbench, select **Tender · File #8,412** and **Verify dossier**. The default `kavach-echo` model gives a **restored** gateway trace when the authorized round trip returns the exact synthetic payload. Open the bid-excess finding to inspect the bid, engineer's estimate, and in-force circular. **All checks** also shows the earlier circular and the maximum allowed bid.
+
+File #8,412 uses integer rupees. The in-force rate of 9,420 basis points applied to ₹100 crore gives ₹94.2 crore allowed. The ₹112 crore bid exceeds that limit by ₹17.8 crore, so the draft is held. Each amount has a page and line citation. The BigInt calculation rounds down to the highest permitted whole rupee. A ₹1 excess is significant. Missing, expired or conflicting rules and fractional-rupee fixture values require review.
+
+The workbench issues short-lived gateway credentials from its signed browser session and server-generated matter ID. Integrated mode sends dossier traffic only to the configured loopback gateway and uses a local policy for that dispatch. Custom dossiers remain on-premises in both modes. The direct advisers described below apply to the standalone workbench.
+
+Leave `KAVACH_ADVISER_MODE` unset for the local demo. Set `local-structured` or `local-decider` only when the gateway has that optional local backend. `synthetic-external` uses the gateway's configured synthetic listener with an explicitly selected **Cloud allowed** policy. Only the closed projection of evidence handles, status, units and counts reaches that path. The verifier and analyst/manager sign-off work when every model is offline.
+
 ## Perplexity Decider
 
 Kavach uses Decider as a typed adviser after deterministic verification. Its request contains opaque evidence handles, statuses, unit categories, and counts. It contains no raw document text, original identifiers, source quotes, or exact financial amounts. Decisions below an illustrative 0.75 top-probability threshold abstain. The application binds citations to local evidence and keeps model advice separate from its deterministic hold and human release controls.
@@ -61,7 +79,7 @@ Source references are one-based. Financial inputs use integer rupees. Ratios use
 
 Default demo identities exercise the server sequence. To use separately held local role keys, set both `KAVACH_ANALYST_KEY` and `KAVACH_MANAGER_KEY` to distinct values. A matter is bound to the browser session and expires in 30 minutes. The release records the review conclusion, including a hold where warranted. It doesn't authorize lending or award a tender.
 
-JSON exports contain the canonical input hash, output hash, masking and routing trace, verification checks, approvals, timestamp and policy version. A server-generated SHA-256 fingerprint binds the record. The export is unsigned and may contain local source excerpts. Integrity verification recomputes SHA-256 over UTF-8 JSON with lexicographically sorted object keys. This local MVP uses in-memory matters and browser-local workspace access. Enterprise identity, durable audit retention and network-level enforcement require deployment infrastructure.
+JSON exports contain the canonical input hash, output hash, summarized routing trace, verification statuses, source positions, approvals, timestamp and policy version. Built-in fixtures retain check names and computed values for replay. Custom exports use check and document ordinals. Inspect original evidence in the authorized workbench view. The export carries an unsigned SHA-256 fingerprint over UTF-8 JSON with lexicographically sorted object keys. This local MVP uses in-memory matters and a signed, expiring browser cookie. Enterprise identity, durable audit retention and network-level enforcement require deployment infrastructure.
 
 ## Interface provenance
 

@@ -1,4 +1,4 @@
-import { randomUUID, timingSafeEqual } from "node:crypto";
+import { createHmac, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { digest, issueCertificate, type AuditRecord } from "../../../lib/kavach/audit";
@@ -8,15 +8,33 @@ import { runRequest } from "../../../lib/kavach/schema";
 export const runtime = "nodejs";
 
 const cookie = "kavach_session";
+const sessionKey = randomBytes(32);
 const configured = () => Boolean(process.env.KAVACH_ANALYST_KEY && process.env.KAVACH_MANAGER_KEY &&
   process.env.KAVACH_ANALYST_KEY !== process.env.KAVACH_MANAGER_KEY);
 const approveRequest = z.object({
   action: z.literal("approve"), matterId: z.uuid(), role: z.enum(["analyst", "manager"]), key: z.string().min(1).max(256),
-});
+}).strict();
 type Matter = { session: string; expires: number; record: AuditRecord; approvals: Approval[]; certificate?: Certificate };
 const matters = new Map<string, Matter>();
 let running = 0;
 const json = (data: unknown, status = 200) => NextResponse.json(data, { status, headers: { "Cache-Control": "no-store" } });
+
+function sessionSignature(body: string) {
+  return createHmac("sha256", sessionKey).update(body).digest("base64url");
+}
+
+function readSession(value: string | undefined, now: number) {
+  const parts = value?.match(/^([0-9a-f-]{36})\.(\d{1,12})\.([A-Za-z0-9_-]{43})$/);
+  if (!parts) return null;
+  const [, id, expiry, signature] = parts;
+  if (Number(expiry) <= now / 1000) return null;
+  return timingSafeEqual(Buffer.from(signature), Buffer.from(sessionSignature(id + "." + expiry))) ? id : null;
+}
+
+function signedSession(id: string) {
+  const body = id + "." + (Math.floor(Date.now() / 1000) + ttlSeconds);
+  return body + "." + sessionSignature(body);
+}
 
 async function readBody(request: NextRequest) {
   const reader = request.body?.getReader();
@@ -42,8 +60,8 @@ export async function POST(request: NextRequest) {
   if (!request.headers.get("content-type")?.startsWith("application/json")) return json({ error: "Expected JSON." }, 415);
   let body: unknown;
   try { body = await readBody(request); } catch { return json({ error: "Invalid JSON or request exceeds 300 KB." }, 400); }
-  const currentSession = request.cookies.get(cookie)?.value;
   const now = Date.now();
+  const currentSession = readSession(request.cookies.get(cookie)?.value, now);
   for (const [id, matter] of matters) if (matter.expires <= now) matters.delete(id);
 
   const approval = approveRequest.safeParse(body);
@@ -76,7 +94,7 @@ export async function POST(request: NextRequest) {
   try { input = scenario === "custom" ? customInput(custom ?? "") : fixtures[scenario]; }
   catch (error) { return json({ error: error instanceof Error ? error.message : "Unable to parse dossier." }, 400); }
 
-  const session = currentSession && z.uuid().safeParse(currentSession).success ? currentSession : randomUUID();
+  const session = currentSession ?? randomUUID();
   running++;
   try {
     const { result, auditRecord } = await runPipeline(input, mode, digest("tenant:" + session), session);
@@ -84,7 +102,7 @@ export async function POST(request: NextRequest) {
     matters.set(result.matterId, { session, record: auditRecord, approvals: [], expires: Date.now() + ttlSeconds * 1000 });
     setTimeout(() => matters.delete(result.matterId), ttlSeconds * 1000).unref();
     const response = json({ ...result, provisionalHash: pending.sha256, demoApproval: !configured() });
-    response.cookies.set(cookie, session, { httpOnly: true, sameSite: "strict", secure: request.nextUrl.protocol === "https:", path: "/", maxAge: ttlSeconds });
+    response.cookies.set(cookie, signedSession(session), { httpOnly: true, sameSite: "strict", secure: request.nextUrl.protocol === "https:", path: "/", maxAge: ttlSeconds });
     return response;
   } catch (error) {
     if (error instanceof Error && error.message === "Source text contains a reserved vault placeholder.") {

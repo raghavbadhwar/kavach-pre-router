@@ -36,7 +36,7 @@ const responseSchema = z.toJSONSchema(opinion);
 const prompt = "You are a dossier-review adviser. Choose HOLD if evidence has an exception or rejected item. Choose PROCEED if available evidence has no exceptions. Choose ABSTAIN if unclear. Cite up to five opaque evidence IDs from the list. Return only JSON matching the supplied schema.";
 
 // A closed projection keeps all source text, client-chosen IDs and exact amounts out of inference payloads.
-function projection(assessment: Assessment) {
+export function projection(assessment: Assessment) {
   const entries = assessment.evidence.slice(0, 60).map((check, index) => ({ check, id: "E" + (index + 1) }));
   return {
     facts: entries.map(({ check, id }) => ({ id, status: check.status, unit: check.unit })),

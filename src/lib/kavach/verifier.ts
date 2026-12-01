@@ -15,8 +15,10 @@ const ratio = (a: bigint, b: bigint, scale: bigint) => (a * scale + b / 2n) / b;
 const one = /^(CFADS|DEBT_SERVICE|DEBT|EQUITY|GST_TURNOVER|REQUESTED_LOAN)=(\d{1,16})$/;
 const bank = /^BANK (\d{4}-(?:0[1-9]|1[0-2]))=(\d{1,16})$/;
 const boq = /^BOQ ([A-Z0-9_-]+) (\d{1,12}) x (\d{1,12})$/;
-const clause = /^CLAUSE (COVENANT_CAP|CONTINGENCY) (\d{4}-\d\d-\d\d)=(\d{1,16})(?: SUPERSEDES ([A-Za-z0-9_-]{1,40}))?$/;
-const known = new Set(["DSCR", "DEBT_EQUITY", "GST_VARIANCE", "COVENANT_CAP", "CONTINGENCY", "BOQ_TOTAL"]);
+const clause = /^CLAUSE (COVENANT_CAP|CONTINGENCY|TENDER_LIMIT) (\d{4}-\d\d-\d\d)=(\d{1,16})(?: SUPERSEDES ([A-Za-z0-9_-]{1,40}))?(?: VALID_THROUGH (\d{4}-\d\d-\d\d))?$/;
+const tenderRule = /^\s*CLAUSE\s+TENDER_LIMIT\b/;
+const tenderAmount = /^\s*TENDER_(?:BASE|BID)\b/;
+const known = new Set(["DSCR", "DEBT_EQUITY", "GST_VARIANCE", "COVENANT_CAP", "CONTINGENCY", "BOQ_TOTAL", "TENDER_LIMIT", "TENDER_ALLOWED", "TENDER_EXCESS"]);
 
 export function verify(dossier: Dossier): { checks: Check[] } {
   const source = dossier.documents.flatMap(doc => doc.pages.flatMap((lines, page) =>
@@ -81,9 +83,11 @@ export function verify(dossier: Dossier): { checks: Check[] } {
   for (const [id, label, unit] of [
     ["COVENANT_CAP", "Effective facility cap", "rupees"],
     ["CONTINGENCY", "Effective contingency rate", "basis points"],
+    ["TENDER_LIMIT", "Effective tender limit", "basis points"],
   ] as const) {
     const candidates = clauses.filter(row => row.match[1] === id);
-    if (!candidates.length && !grounded.has(id)) continue;
+    const ruleLines = id === "TENDER_LIMIT" ? source.filter(line => tenderRule.test(line.quote)) : candidates.map(row => row.line);
+    if (!ruleLines.length && !grounded.has(id)) continue;
     const eligible = candidates.filter(row => date.safeParse(row.match[2]).success && row.match[2] <= dossier.asOf)
       .sort((a, b) => b.match[2].localeCompare(a.match[2]));
     const linked = new Set(eligible.map(row => row.line.doc)).size === eligible.length &&
@@ -91,17 +95,20 @@ export function verify(dossier: Dossier): { checks: Check[] } {
         const parent = eligible[index + 1];
         return parent ? row.match[4] === parent.line.doc && row.match[2] > parent.match[2] : !row.match[4];
       });
-    if (!eligible.length || !linked ||
-      candidates.some(row => !date.safeParse(row.match[2]).success) ||
-      (id === "CONTINGENCY" && BigInt(eligible[0].match[3]) > 10000n)) {
-      reject(id, label, "No unambiguous chain of explicitly linked effective clauses at the dossier date.", candidates.map(row => row.line));
+    if (!eligible.length || !linked || ruleLines.length !== candidates.length ||
+      candidates.some(({ match: [, , effective, , , through] }) => !date.safeParse(effective).success ||
+        through && (!date.safeParse(through).success || through < effective)) ||
+      (eligible[0].match[5] && eligible[0].match[5] < dossier.asOf) ||
+      (unit === "basis points" && BigInt(eligible[0].match[3]) > 10000n)) {
+      reject(id, label, "No unambiguous chain with an in-force clause at the dossier date.", ruleLines);
       continue;
     }
     const winner = eligible[0];
     const value = BigInt(winner.match[3]);
     winners.set(id, { value, line: winner.line });
     measure(id, label, unit, value, [winner.line, ...eligible.slice(1).map(row => row.line)],
-      "Effective " + winner.match[2] + (eligible.length > 1 ? " supersedes " + eligible.slice(1).map(row => row.match[2]).join(", ") : "") + ".");
+      "Effective " + winner.match[2] + (winner.match[5] ? " through " + winner.match[5] : "") +
+      (eligible.length > 1 ? ", supersedes " + eligible.slice(1).map(row => row.match[2]).join(", ") : "") + ".");
   }
 
   const requested = facts.filter(row => row.match[1] === "REQUESTED_LOAN");
@@ -125,6 +132,31 @@ export function verify(dossier: Dossier): { checks: Check[] } {
       measure("BOQ_TOTAL", "BoQ incl. contingency", "rupees", subtotal + allowance, [...lines.map(item => item.line), contingency.line],
         "Subtotal ₹" + subtotal + " plus ₹" + allowance + " contingency, rounded to the nearest rupee.");
     } else reject("BOQ_TOTAL", "BoQ incl. contingency", "Requires unique BoQ item IDs and a valid effective contingency rate.", items.map(item => item.line));
+  }
+
+  const amountLines = source.filter(line => tenderAmount.test(line.quote));
+  const tenderRuleLines = source.filter(line => tenderRule.test(line.quote));
+  if (amountLines.length || tenderRuleLines.length || grounded.has("TENDER_ALLOWED") || grounded.has("TENDER_EXCESS")) {
+    const bases = rows(/^TENDER_BASE=(\d{1,16})$/);
+    const bids = rows(/^TENDER_BID=(\d{1,16})$/);
+    const limit = winners.get("TENDER_LIMIT");
+    if (bases.length === 1 && bids.length === 1 && amountLines.length === 2 && limit && BigInt(bases[0].match[1]) > 0n) {
+      const base = BigInt(bases[0].match[1]);
+      const bid = BigInt(bids[0].match[1]);
+      const allowed = (base * limit.value) / 10000n;
+      const excess = bid > allowed ? bid - allowed : 0n;
+      const inputs = [bases[0].line, limit.line];
+      measure("TENDER_ALLOWED", "Maximum allowed bid", "rupees", allowed, inputs,
+        "₹" + base + " × " + limit.value + " basis points ÷ 10,000, rounded down to the highest permitted whole rupee.");
+      checks.push({ id: "TENDER_EXCESS", label: "Bid excess above tender limit", unit: "rupees",
+        status: excess > 0n ? "exception" : "verified", computed: excess.toString(),
+        note: "Bid ₹" + bid + " minus allowed ₹" + allowed + ", with a minimum excess of zero.",
+        citations: [bids[0].line, ...inputs] });
+    } else {
+      reject("TENDER_EXCESS", "Tender limit review required",
+        "Requires one positive base, one bid in whole rupees, and an unambiguous in-force limit with source evidence.",
+        [...amountLines, ...tenderRuleLines]);
+    }
   }
   if (!checks.length) reject("NO_RULE", "Review required", "No supported evidence or rule inputs were supplied.", []);
   return { checks };

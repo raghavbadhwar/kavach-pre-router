@@ -22,5 +22,7 @@ export const dossier = z.object({
 });
 export type Dossier = z.infer<typeof dossier>;
 export type Evidence = z.infer<typeof evidence>;
-export const scopes = ["loan", "tender", "custom"] as const;
-export const runRequest = z.object({ scenario: z.enum(scopes), mode: residency, custom: z.string().max(200_000).optional() });
+export const scopes = ["loan", "tender", "tender-8412", "custom"] as const;
+export const runRequest = z.object({
+  scenario: z.enum(scopes), mode: residency.default("ONPREM_ONLY"), custom: z.string().max(200_000).optional(),
+}).strict();

@@ -9,7 +9,7 @@ import type { Evidence, Residency } from "../lib/kavach/schema";
 import type { Check } from "../lib/kavach/verifier";
 
 type Result = RunResult & { provisionalHash: string; demoApproval: boolean };
-type Scenario = "loan" | "tender" | "custom";
+type Scenario = "loan" | "tender" | "tender-8412" | "custom";
 type CompletedRun = { scenario: Scenario; mode: Residency; input: string; result: Result };
 const isFinding = (check: Check) => check.status === "exception" || check.status === "rejected";
 const money = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 });
@@ -147,7 +147,8 @@ export default function Workbench() {
   const doc = result?.raw.find(item => item.id === docId);
   const lines = doc?.pages[page - 1] ?? [];
   const routing = result?.routing;
-  const remoteCalls = (result?.cloud.length ?? 0) + (result?.codex?.externalCallAttempts ?? 0) + (result?.decider.projectedBytes ? 1 : 0);
+  const remoteCalls = (result?.cloud.length ?? 0) + (result?.codex?.externalCallAttempts ?? 0) +
+    (result?.decider.projectedBytes ? 1 : 0) + (result?.adviser.projectedBytes ? 1 : 0);
   const local = comparison ? 0 : routing ? Math.round((routing.tasks.length - routing.cloudCount) * 100 / routing.tasks.length) : 0;
   const findings = result?.checks.filter(isFinding) ?? [];
   const visibleChecks = showAll || !findings.length ? result?.checks ?? [] : findings;
@@ -181,11 +182,14 @@ export default function Workbench() {
         else void run(scenario, mode, custom);
       }}>
         <label className="control">Matter<select value={scenario} disabled={busy || approving} onChange={event => {
-          setScenario(event.target.value as Scenario); setComparison(false); setError(""); setKey(""); clearCitation();
-        }}><option value="loan">NBFC · Loan underwriting</option><option value="tender">Tender · Contract audit</option><option value="custom">Custom dossier</option></select></label>
+          const next = event.target.value as Scenario;
+          setScenario(next); setComparison(false); setError(""); setKey(""); clearCitation();
+          if (next === "custom") setMode("ONPREM_ONLY");
+        }}><option value="loan">NBFC · Loan underwriting</option><option value="tender">Tender · Contract audit</option>
+          <option value="tender-8412">Tender · File #8,412</option><option value="custom">Custom dossier</option></select></label>
         <label className="control">Processing policy<select value={mode} disabled={busy || approving} onChange={event => {
           setMode(event.target.value as Residency); setComparison(false); setError(""); setKey(""); clearCitation();
-        }}><option value="ONPREM_ONLY">On-prem only</option><option value="CLOUD_ALLOWED">Cloud allowed</option></select></label>
+        }}><option value="ONPREM_ONLY">On-prem only</option><option value="CLOUD_ALLOWED" disabled={scenario === "custom"}>Cloud allowed</option></select></label>
         <Button type="submit" size="lg" disabled={busy || approving || (scenario === "custom" && !custom.trim())}>
           {busy ? <><LoaderCircle className="spinner" aria-hidden="true" /> Verifying…</> : <>{rawComparison ? "Back to verification" : "Verify dossier"} <ArrowRight aria-hidden="true" /></>}
         </Button>
@@ -254,6 +258,7 @@ export default function Workbench() {
               <div><dt>Raw bytes</dt><dd>{rawComparison ? "0 (simulation)" : result.vaultProof.rawBytesSentExternal}</dd></div>
               <div><dt>Local model tasks</dt><dd>{rawComparison ? 0 : result.localRoutes.executed}</dd></div>
               <div><dt>Projected bytes</dt><dd>{rawComparison ? 0 : result.vaultProof.projectedExternalBytesAttempted}</dd></div>
+              {!rawComparison && result.gateway && <div><dt>Local gateway</dt><dd>{result.gateway.state}</dd></div>}
             </dl></div>
           </div>
           {!rawComparison && <Task><TaskTrigger>Planned task assignments</TaskTrigger><TaskContent><p>{routing.estimateBasis}</p><ol>{routing.tasks.map(task =>
@@ -302,6 +307,11 @@ export default function Workbench() {
               </details>)}
             </div>
             <Task className="task model"><TaskTrigger>Advisory decision model</TaskTrigger><TaskContent>
+              {result.gateway ? <>
+                <p><strong>Gateway adviser</strong>{("model" in result.adviser) && " · " + result.adviser.model} · {result.adviser.state}</p>
+                {result.adviser.state === "accepted" && <p>{result.adviser.opinion.recommendation} · {result.adviser.opinion.evidenceIds.join(", ")}
+                  {result.adviser.opinion.contradictsPolicy && " · conflicts with deterministic checks"}</p>}
+              </> : <>
               <p><strong>Perplexity Decider</strong> · {result.decider.model} · {result.decider.state}</p>
               {result.decider.probability !== undefined && <p>Selected probability {(result.decider.probability * 100).toFixed(1)}%</p>}
               {result.decider.state === "accepted" && <p>{result.decider.opinion.recommendation} · {result.decider.opinion.evidenceIds.join(", ")}</p>}
@@ -315,6 +325,7 @@ export default function Workbench() {
                   ? item.opinion.recommendation + " · " + item.opinion.evidenceIds.join(", ") : "abstained"}</p>)}
               </>}
               {result.cloud.map(item => <p key={item.task}>{item.task} · {item.result.model} · {item.result.state}</p>)}
+              </>}
             </TaskContent></Task>
             <div className="section-title"><h3>Sign-off</h3><span>{result.demoApproval ? "Demo identities" : "Local credentials"}</span></div>
             {error && <p className="error" role="alert">{error}</p>}
