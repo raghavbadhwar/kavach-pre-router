@@ -22,7 +22,7 @@ class Revocations:
             self.realm = self._read_realm(connection)
             if connection.execute("PRAGMA quick_check").fetchall() != [("ok",)]:
                 raise GatewayError(503, "revocations_unavailable")
-            connection.execute("SELECT credential FROM revoked LIMIT 1")
+            self._verify_schema(connection)
 
     @classmethod
     def initialize(cls, path: Path):
@@ -74,7 +74,16 @@ class Revocations:
         with self._database() as connection:
             if self._read_realm(connection) != self.realm:
                 raise GatewayError(503, "revocations_unavailable")
-            connection.execute("SELECT credential FROM revoked LIMIT 1")
+            self._verify_schema(connection)
+
+    @staticmethod
+    def _verify_schema(connection) -> None:
+        connection.execute("SELECT credential FROM revoked LIMIT 1")
+        version, = connection.execute("PRAGMA user_version").fetchone()
+        if version == 1:
+            connection.execute("SELECT identifier FROM spent_approvals LIMIT 1")
+        elif version != 0:
+            raise GatewayError(503, "revocations_unavailable")
 
     def assert_active(self, realm: str, credential: str) -> None:
         with self._database() as connection:

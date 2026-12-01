@@ -214,3 +214,140 @@ def test_vault_migrates_legacy_storage_and_rejects_replacement_ledger(tmp_path):
         Vault(database, STORAGE_KEY, revocations=recreated)
     with pytest.raises(GatewayError):
         Vault(database, STORAGE_KEY)
+
+
+def run_operator(*args, success=True):
+    import subprocess
+    import sys
+
+    result = subprocess.run(
+        [sys.executable, "-m", "kavach_prerouter.operator", *map(str, args)],
+        capture_output=True, check=False, text=True, timeout=20,
+    )
+    if success:
+        assert result.returncode == 0, result.stderr
+        assert not result.stderr
+        return json.loads(result.stdout)
+    assert result.returncode != 0
+    return result.stderr
+
+
+def test_recovery_operator_preserves_bindings_and_live_revocation(tmp_path):
+    old_key = tmp_path / "old.key"
+    current_key = tmp_path / "current.key"
+    signing_key = tmp_path / "sign.key"
+    ledger_path = tmp_path / "revocations.db"
+    live = tmp_path / "live.db"
+    backup = tmp_path / "backup.db"
+    clean = tmp_path / "restored" / "vault.db"
+    for path in (old_key, current_key, signing_key):
+        run_operator("keygen", "--output", path)
+        assert path.stat().st_mode & 0o777 == 0o600
+    old = bytes.fromhex(old_key.read_text())
+    current = bytes.fromhex(current_key.read_text())
+    sign = bytes.fromhex(signing_key.read_text())
+    run_operator("init-ledger", "--revocations", ledger_path)
+    ledger = Revocations(ledger_path)
+    args = ("--tenant", "tenant", "--matter", "matter", "--session", "session",
+            "--domain", "banking", "--task", "triage", "--signing-key", signing_key,
+            "--revocations", ledger_path)
+    tokens = []
+    for actor in ("before", "after"):
+        token_file = tmp_path / (actor + ".token")
+        issued = run_operator("issue", *args, "--actor", actor, "--capability", "reveal", "--output", token_file)
+        token = token_file.read_text().strip()
+        scope = authenticate(sign, "Bearer " + token, ledger)
+        assert scope.jti == issued["credential_id"]
+        tokens.append((scope, token))
+    (revoked, revoked_token), (owner, _) = tokens
+
+    vault = Vault(live, old, revocations=ledger)
+    protected = vault.mask(owner, RAW)
+    file_id = vault.put_file(owner, {"original": RAW}, protected_text=protected)
+    reserve_review_dispatch(owner, "consumed-review-before-backup")
+
+    baseline = ("--db", live, "--storage-key", old_key, "--revocations", ledger_path)
+    assert run_operator("vault-backup", *baseline, "--backup", backup)["vault_rows"] == 2
+    run_operator("revoke", "--revocations", ledger_path, "--credential-id", revoked.jti)
+    assert run_operator("vault-rotate", *baseline, "--new-key", current_key)["rotated_rows"] == 2
+    rotated = Vault(live, current, revocations=Revocations(ledger_path))
+    assert rotated.restore(owner, protected) == RAW
+
+    restored = ("--db", clean, "--storage-key", current_key, "--revocations", ledger_path)
+    assert run_operator("vault-restore", *restored, "--backup", backup, "--backup-key", old_key)["vault_rows"] == 2
+    reopened = Vault(clean, current, revocations=Revocations(ledger_path))
+    assert reopened.restore(owner, protected) == RAW
+    assert reopened.get_file(owner, file_id) == {"original": RAW}
+    assert reopened.review_key() == rotated.review_key()
+    with pytest.raises(GatewayError, match="credential_revoked"):
+        authenticate(sign, "Bearer " + revoked_token, Revocations(ledger_path))
+    with pytest.raises(GatewayError, match="approval_spent"):
+        reserve_review_dispatch(owner, "consumed-review-before-backup")
+    with pytest.raises(GatewayError):
+        Vault(clean, old, revocations=ledger)
+    assert RAW.encode() not in backup.read_bytes()
+    assert RAW.encode() not in clean.read_bytes()
+    assert current not in clean.read_bytes()
+    assert "destination_exists" in run_operator(
+        "vault-restore", *restored, "--backup", backup, "--backup-key", old_key, success=False,
+    )
+    change = rotated.mask(owner, "change-after-snapshot@example.invalid")
+    live_current = ("--db", live, "--storage-key", current_key, "--revocations", ledger_path)
+    assert run_operator("vault-restore", *live_current, "--backup", backup, "--backup-key", old_key,
+                        "--replace")["vault_rows"] == 2
+    repaired = Vault(live, current, revocations=Revocations(ledger_path))
+    assert repaired.restore(owner, protected) == RAW
+    with pytest.raises(GatewayError):
+        repaired.restore(owner, change)
+    with pytest.raises(GatewayError, match="credential_revoked"):
+        authenticate(sign, "Bearer " + revoked_token, Revocations(ledger_path))
+
+
+def test_recovery_rolls_back_a_killed_rotation_process(tmp_path):
+    import select
+    import subprocess
+    import sys
+
+    ledger_path = tmp_path / "revocations.db"
+    database = tmp_path / "vault.db"
+    ledger = Revocations.initialize(ledger_path)
+    owner = resolve(ledger, signed_scope(ledger, "reveal"))
+    vault = Vault(database, STORAGE_KEY, revocations=ledger)
+    protected = vault.mask(owner, RAW)
+    file_id = vault.put_file(owner, {"original": RAW})
+    script = """
+from pathlib import Path
+import signal
+import sys
+
+from kavach_prerouter.security import Revocations, Vault
+
+database, ledger_path = map(Path, sys.argv[1:])
+vault = Vault(database, bytes(reversed(range(32))), revocations=Revocations(ledger_path))
+seal = vault._seal
+calls = 0
+def interrupted(*args, **kwargs):
+    global calls
+    calls += 1
+    if calls == 2:
+        print("mid-rotation", flush=True)
+        signal.pause()
+    return seal(*args, **kwargs)
+vault._seal = interrupted
+vault.rotate_key(bytes([189]) * 32)
+"""
+    with subprocess.Popen(
+        [sys.executable, "-c", script, str(database), str(ledger_path)],
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+    ) as child:
+        try:
+            assert select.select([child.stdout], [], [], 15)[0]
+            assert child.stdout.readline().strip() == b"mid-rotation"
+        finally:
+            child.kill()
+            child.communicate(timeout=15)
+    recovered = Vault(database, STORAGE_KEY, revocations=Revocations(ledger_path))
+    assert recovered.restore(owner, protected) == RAW
+    assert recovered.get_file(owner, file_id) == {"original": RAW}
+    with pytest.raises(GatewayError):
+        Vault(database, NEW_STORAGE_KEY, revocations=ledger)
