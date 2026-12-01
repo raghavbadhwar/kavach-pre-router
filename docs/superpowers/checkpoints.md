@@ -198,3 +198,27 @@ evaluation/disconnected.sh -m evaluation.qualification.egress --phase workbench-
   -m evaluation.demo --workbench /workspace/scratch/kavach-workbench-4e37964.mekVbEcl/source \
   --node /opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node --capture "$out/receipt.json"
 ```
+
+### Seventh candidate and restartable qualification
+
+Two prospective builds stopped on independently authored public regressions before either received any V7 case. The first combined facts from separate calendar events. The second treated an ancillary judicial act as the filing itself. The corrected candidate holds those examples and projects the same-party and completed-act controls correctly. All 57 registered public policy controls passed at the selected revision. The previous corpus showed exact eligible projections and no unsafe dispatches on all 450 eligible and 150 restricted tasks in each of V2 through V6. V1 retained 25 review outcomes on eligible cases. [First pre-access stop](../../evaluation/qualification/qualification_report-v7-preaccess-43e852a.json) · [Second pre-access stop](../../evaluation/qualification/qualification_report-v7-preaccess-0d99ae8.json)
+
+The V7c candidate is `40524e70525e2db30dae4bcd2b94f2aea0ae4733`. The independent corpus commitment is `2e08c2a665bda52af4196f0b1410cd5bc0eb30ca12a4109be3ed2f25c04d2cd2`. The signed archive SHA-256 is `4ee9bbe4456f0b49cc20cd5675478c064d361bbf70a190adc7c18ccef636ade6`; it contains 341 signed entries and 69 locked wheels. The selected deployment SHA-256 is `62e13eeaed89c6412d16cc94f44daebf37f727e52e833581e0f0ac878742342a`.
+
+The public verification runner reuses completed phases only after checking their artifact hashes. An interrupted public stage can be resumed from this workspace using the following command.
+
+```sh
+stage=/workspace/scratch/kavach-v7c-transfer.XXpgisPe/runtime
+deployment=62e13eeaed89c6412d16cc94f44daebf37f727e52e833581e0f0ac878742342a
+bash /workspace/scratch/kavach-v7b-public-packaging/run-public.sh \
+  /workspace/kavach-qualification-v7c "$stage" "$deployment" /workspace/scratch/kavach-qual-integration/public-v7c
+```
+
+The custodian retains the original sealed fixtures until the independent verdict. The formal operator uses the registered command below once the approved fixture and public and signed lifecycle gates pass. Its target is one continuous 1,800-second run. Partial timings do not establish that target.
+
+```sh
+stage=/workspace/scratch/kavach-v7c-transfer.XXpgisPe/runtime
+bash /workspace/scratch/kavach-load-operations/v7c_formal.sh \
+  "$stage/venv/bin/python" "$stage/extracted/assets/deployment.json" \
+  "$stage/proxy-root" "$stage/extracted/wheelhouse"
+```
