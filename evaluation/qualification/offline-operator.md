@@ -16,7 +16,7 @@ python -m evaluation.qualification.pack build --revision COMMIT \
   --archive /path/to/kavach-qualification-linux-x86_64-cp312.tar.gz
 ```
 
-The archive writes a signed, canonical file manifest plus the committed source, wheels and verified model assets. Use the model variant selected before qualification when staging and building. Signatures authenticate the artifacts with the operator's Ed25519 key. The key-generation command prints the SHA-256 fingerprint of the DER public key. Distribute the fingerprint through a trusted channel and the public key separately. The archive contains neither signing key. The same source, assets, wheels and signing key produce the same archive bytes.
+The archive writes a signed, canonical file manifest plus the committed source, wheels and verified model assets. Its `baseline/` contains the actual `20cda8f` gateway and the three evaluation modules needed to run it. Use the model variant selected before qualification when staging and building. Signatures authenticate the artifacts with the operator's Ed25519 key. The key-generation command prints the SHA-256 fingerprint of the DER public key. Distribute the fingerprint through a trusted channel and the public key separately. The archive contains neither signing key. The same source, assets, wheels and signing key produce the same archive bytes.
 
 ## Verify and install with networking disconnected
 

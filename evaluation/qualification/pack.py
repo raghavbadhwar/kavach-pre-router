@@ -17,14 +17,18 @@ from evaluation.qualification.sign import fingerprint, sign_file, verify_signatu
 
 MANIFEST = "manifest.json"
 SIGNATURE = "manifest.sig"
+BASELINE_REVISION = "20cda8f979d8c93cfa42552ccd51187bd6ba2fb4"
+BASELINE_PATHS = ("kavach_prerouter", "evaluation/harness.py", "evaluation/maskflow_smoke.py",
+                  "evaluation/synthetic_provider.py")
 
 
-def git_archive(repo, revision, archive):
+def git_archive(repo, revision, archive, paths=()):
     commit = subprocess.check_output(
         ["git", "rev-parse", "--verify", "--end-of-options", f"{revision}^{{commit}}"],
         cwd=repo, text=True,
     ).strip()
-    subprocess.run(["git", "archive", "--format=tar", "--output", str(archive), commit], cwd=repo, check=True)
+    subprocess.run(["git", "archive", "--format=tar", "--output", str(archive), commit, "--", *paths],
+                   cwd=repo, check=True)
     return commit
 
 
@@ -35,7 +39,16 @@ def add_archive_member(archive, name, data, size, mode=0o644):
     archive.addfile(member, data)
 
 
-def build(repo, revision, assets, wheelhouse, private_key, public_key, target, *, model_variant=DEFAULT_VARIANT):
+def archive_source(repo, revision, destination, paths=()):
+    source_archive = destination.with_suffix(".tar")
+    commit = git_archive(repo, revision, source_archive, paths)
+    with tarfile.open(source_archive) as archive:
+        archive.extractall(destination, filter="data")
+    return commit
+
+
+def build(repo, revision, assets, wheelhouse, private_key, public_key, target, *, model_variant=DEFAULT_VARIANT,
+          baseline_revision=None):
     verified_assets = verify_assets(assets, model_variant)
     trusted = fingerprint(public_key)
     wheels = sorted(wheelhouse.glob("*.whl"))
@@ -44,13 +57,12 @@ def build(repo, revision, assets, wheelhouse, private_key, public_key, target, *
     with TemporaryDirectory(prefix="kavach-package-") as temporary:
         work = Path(temporary)
         source = work / "source"
-        source_archive = work / "source.tar"
-        candidate = git_archive(repo, revision, source_archive)
-        with tarfile.open(source_archive) as archive:
-            archive.extractall(source, filter="data")
+        baseline = work / "baseline"
+        candidate = archive_source(repo, revision, source)
+        previous = archive_source(repo, baseline_revision, baseline, BASELINE_PATHS) if baseline_revision else None
         files = [
             (path.relative_to(work).as_posix(), path)
-            for path in source.rglob("*") if path.is_file()
+            for directory in (source, baseline) for path in directory.rglob("*") if path.is_file()
         ]
         files.extend((f"assets/{name}", assets / name) for name in verified_assets["files"])
         files.extend((f"wheelhouse/{path.name}", path) for path in wheels)
@@ -68,7 +80,8 @@ def build(repo, revision, assets, wheelhouse, private_key, public_key, target, *
                 "executable": bool(path.stat().st_mode & 0o111),
             })
         manifest = {
-            "schema_version": 1, "candidate_commit": candidate, "model_variant": model_variant,
+            "schema_version": 1, "candidate_commit": candidate, "baseline_commit": previous,
+            "model_variant": model_variant,
             "signature": {"algorithm": "Ed25519", "public_key_sha256": trusted},
             "artifacts": artifacts,
         }
@@ -94,7 +107,7 @@ def build(repo, revision, assets, wheelhouse, private_key, public_key, target, *
 def safe_artifact_name(name):
     path = PurePosixPath(name)
     if (path.is_absolute() or len(path.parts) < 2 or ".git" in path.parts or ".." in path.parts
-            or path.as_posix() != name or path.parts[0] not in {"source", "assets", "wheelhouse"}):
+            or path.as_posix() != name or path.parts[0] not in {"source", "baseline", "assets", "wheelhouse"}):
         raise ValueError("Manifest contains an unsafe artifact name")
     return name
 
@@ -188,6 +201,7 @@ def main():
     create = commands.add_parser("build")
     create.add_argument("--repo", type=Path, default=Path.cwd())
     create.add_argument("--revision", default="HEAD")
+    create.add_argument("--baseline-revision", default=BASELINE_REVISION)
     create.add_argument("--asset-dir", type=Path, required=True)
     create.add_argument("--model-variant", default=DEFAULT_VARIANT)
     create.add_argument("--wheelhouse", type=Path, required=True)
@@ -202,10 +216,12 @@ def main():
     args = parser.parse_args()
     if args.action == "build":
         result = build(args.repo, args.revision, args.asset_dir, args.wheelhouse,
-                       args.private_key, args.public_key, args.archive, model_variant=args.model_variant)
+                       args.private_key, args.public_key, args.archive, model_variant=args.model_variant,
+                       baseline_revision=args.baseline_revision)
     else:
         result = verify_archive(args.archive, args.public_key, args.public_key_sha256, args.extract)
-    print(json.dumps({"candidate_commit": result["candidate_commit"], "model_variant": result["model_variant"],
+    print(json.dumps({"candidate_commit": result["candidate_commit"], "baseline_commit": result.get("baseline_commit"),
+                      "model_variant": result.get("model_variant", DEFAULT_VARIANT),
                       "artifacts": len(result["artifacts"]),
                       "signature": result["signature"]}, indent=2))
 

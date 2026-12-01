@@ -43,12 +43,16 @@ def test_bundle_reproducibility_fingerprint_and_tamper_detection(tmp_path, monke
     for directory in (repo, assets, wheels):
         directory.mkdir()
     (repo / "README.md").write_text("fictional source\n")
+    for name in ("kavach_prerouter/__init__.py", *pack.BASELINE_PATHS[1:]):
+        item = repo / name
+        item.parent.mkdir(parents=True, exist_ok=True)
+        item.write_text("# synthetic baseline module\n")
     (assets / "model.gguf").write_bytes(b"fictional test fixture")
     (wheels / "fixture.whl").write_bytes(b"fictional wheel")
     records = {"files": {"model.gguf": {"sha256": pack.digest(assets / "model.gguf")}}}
     monkeypatch.setattr(pack, "verify_assets", lambda *_: records)
     subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
-    subprocess.run(["git", "add", "README.md"], cwd=repo, check=True)
+    subprocess.run(["git", "add", "--", "README.md", *pack.BASELINE_PATHS], cwd=repo, check=True)
     subprocess.run([
         "git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "-qm", "fixture",
     ], cwd=repo, check=True)
@@ -56,15 +60,17 @@ def test_bundle_reproducibility_fingerprint_and_tamper_detection(tmp_path, monke
     private_key, public_key = tmp_path / "private.pem", tmp_path / "public.pem"
     trusted = generate_keypair(private_key, public_key)
     archive_a, archive_b = tmp_path / "a.tar.gz", tmp_path / "b.tar.gz"
-    pack.build(repo, "HEAD", assets, wheels, private_key, public_key, archive_a)
-    pack.build(repo, "HEAD", assets, wheels, private_key, public_key, archive_b)
+    pack.build(repo, "HEAD", assets, wheels, private_key, public_key, archive_a, baseline_revision="HEAD")
+    pack.build(repo, "HEAD", assets, wheels, private_key, public_key, archive_b, baseline_revision="HEAD")
     assert archive_a.read_bytes() == archive_b.read_bytes()
     with pytest.raises(ValueError, match="trusted fingerprint"):
         pack.verify_archive(archive_a, public_key, "0" * 64)
 
     extracted = tmp_path / "extracted"
     manifest = pack.verify_archive(archive_a, public_key, trusted, extracted)
-    assert len(manifest["artifacts"]) == 3
+    assert len(manifest["artifacts"]) == 11
+    assert manifest["baseline_commit"] == manifest["candidate_commit"]
+    assert (extracted / "baseline/evaluation/harness.py").is_file()
     assert pack.verify_tree(extracted, public_key, trusted) == manifest
     assert not list(extracted.rglob("*.pem"))
     (extracted / "source/README.md").write_text("unexpected content\n")
