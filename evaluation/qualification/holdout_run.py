@@ -20,6 +20,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
+from evaluation.capture_environment import source_hash
 from evaluation.harness import create_keys, service, unused_port
 from kavach_prerouter.security import Scope, issue_token
 
@@ -294,7 +295,8 @@ def main():
         "case_sha256": digest, "case_count": len(cases), "profile": args.profile,
         "case_task_count": job_count, "shard": {"index": shard_index, "count": shard_count},
         "started_at_utc": started_at, "finished_at_utc": datetime.now(timezone.utc).isoformat(),
-        "source_commit": args.source_commit, "model": model, "model_provenance": provenance,
+        "source_commit": args.source_commit, "gateway_source_sha256": source_hash(args.source),
+        "model": model, "model_provenance": provenance,
         "model_requests": provider_count, "missing_runtime_records": missing_runtime_records,
         "workers": args.workers, "evaluator_lanes": args.workers,
         "gateway_instances": args.workers, "gateway_processes_per_instance": 1,

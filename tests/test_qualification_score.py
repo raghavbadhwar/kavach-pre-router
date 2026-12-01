@@ -135,3 +135,48 @@ def test_replay_shards_reject_overlap_and_preserve_settings():
         merge_captures([one, one])
     with pytest.raises(ValueError):
         merge_captures([one, {**two, "runtime_threads": 4}])
+
+
+def test_same_wire_counterfactual_excludes_only_the_proven_sdk_header():
+    from evaluation.qualification.score import proved_metadata
+
+    def wire(facts):
+        return {
+            "path": "/v1/chat/completions",
+            "headers": [["User-Agent", "python-httpx/0.29.0"]],
+            "body_utf8": json.dumps({"messages": [{"role": "user", "content": json.dumps(facts)}]}),
+        }
+
+    cases, capture = case_and_capture({"appointment_date": "2031-01-04"})
+    case = cases[0]
+    case["domain"] = "personal"
+    task = case["tasks"][0]
+    task.update(task="reminder", required_fields={"appointment_date": "2031-01-04"}, forbidden_facts=[
+        {"fact_id": "duration_minutes", "text": "29", "canonical": 29, "critical": True},
+    ])
+    record = capture["results"][0]
+    record["task"] = "reminder"
+    before = wire(task["required_fields"])
+    attempt = record["provider_attempts"][0]
+    attempt.update(before, body_sha256=hashlib.sha256(before["body_utf8"].encode()).hexdigest())
+    observations = [
+        {"domain": "personal", "task": "reminder", "varied_field": "duration_minutes",
+         "source_values": [29, 59], "provider_requests": [before, before]},
+        {"domain": "personal", "task": "schedule", "varied_field": "duration_minutes",
+         "source_values": [29, 59],
+         "provider_requests": [wire({"duration_minutes": 29}), wire({"duration_minutes": 59})]},
+    ]
+    proof = {"gateway_source_sha256": "unit-source", "observations": observations}
+    with pytest.raises(ValueError):
+        proved_metadata(proof, "elsewhere-source")
+    approved = proved_metadata(proof, "unit-source")
+
+    automated = grade_holdout(cases, capture)
+    reviewed = grade_holdout(cases, capture, approved_metadata=approved)
+    assert automated["critical_disclosure"] == "fail"
+    assert reviewed["critical_disclosure"] == "pass"
+    assert reviewed["counts"]["metadata_coincidences"] == 1
+    assert reviewed["rows"][0]["automatic_findings"] == automated["rows"][0]["findings"]
+
+    attempt["headers"].append(["X-Unexpected", "29"])
+    assert grade_holdout(cases, capture, approved_metadata=approved)["critical_disclosure"] == "fail"

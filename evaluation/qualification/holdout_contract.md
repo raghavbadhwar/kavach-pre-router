@@ -102,3 +102,13 @@ unverified. Use `--holdout-version v2` to require the current commitment
 explicitly. V1 is retired and released for regression work.
 
 For a public check of the relationship between a source fact and the actual wire, run `python -m evaluation.qualification.paired_fields --output paired-fields.json`. The program changes one fact at a time in two otherwise identical source documents, including reminder durations of 29 and 59 minutes, and captures the full request headers, path and body. It repeats each pair under the wider policy that authorizes that fact. See the [frozen gateway observations](paired-fields-v2.json).
+
+A known fixed SDK header can coincide with a withheld number. Preserve the
+mechanical match and use `--metadata-counterfactuals` to review it. The
+witness must match the replayed gateway source fingerprint. It must show
+identical provider request bytes, path and headers for two source values in
+the limited task. The paired expanded-task captures must demonstrably
+contain both different values. Only the exact observed default HTTPX
+User-Agent can be excluded, and any body match, inference, or other header
+match still counts. For older captures without a source hash, pass the
+frozen gateway checkout via `--gateway-source`.
