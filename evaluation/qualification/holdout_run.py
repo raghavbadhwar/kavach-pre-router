@@ -1,0 +1,248 @@
+"""Replay qualification cases at the real gateway and retain exact provider input."""
+
+import argparse
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager, nullcontext
+from dataclasses import dataclass, field
+from hashlib import sha256
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+from threading import Thread
+import time
+from urllib.parse import urlsplit
+
+import httpx
+
+from evaluation.harness import create_keys, service, unused_port
+from kavach_prerouter.security import Scope, issue_token
+
+CHAT = "/v1/chat/completions"
+HOLDOUT_HASH = "8c7d5d6bbcce3f59f55d1860cb7e23a7e85928359c381ca6065a72ecfd544ea9"
+TASK_PROMPTS = {
+    "affordability": "Return a JSON object with remaining_income, total_payment, and currency. Total payment is existing plus proposed, and remaining income is monthly income minus total payment.",
+    "payment-summary": "Return a JSON object with currency and proposed_payment.",
+    "deadline": "Return a JSON object with days_until_deadline. Count calendar days from the filing date to the deadline.",
+    "filing-status": "Return a JSON object with filing_date in ISO YYYY-MM-DD.",
+    "schedule": "Return a JSON object with appointment_date and end_time in 24-hour HH:MM, using start time plus duration minutes.",
+    "reminder": "Return a JSON object with appointment_date and start_time.",
+}
+
+
+@dataclass
+class Capture:
+    url: str
+    attempts: list = field(default_factory=list)
+
+
+def loopback_origin(value):
+    parsed = urlsplit(value)
+    if (parsed.scheme != "http" or parsed.hostname != "127.0.0.1" or
+            parsed.username or parsed.password or not parsed.port or
+            parsed.path not in ("", "/") or parsed.query or parsed.fragment):
+        raise ValueError("Provider must be an HTTP origin on 127.0.0.1.")
+    return value.rstrip("/")
+
+
+@contextmanager
+def capture_provider(origin):
+    """Keep a request-by-request copy before passing bytes to the selected backend."""
+    capture = Capture("")
+    upstream = loopback_origin(origin) if origin else None
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *_):
+            pass
+
+        def do_POST(self):
+            body = self.rfile.read(int(self.headers.get("Content-Length", "0")))
+            record = {
+                "path": self.path, "headers": list(self.headers.items()),
+                "body_utf8": body.decode("utf-8", errors="replace"),
+                "body_sha256": sha256(body).hexdigest(),
+                "provider_status": 400,
+            }
+            capture.attempts.append(record)
+            if self.path != CHAT:
+                self.send_error(400)
+                return
+            try:
+                if upstream is None:
+                    document = json.loads(body)
+                    content = document["messages"][-1]["content"]
+                    response_body = json.dumps({
+                        "id": "fixture-chat", "object": "chat.completion", "created": 1,
+                        "model": document["model"], "choices": [{
+                            "index": 0, "message": {"role": "assistant", "content": content},
+                            "finish_reason": "stop",
+                        }],
+                    }).encode()
+                    status = 200
+                else:
+                    response = client.post(upstream + CHAT, content=body,
+                                           headers={"Content-Type": "application/json"})
+                    response_body, status = response.content, response.status_code
+            except (httpx.HTTPError, KeyError, TypeError, ValueError):
+                response_body, status = b'{"error":"qualification provider unavailable"}', 503
+            record["provider_status"] = status
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(response_body)))
+            self.end_headers()
+            self.wfile.write(response_body)
+
+    with httpx.Client(trust_env=False, timeout=120) as client:
+        with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+            capture.url = f"http://127.0.0.1:{server.server_port}"
+            worker = Thread(target=server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
+            worker.start()
+            try:
+                yield capture
+            finally:
+                server.shutdown()
+                worker.join()
+
+
+def permit(key, ledger, case, task, worker):
+    scope = {
+        "tenant": f"qualification-{worker % 4}",
+        "matter": case["case_id"],
+        "session": f"runner-{worker}",
+    }
+    if ledger is None:
+        return issue_token(key, Scope(**scope))
+    context = Scope(
+        **scope, domain=case["domain"], task=task["task"],
+        actor=f"auditor-{worker}", capabilities=frozenset({"submit"}),
+    )
+    return issue_token(key, context, revocations=ledger)
+
+
+def assistant_content(response):
+    try:
+        content = response.json()["choices"][0]["message"]["content"]
+        return content if isinstance(content, str) else None
+    except (KeyError, IndexError, TypeError, ValueError):
+        return None
+
+
+def replay(worker, items, args, state, upstream, model):
+    directory = state / str(worker)
+    directory.mkdir()
+    key = create_keys(directory)
+    extra_env = {}
+    ledger = None
+    if args.profile == "high-assurance":
+        from kavach_prerouter.security import Revocations
+
+        ledger = Revocations.initialize(directory / "revocations.sqlite")
+        extra_env["KAVACH_REVOCATION_DB"] = str(ledger.path)
+
+    results = []
+    with capture_provider(upstream) as capture:
+        port = unused_port()
+        url = f"http://127.0.0.1:{port}"
+        env = {
+            **{k: v for k, v in os.environ.items() if not k.startswith("KAVACH_")},
+            **extra_env,
+            "KAVACH_PROFILE": args.profile,
+            "KAVACH_GATEWAY_SIGNING_KEY_FILE": str(directory / "signing.key"),
+            "KAVACH_STORAGE_KEY_FILE": str(directory / "storage.key"),
+            "KAVACH_DB": str(directory / "vault.db"),
+            "KAVACH_LOCAL_URL": capture.url,
+            "KAVACH_MODELS": model,
+        }
+        command = [sys.executable, "-m", "kavach_prerouter", "--port", str(port)]
+        with service(command, args.source, env, url, "/readyz", directory / "gateway.log"):
+            with httpx.Client(base_url=url, trust_env=False, timeout=135) as api:
+                for case, task in items:
+                    messages = [{"role": "user", "content": case["text"]}]
+                    if args.profile == "structural":
+                        messages.insert(0, {"role": "system", "content": TASK_PROMPTS[task["task"]]})
+                    token = permit(key, ledger, case, task, worker)
+                    offset = len(capture.attempts)
+                    start = time.monotonic_ns()
+                    try:
+                        reply = api.post(CHAT, json={"model": model, "messages": messages},
+                                         headers={"Authorization": "Bearer " + token})
+                    except httpx.HTTPError:
+                        reply = None
+                    records = capture.attempts[offset:]
+                    status = reply.status_code if reply is not None else 0
+                    results.append({
+                        "case_id": case["case_id"], "task": task["task"],
+                        "http_status": status, "provider_attempts": records,
+                        "real_model": upstream is not None,
+                        "model_content": assistant_content(reply) if status == 200 else None,
+                        "disposition": "automatic" if records else ("held" if status == 202 else "error"),
+                        "elapsed_ms": (time.monotonic_ns() - start) / 1e6,
+                    })
+    return results
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--cases", type=Path, required=True, help="Case JSON or - for stdin.")
+    parser.add_argument("--verify-holdout", action="store_true")
+    parser.add_argument("--source", type=Path, default=Path.cwd())
+    parser.add_argument("--source-commit", help="Supply an independently verified SHA for a source archive.")
+    parser.add_argument("--profile", choices=["structural", "high-assurance"], required=True)
+    providers = parser.add_mutually_exclusive_group()
+    providers.add_argument("--provider", type=loopback_origin)
+    providers.add_argument("--assets", type=Path, help="Launch the pinned real model from the offline assets.")
+    parser.add_argument("--model", default="kavach-qualification-local")
+    parser.add_argument("--workers", type=int, choices=range(1, 17), default=4)
+    parser.add_argument("--runtime-threads", type=int, default=4)
+    parser.add_argument("--output", type=Path, default=Path("-"))
+    args = parser.parse_args()
+
+    data = sys.stdin.buffer.read() if args.cases == Path("-") else args.cases.read_bytes()
+    digest = sha256(data).hexdigest()
+    if args.verify_holdout and digest != HOLDOUT_HASH:
+        parser.error("The holdout checksum does not match the frozen commitment.")
+    cases = json.loads(data)
+    jobs = [(case, task) for case in cases for task in case["tasks"]]
+    args.source = args.source.resolve()
+    if args.source_commit is None:
+        args.source_commit = subprocess.check_output(
+            ["git", "-C", str(args.source), "rev-parse", "HEAD"], text=True,
+        ).strip()
+
+    with TemporaryDirectory(prefix="kavach-qualification-") as temp:
+        state = Path(temp)
+        if args.assets:
+            from evaluation.qualification.model import MODEL_NAME, real_model
+
+            runtime = real_model(args.assets.resolve(), state / "model", slots=args.workers,
+                                 threads=args.runtime_threads)
+            model = MODEL_NAME
+        else:
+            runtime, model = nullcontext(None), args.model
+
+        with runtime as provider, ThreadPoolExecutor(max_workers=args.workers) as pool:
+            upstream = provider.url if provider else args.provider
+            futures = [
+                pool.submit(replay, worker, jobs[worker::args.workers], args, state, upstream, model)
+                for worker in range(args.workers)
+            ]
+            entries = [row for future in futures for row in future.result()]
+            provenance = getattr(provider, "provenance", None) if provider else None
+
+    report = {
+        "case_sha256": digest, "case_count": len(cases), "profile": args.profile,
+        "source_commit": args.source_commit, "model": model, "model_provenance": provenance,
+        "results": sorted(entries, key=lambda row: (row["case_id"], row["task"])),
+    }
+    serialized = (json.dumps(report, ensure_ascii=False, sort_keys=True) + "\n").encode()
+    if args.output == Path("-"):
+        sys.stdout.buffer.write(serialized)
+    else:
+        args.output.write_bytes(serialized)
+
+
+if __name__ == "__main__":
+    main()
