@@ -1,0 +1,62 @@
+import json
+
+import pytest
+
+from kavach_prerouter.evidence import lexical_spans
+from kavach_prerouter.policy import Policy, ReviewRequired
+
+
+@pytest.mark.parametrize("source", [
+    "The payroll office credits the borrower ₹76,120 after deductions each month. "
+    "Under the outstanding contract, ₹4180 goes toward the loan each month. "
+    "The refinancing offer asks the borrower to repay ₹6902 every month.",
+    "कर काटकर हर महीने वेतन के रूप में ₹७६१२० मिलता है। "
+    "चल रहे ऋण के बदले हर महीने ₹४१८० खाते से कटते हैं। "
+    "नये कर्ज़ के तहत हर महीने ₹६९०२ चुकाने का प्रस्ताव दर्ज हुआ।",
+])
+def test_financial_roles_compose_from_independent_status_amount_and_recurrence(source):
+    policy = Policy.from_env()
+    expected = {"currency": "INR", "monthly_income": 76120, "existing_payment": 4180, "proposed_payment": 6902}
+    assert json.loads(policy.project(source, "banking", "affordability")) == expected
+    assert json.loads(policy.project(source, "banking", "payment-summary")) == {
+        "currency": "INR", "proposed_payment": 6902,
+    }
+
+
+@pytest.mark.parametrize("source", [
+    "The clerk added the signed petition to the docket on 13 October 2030. "
+    "The court gave the respondent through 22 October 2030 to lodge an objection.",
+    "रजिस्ट्री ने १३ अक्तूबर २०३० को याचिका स्वीकार की। "
+    "अदालत में जवाब देने की मोहलत २२ अक्टूबर २०३० तक है।",
+])
+def test_judicial_role_separates_completed_action_from_response_obligation(source):
+    policy = Policy.from_env()
+    assert json.loads(policy.project(source, "legal", "deadline")) == {
+        "filing_date": "2030-10-13", "deadline_date": "2030-10-22",
+    }
+    assert json.loads(policy.project(source, "legal", "filing-status")) == {"filing_date": "2030-10-13"}
+
+
+@pytest.mark.parametrize("domain,task,source", [
+    ("legal", "filing-status", "The clerk added the sample petition to the docket on 13 October 2030."),
+    ("legal", "filing-status", "The clerk will register the signed petition with the court on 13 October 2030."),
+    ("legal", "filing-status", "The clerk added another claimant's petition to the docket on 13 October 2030."),
+    ("legal", "filing-status", "By 13 October 2030 the clerk added the signed petition to the docket."),
+    ("legal", "filing-status", "The clerk added the signed petition to the docket on 13 October 2030 and 23 November 2030."),
+    ("legal", "filing-status", "The court envelope recorded the petition cover date on 13 October 2030."),
+    ("banking", "payment-summary", "The refinancing offer asks the borrower to repay 6902 reference items every month."),
+    ("banking", "payment-summary", "The refinancing offer asks the borrower to repay -₹6902 every month."),
+    ("banking", "payment-summary", "The refinancing offer asks the borrower to repay ₹6902 every month or ₹7044."),
+    ("banking", "payment-summary", "The refinancing offer asks another borrower's agent to repay ₹6902 every month."),
+    ("banking", "payment-summary", "The refinancing offer asks the borrower to repay ₹6902 every month, subject to approval."),
+])
+def test_concepts_hold_wrong_subject_temporal_modality_and_other_stated_values(domain, task, source):
+    with pytest.raises(ReviewRequired):
+        Policy.from_env().project(source, domain, task)
+
+
+def test_lexical_spans_keep_bilingual_source_offsets():
+    text = "Clerk ने १३  को रिकॉर्ड दर्ज किया।"
+    words = lexical_spans(text)
+    assert tuple(word.term for word in words) == ("clerk", "ने", "को", "रिकॉर्ड", "दर्ज", "किया")
+    assert all(text[word.start:word.end].casefold() == word.term for word in words)

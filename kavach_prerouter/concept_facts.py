@@ -1,0 +1,96 @@
+"""Compose task roles from independent lexical traits and typed source values."""
+
+import re
+
+from .evidence import TypedClause, bound_literal
+
+
+MONTH = frozenset(("month", "माह", "महीने", "महीना"))
+MONTHLY = frozenset(("monthly", "मासिक", "प्रतिमाह"))
+REPEAT = frozenset(("per", "each", "every", "a", "प्रति", "हर", "की", "का"))
+EARNINGS = frozenset(("income", "salary", "pay", "payroll", "wage", "wages", "earnings", "compensation",
+                       "वेतन", "आय", "आमदनी", "कमाई", "पगार"))
+INFLOW = frozenset(("gets", "receives", "earns", "earned", "credits", "credited", "takes", "nets",
+                    "paid", "मिलता", "मिलती", "आता", "आते", "पाता", "जमा"))
+DEBT = frozenset(("loan", "mortgage", "debt", "installment", "instalment", "installments", "instalments",
+                  "repayment", "repayments", "payment", "payments", "refinancing", "emi",
+                  "ऋण", "उधार", "कर्ज", "कर्ज़", "किस्त", "भुगतान", "ईएमआई"))
+OUTFLOW = frozenset(("pay", "pays", "paid", "repay", "repays", "debit", "debited", "debits", "toward",
+                     "amortize", "remit", "outflow", "कटते", "कटता", "कटती", "चुकाने", "चुकाता", "देना"))
+CURRENT = frozenset(("present", "current", "currently", "existing", "outstanding", "old", "already", "standing",
+                     "active", "ongoing", "continuing", "चल", "मौजूदा", "चालू", "वर्तमान", "पुराना", "पुराने", "पुरानी"))
+PROPOSAL = frozenset(("offer", "offered", "quote", "quoted", "refinancing", "proposed", "requested", "request",
+                      "new", "additional", "प्रस्ताव", "प्रस्तावित", "नई", "नयी", "नया", "नये", "नए", "अतिरिक्त"))
+DECLARED = frozenset(("is", "are", "was", "were", "totals", "equals", "comes", "added", "figure", "amount",
+                      "amounts", "है", "हैं", "था", "दर्ज", "तय", "कुल", "राशि"))
+PAY_MODIFIER = frozenset(("net", "gross", "salary", "wage", "wages", "take", "home", "वेतन", "शुद्ध"))
+
+JUDICIAL = frozenset(("registry", "docket", "court", "tribunal", "रजिस्ट्री", "अदालत", "न्यायालय", "अधिकरण"))
+PLEADING = frozenset(("petition", "filing", "appeal", "pleading", "submission", "motion", "application",
+                      "याचिका", "प्रार्थनापत्र", "दाखिला", "अपील", "अर्जी"))
+ENTERED = frozenset(("added", "received", "accepted", "lodged", "filed", "entered", "recorded", "registered",
+                     "acknowledged", "stamped", "दाखिल", "दायर", "स्वीकार", "प्राप्त", "दर्ज"))
+PAST_HINDI = frozenset(("किया", "की", "गया", "गई", "हुआ", "हुई", "लिया", "थी", "था", "दी", "दिया"))
+FUTURE = frozenset(("will", "shall", "would", "expected", "planned", "targeted", "करेंगे", "करेगी", "करेगा",
+                    "होगा", "होगी", "जाएगा", "जाएगी"))
+RESPONSE = frozenset(("respond", "response", "answer", "reply", "objection", "objects", "respondent",
+                       "उत्तर", "जवाब", "आपत्ति", "प्रत्युत्तर", "प्रतिवाद"))
+LIMIT = frozenset(("deadline", "cutoff", "expiry", "expires", "due", "limit", "मोहलत", "अंतिम", "आखिरी",
+                    "समयसीमा", "अवधि"))
+FINAL = frozenset(("final", "latest", "last", "अंतिम", "आखिरी"))
+DATE_NOUN = frozenset(("date", "day", "तारीख", "तिथि", "दिनांक", "दिन"))
+OBLIGATION = frozenset(("must", "shall", "ordered", "requires", "required", "gave", "allowed", "आदेश",
+                         "अनिवार्य", "होगा", "होगी", "चाहिए", "देनी", "देना"))
+BOUND = frozenset(("by", "through", "before", "until", "तक"))
+METADATA = frozenset(("identifier", "code", "number", "example", "training", "sample", "reference", "hypothetical",
+                       "template", "envelope", "cover", "demo", "label", "illustration", "printed", "timestamp",
+                       "rejected", "rejection", "नमूना", "उदाहरण", "पहचान", "लिफाफा", "संदर्भ", "अस्वीकृत"))
+SIDE_ISSUE = frozenset(("because", "whereas", "although", "rather", "despite", "while", "which", "where", "who",
+                        "whose", "compared", "versus", "unless", "except", "केवल", "बजाय"))
+DEONTIC_CHANGE = frozenset(("extend", "extension", "extended", "stay", "stayed", "postponed", "extendable",
+                            "waiver", "waived", "स्थगित", "बढ़ाने", "बढ़ाई", "छूट"))
+ASCII_WORD = re.compile(r"[a-z]", re.IGNORECASE)
+
+
+def _banking_role(terms: set[str]) -> str | None:
+    cadence = bool(terms & MONTHLY or terms & MONTH and terms & REPEAT)
+    if not cadence:
+        return None
+    roles = []
+    income = terms & EARNINGS
+    if income and (income != {"pay"} or terms & PAY_MODIFIER) and terms & (INFLOW | DECLARED):
+        roles.append("monthly_income")
+    if terms & DEBT and terms & (OUTFLOW | DECLARED):
+        if terms & CURRENT:
+            roles.append("existing_payment")
+        if terms & PROPOSAL:
+            roles.append("proposed_payment")
+    return roles[0] if len(roles) == 1 else None
+
+
+def _legal_role(terms: set[str]) -> str | None:
+    entered = terms & ENTERED
+    complete = any(ASCII_WORD.match(term) for term in entered) or bool(terms & PAST_HINDI)
+    filing = bool(complete and terms & JUDICIAL and terms & PLEADING and not terms & FUTURE)
+    limits = bool(terms & LIMIT or terms & FINAL and terms & DATE_NOUN)
+    due = bool(terms & RESPONSE and (limits or terms & JUDICIAL and terms & OBLIGATION and terms & BOUND))
+    if filing == due or terms & DEONTIC_CHANGE:
+        return None
+    return "filing_date" if filing else "deadline_date"
+
+
+def bind_concepts(segment: str, domain: str, literal: re.Pattern) -> tuple[str, TypedClause] | None:
+    """Require one nearby scalar and one role rather than projecting on vocabulary alone."""
+    clause = bound_literal(segment, literal)
+    if clause is None or not 2 <= len(clause.words) <= 32:
+        return None
+    terms = {word.term for word in clause.words}
+    if terms & (METADATA | SIDE_ISSUE):
+        return None
+    if domain == "banking":
+        if not (clause.literal["currency_in"] or clause.literal["currency_out"]):
+            return None
+        role = _banking_role(terms)
+    else:
+        role = _legal_role(terms)
+    return (role, clause) if role else None

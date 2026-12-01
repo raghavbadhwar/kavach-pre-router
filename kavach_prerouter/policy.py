@@ -10,7 +10,7 @@ from datetime import date
 from decimal import Decimal
 from pathlib import Path
 
-from . import event_facts
+from . import concept_facts, event_facts, evidence as source_evidence
 
 
 TASKS = {
@@ -216,7 +216,8 @@ UNCERTAIN = re.compile(
     r"doesn['’]t|didn['’]t|can['’]t|cannot|or|maybe|perhaps|around|approximately|roughly|about|"
     r"estimate[d]?|guess(?:ed|es|ing)?|speculat(?:ed|es|ing|ion)|hypothetical|putative|"
     r"tentative(?:ly)?|pending|unconfirmed|unknown|unverified|alleged(?:ly)?|"
-    r"unless|if|supersed(?:e[ds]|ing)|amend(?:ed|ment)|revis(?:ed|ion)|corrected|"
+    r"unless|if|subject\s+to\s+(?:approval|confirmation|change|verification)|"
+    r"supersed(?:e[ds]|ing)|amend(?:ed|ment)|revis(?:ed|ion)|corrected|"
     r"replac(?:ed|ement)|changed|conflict(?:ing|s)?|contradict(?:ory|ion|s)?|"
     r"disputed|invalid|stale|void|unsigned|unofficial|untrusted|unattested|uncorroborated|"
     r"provisional|draft|cancelled|canceled|tbd|alternatively|instead|today|tomorrow|yesterday|"
@@ -674,6 +675,27 @@ def _extract_fact(
     return fields
 
 
+def _concept_proof(segment: str, domain: str):
+    if domain not in ("banking", "legal") or not OTHER_NUMBER.search(segment):
+        return None
+    proof = concept_facts.bind_concepts(segment, domain, AMOUNT if domain == "banking" else DATE_VALUE)
+    if proof is None:
+        return None
+    field, clause = proof
+    if _numeric_evidence(clause.before) or _numeric_evidence(clause.after):
+        return None
+    if field == "filing_date" and (
+        FILING_BOUND_BEFORE_DATE.search(clause.before) or FILING_UPPER_BOUND.match(clause.after.lstrip())
+    ):
+        return None
+    if domain == "banking" and (
+        NONMONTHLY_PERIOD.search(segment) or OTHER_AMOUNT_UNIT.match(clause.after)
+        or clause.before.rstrip().endswith(("-", "−", "+", "/", "."))
+    ):
+        return None
+    return field, clause.literal
+
+
 def _normalize(text: str) -> str:
     value = text if text.isascii() else unicodedata.normalize("NFC", text).translate(DIGITS)
     if "." not in value:
@@ -801,6 +823,8 @@ class Policy:
             "parser_version": PARSER_VERSION,
             "parser_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
             "event_facts_sha256": hashlib.sha256(Path(event_facts.__file__).read_bytes()).hexdigest(),
+            "concept_facts_sha256": hashlib.sha256(Path(concept_facts.__file__).read_bytes()).hexdigest(),
+            "source_evidence_sha256": hashlib.sha256(Path(source_evidence.__file__).read_bytes()).hexdigest(),
             "tasks": [(domain, task, TASKS[domain, task]) for domain, task in sorted(enabled)],
             "date_order": date_order,
             "public_reference": "single authenticated vault placeholder",
@@ -887,6 +911,7 @@ class Policy:
             clues = _role_cues(segment, domain)
             event = {}
             referred = None
+            proof = None
             if domain == "personal":
                 referred = event_facts.referred_role(segment)
                 event = event_facts.literals_in_event(
@@ -899,9 +924,13 @@ class Policy:
                     continue
                 if referred is not None and referred not in event:
                     raise ReviewRequired
-            real_selection = any(field in required for field, _ in clues) or (
-                event
-                or (domain == "personal" and EVENT.search(segment) and EVENT_TIME.search(segment))
+            selected = any(field in required for field, _ in clues)
+            if not clues:
+                proof = _concept_proof(segment, domain)
+                if proof and proof[0] not in required:
+                    continue
+            real_selection = selected or proof or event or (
+                domain == "personal" and EVENT.search(segment) and EVENT_TIME.search(segment)
             )
             if not real_selection:
                 if not clues and _background_requires_review(segment, domain):
@@ -918,17 +947,22 @@ class Policy:
                         (any(field in ("appointment_date", "start_time") for field in event)
                          or any(field in ("appointment_date", "start_time") for field, _ in clues)))
                 ))
-                or (domain == "legal" and any(field == "filing_date" for field, _ in clues)
+                or (domain == "legal" and (any(field == "filing_date" for field, _ in clues)
+                    or (proof and proof[0] == "filing_date"))
                     and PENDING_FILING.search(segment))
             ):
                 raise ReviewRequired
-            if not event and _is_header(segment, clues):
+            if not event and not proof and _is_header(segment, clues):
                 continue
             if referred is not None:
                 dependent_facts.append((event_section, referred, event[referred], (start, end)))
                 last_event_clause = clause_number
                 continue
             fields = set()
+            if proof:
+                field, match = proof
+                _claim(values, field, match, self.date_order)
+                fields.add(field)
             if domain == "personal" and not event and DATE_VALUE.search(segment) and EVENT_TIME.search(segment):
                 role_fields = {field for field, _ in clues}
                 if not {"appointment_date", "start_time"} <= role_fields:
@@ -946,14 +980,23 @@ class Policy:
                     continued=event_section in event_anchors,
                 ):
                     raise ReviewRequired
-                guard = ROLE_REQUIREMENTS.get(name)
-                if guard and not guard.search(segment):
-                    raise ReviewRequired
                 next_start = clues[index + 1][1].start() if index + 1 < len(clues) else len(segment)
                 before = segment[:clue.start()] if not index else ""
-                fields.update(_extract_fact(
-                    field, before, segment[clue.end():next_start], values, required, self.date_order,
-                ))
+                try:
+                    guard = ROLE_REQUIREMENTS.get(name)
+                    if guard and not guard.search(segment):
+                        raise ReviewRequired
+                    fields.update(_extract_fact(
+                        field, before, segment[clue.end():next_start], values, required, self.date_order,
+                    ))
+                except ReviewRequired:
+                    if len(clues) != 1:
+                        raise
+                    proof = _concept_proof(segment, domain)
+                    if not proof or proof[0] != field:
+                        raise
+                    _claim(values, field, proof[1], self.date_order)
+                    fields.add(field)
             for field in fields:
                 evidence.setdefault(field, []).append((start, end))
             if domain == "personal" and fields:
