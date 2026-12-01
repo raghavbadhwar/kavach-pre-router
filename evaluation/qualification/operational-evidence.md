@@ -36,3 +36,15 @@ evaluation/qualification/assemble-v4.sh final "$OPERATIONS_EVIDENCE"
 The helper takes optional path overrides for fresh checkouts and alternate artifact directories. Its default inputs are the recorded frozen V4 workspace paths. Keep the completed artifacts and receipt files at those paths or supply replacements through the `KAVACH_V4_*` variables defined in the script.
 
 Pass `$OPERATIONS_EVIDENCE` to the frozen scorer as `--operational-evidence`. Each credited check references the exact inspected files and their SHA-256 digests. [Scoring contract](scorecard.md)
+
+## Observed V4 public assembly
+
+The public assembly for frozen gateway `9a8e1af5ebfa59b6ee1c13edaaa5d9185faf3d64` finished successfully. Its 38 recorded checklist checks passed. The operational evidence verified zero unauthorized egress, cross-tenant isolation through clean restore, and recoverable state through interrupted upgrade and rollback. The clean public replay completed all seven phases with 428 regression tests, 70 subtests, and 20 separately traced recovery tests. The named worker test showed shared backpressure and release of admission slots after a worker was killed. The named recovery tests verified restored file expiry and same-label foreign tenant denial.
+
+The original 1,800-second run yielded 28,816 matched timing pairs under one supervisor with four gateway processes and one blocking worker per process. Added p95 was 55.627876 ms and exceeded the frozen 50 ms target. Added p99 was 80.342614 ms and met its 150 ms target. The public assembly binds the exact signed runtime wheels, running native module receipt, namespace and raw pairs. The custodian independently records holdout, model and final score evidence.
+
+```sh
+nice -n 10 evaluation/qualification/assemble-v4.sh public /workspace/scratch/kavach-v4-public-operations.json
+```
+
+The observed public JSON SHA-256 was `94bb8e466b25ba3f9a805a9a43c980383201d0e957e075613684e4c207f133bb`.
