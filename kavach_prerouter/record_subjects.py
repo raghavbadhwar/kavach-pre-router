@@ -22,7 +22,7 @@ _LABEL = "|".join(sorted({name for groups in CATEGORY.values() for name in group
 _WORD_BOUNDARY = r"(?<![\w\u0900-\u0963])"
 _ID = r"[\w\u0900-\u0963]+(?:[-/][\w\u0900-\u0963]+)*"
 NUMBERED = re.compile(
-    _WORD_BOUNDARY + rf"(?P<label>{_LABEL})\s*(?:#|(?:id|no\.?|number|संख्या|क्रमांक)(?:\s*[:=#-]\s*|\s+))"
+    _WORD_BOUNDARY + rf"(?P<label>{_LABEL})\s*(?:#\s*|(?:id|no\.?|number|संख्या|क्रमांक)(?:\s*[:=#-]\s*|\s+))"
     rf"(?P<identity>{_ID})", re.IGNORECASE,
 )
 # A name entered as an explicitly delimited subject is local evidence. Avoid

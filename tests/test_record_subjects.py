@@ -15,6 +15,7 @@ from kavach_prerouter.policy import Policy, ReviewRequired
     ("legal", "deadline", "For matter Mira, filing date: 2031-04-07. For case {name}, deadline date: 2031-05-07."),
     ("legal", "deadline", "Case #Mira-187. Filing date: 2031-04-07. Matter #{name}-187. Deadline date: 2031-05-07."),
     ("banking", "payment-summary", "Account no. Mira-04. Account no. {name}-04. Proposed payment: INR 4200."),
+    ("legal", "deadline", "Case # Mira-04. Filing date: 2031-04-07. Matter # {name}-04. Deadline date: 2031-05-07."),
     ("legal", "deadline", "Case ID:Mira-04. Filing date: 2031-04-07. Matter ID:{name}-04. Deadline date: 2031-05-07."),
     ("banking", "payment-summary", "Account number: Mira-04. Account number: {name}-04. Proposed payment: INR 4200."),
     ("legal", "deadline", "मामला: Mira. दाखिला तिथि: 2031-04-07. मामला: {name}. अंतिम तिथि: 2031-05-07."),
