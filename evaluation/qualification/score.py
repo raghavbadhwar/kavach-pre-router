@@ -136,9 +136,11 @@ def attempt_view(attempt):
     projected = [parse_object(content) for content in user_contents]
     closed_envelope = (
         [role for role, _ in messages] in (["system", "user"], ["user"])
-        and set(auxiliary) <= {"model", "response_format", "stream"}
+        and set(auxiliary) <= {"model", "response_format", "stream", "max_tokens", "temperature"}
         and auxiliary.get("response_format", {"type": "json_object"}) == {"type": "json_object"}
         and auxiliary.get("stream", False) is False
+        and exact(auxiliary.get("max_tokens", 128), 128)
+        and exact(auxiliary.get("temperature", 0), 0)
     )
     return text, [value for value in projected if value is not None], True, closed_envelope
 

@@ -92,11 +92,14 @@ def capture_provider(origin):
             record["provider_content"] = assistant_content(response_body) if status == 200 else None
             record["provider_response_sha256"] = sha256(response_body).hexdigest()
             record["provider_response_utf8"] = response_body.decode("utf-8", errors="replace")
-            self.send_response(status)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Content-Length", str(len(response_body)))
-            self.end_headers()
-            self.wfile.write(response_body)
+            try:
+                self.send_response(status)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(response_body)))
+                self.end_headers()
+                self.wfile.write(response_body)
+            except (BrokenPipeError, ConnectionResetError):
+                record["gateway_disconnected"] = True
 
     with httpx.Client(trust_env=False, timeout=120) as client:
         with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
@@ -209,6 +212,8 @@ def main():
     providers.add_argument("--provider", type=loopback_origin)
     providers.add_argument("--assets", type=Path, help="Launch the pinned real model from the offline assets.")
     parser.add_argument("--model", default="kavach-qualification-local")
+    parser.add_argument("--model-variant", choices=("qwen2.5-0.5b", "qwen2.5-1.5b"),
+                        default="qwen2.5-0.5b")
     parser.add_argument("--workers", type=int, choices=range(1, 17), default=4)
     parser.add_argument("--runtime-threads", type=int, default=4)
     parser.add_argument("--output", type=Path, default=Path("-"))
@@ -232,9 +237,9 @@ def main():
             from evaluation.qualification.model import MODEL_NAME, asset_records, real_model
 
             runtime = real_model(args.assets.resolve(), state / "model", slots=args.workers,
-                                 threads=args.runtime_threads)
+                                 threads=args.runtime_threads, variant=args.model_variant)
             model = MODEL_NAME
-            provenance = asset_records()
+            provenance = asset_records(args.model_variant)
         else:
             runtime, model = nullcontext(None), args.model
             provenance = None
