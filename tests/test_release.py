@@ -101,11 +101,11 @@ def test_real_restart_and_concurrent_tenant_isolation(tmp_path):
 
 
 def test_expiry_denies_previous_mapping(tmp_path):
-    with fixture_provider() as local, gateway(tmp_path, local, ttl=1) as (url, key, _):
+    with fixture_provider() as local, gateway(tmp_path, local, ttl=3) as (url, key, _):
         with sdk(url, issue_token(key, A)) as api:
             assert chat(api).choices[0].message.content == TENDER
             local.forced_text = TOKENS.findall(capture(local))[0].decode()
-            time.sleep(1.1)
+            time.sleep(3.1)
             with pytest.raises(openai.APIStatusError) as denied:
                 chat(api, "neutral fixture")
             assert denied.value.status_code in (422, 502)
