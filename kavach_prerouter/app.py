@@ -167,7 +167,11 @@ def create_app() -> FastAPI:
         try:
             yield
         finally:
-            await sender.aclose()
+            try:
+                await sender.aclose()
+            finally:
+                if revocations is not None:
+                    revocations.close()
 
     app = FastAPI(lifespan=lifetime, docs_url=None, redoc_url=None, openapi_url=None)
 

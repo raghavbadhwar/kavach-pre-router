@@ -553,8 +553,16 @@ def _claim(values: dict, field: str, match: re.Match, date_order: str | None) ->
         _record(values, "currency", "INR")
 
 
+def _strip_side_data(segment: str) -> str:
+    if "<" in segment:
+        segment = MARKER.sub("", segment)
+    if "@" in segment:
+        segment = EMAIL.sub("", segment)
+    return SIDE_DATUM.sub("", segment)
+
+
 def _numeric_evidence(segment: str) -> bool:
-    content = SIDE_DATUM.sub("", EMAIL.sub("", MARKER.sub("", segment)))
+    content = _strip_side_data(segment)
     return bool(OTHER_NUMBER.search(content) or FOREIGN_CURRENCY.search(content) or "₹" in content)
 
 
@@ -601,6 +609,8 @@ def _extract_fact(
 
 def _normalize(text: str) -> str:
     value = unicodedata.normalize("NFC", text).translate(DIGITS)
+    if "." not in value:
+        return value
     value = re.sub(r"\b([ap])\.\s*m\.", r"\1m", value, flags=re.IGNORECASE)
     return re.sub(r"\bRs\.(?=\s*[0-9])", "Rs", value, flags=re.IGNORECASE)
 
@@ -706,7 +716,9 @@ def _is_header(segment: str, roles: list[tuple[str, re.Match]]) -> bool:
 
 
 def _private_conflict(segment: str, selected: list[re.Match], domain: str) -> bool:
-    stripped = CONTEXTUAL_ID.sub("", SIDE_DATUM.sub("", EMAIL.sub("", MARKER.sub("", segment))))
+    stripped = _strip_side_data(segment)
+    if "-" in stripped:
+        stripped = CONTEXTUAL_ID.sub("", stripped)
     has_value = _numeric_evidence(stripped) or SPELLED_QUANTITY.search(stripped)
     if selected:
         return bool(has_value or UNCERTAIN.search(stripped))
@@ -784,7 +796,8 @@ class Policy:
                     raise ReviewRequired
                 _record(values, "reference", value)
                 continue
-            segment = EMAIL.sub(lambda match: " " * len(match.group()), segment)
+            if "@" in segment:
+                segment = EMAIL.sub(lambda match: " " * len(match.group()), segment)
             clues = _role_cues(segment, domain)
             selected = [clue for field, clue in clues if field in required]
             annotation = ANNOTATION.match(segment) or PRIVATE_HEADING.match(segment)
