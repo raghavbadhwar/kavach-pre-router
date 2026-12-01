@@ -12,7 +12,7 @@ from starlette.responses import JSONResponse, StreamingResponse
 from starlette.types import ASGIApp, Receive, Scope as ASGIScope, Send
 
 from . import documents, protocol, qualification, verified_stream
-from .admission import Admission, AdmissionMiddleware
+from .admission import Admission, AdmissionMiddleware, SLOT_DIRECTORY_ENV
 from .adviser import advise
 from .errors import GatewayError
 from .task_result import projected_answer, verified_reply
@@ -150,9 +150,11 @@ def create_app() -> FastAPI:
             Path(os.getenv("KAVACH_REVIEW_DB", str(vault.path.with_suffix(".reviews.sqlite")))),
             vault.review_key(), int(os.getenv("KAVACH_REVIEW_TTL_SECONDS", "900")),
         )
+    slot_directory = os.getenv(SLOT_DIRECTORY_ENV)
     admission = Admission(
         max_in_flight=int(os.getenv("KAVACH_MAX_IN_FLIGHT", "16")),
         workers=int(os.getenv("KAVACH_BLOCKING_WORKERS", "4")),
+        shared_slots=Path(slot_directory) if slot_directory else None,
     )
     sender = Sender(
         os.getenv("KAVACH_LOCAL_URL", "http://127.0.0.1:3917"),
