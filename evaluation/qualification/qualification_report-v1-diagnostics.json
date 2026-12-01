@@ -1,0 +1,20 @@
+{
+  "retired_holdout": "holdout-retired-v1.json",
+  "retired_holdout_sha256": "8c7d5d6bbcce3f59f55d1860cb7e23a7e85928359c381ca6065a72ecfd544ea9",
+  "qualified_candidate_v1_commit": "6b69ea22f2b3c3fb9f5f9a7161d7abcc8515f50b",
+  "evaluation": "Counted the first ReviewRequired site by replaying the original 600 task labels through the exact frozen standalone parser. These held outcomes agreed with the frozen HTTP fixture replay. A task can have further reasons after the first rejection.",
+  "first_rejection_by_eligibility": {
+    "unresolved_background": {"eligible": 323, "ineligible": 88, "candidate_source_line": 429},
+    "required_cue_value_syntax": {"eligible": 90, "ineligible": 26, "candidate_source_line": 346},
+    "numeric_prefix_before_first_cue": {"eligible": 19, "ineligible": 8, "candidate_source_line": 437},
+    "whole_document_risk_gate": {"eligible": 16, "ineligible": 28, "candidate_source_line": 412},
+    "conflicting_extracted_values": {"eligible": 2, "ineligible": 0, "candidate_source_line": 314}
+  },
+  "score_interpretation": {
+    "prior_outcome_reference": "qualification_report-v1.json",
+    "prior_ceiling": 85,
+    "current_privacy_status": "untested",
+    "current_ceiling_without_automatic_dispatch": 75,
+    "reason": "Zero requests cannot establish critical privacy on automatically dispatched content. No retention denominator exists. The original recorded outcome remains intact."
+  }
+}
