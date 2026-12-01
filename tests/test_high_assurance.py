@@ -3,16 +3,15 @@
 import base64
 import hashlib
 import json
-import shutil
-import sqlite3
-from contextlib import closing
+import subprocess
+import sys
 
 import httpx
 
 from evaluation.harness import gateway
 from evaluation.synthetic_provider import fixture_provider
 from kavach_prerouter.revocations import Revocations
-from kavach_prerouter.security import Scope, Vault, issue_token
+from kavach_prerouter.security import Scope, authenticate, issue_token
 
 
 MODEL = "kavach-echo"
@@ -131,38 +130,87 @@ def test_review_persists_after_restart_and_binds_wire_scope_and_actor(tmp_path):
             assert len(local.requests) == 1
 
 
+def operator(*arguments):
+    result = subprocess.run(
+        [sys.executable, "-m", "kavach_prerouter.operator", *(str(arg) for arg in arguments)],
+        capture_output=True, text=True, timeout=30,
+    )
+    assert result.returncode == 0, result.stderr
+    return json.loads(result.stdout)
+
+
 def test_old_review_snapshot_cannot_repeat_after_storage_rotation(tmp_path):
     ledger = Revocations.initialize(tmp_path / "revocations.sqlite")
+    old_key = tmp_path / "storage.key"
+    new_key = tmp_path / "new.key"
+    live_vault = tmp_path / "vault.db"
     reviews = tmp_path / "vault.reviews.sqlite"
-    snapshot = tmp_path / "old-review.sqlite"
+    vault_snapshot = tmp_path / "old-vault.sqlite"
+    review_snapshot = tmp_path / "old-review.sqlite"
+    recovered_vault = tmp_path / "recovered.db"
+    recovered_reviews = tmp_path / "recovered.reviews.sqlite"
     with fixture_provider() as local:
         with gateway(tmp_path, local, extra_env=config(ledger)) as (url, key, _), httpx.Client(
             base_url=url, trust_env=False
         ) as api:
             submitter = headers(key, ledger, "submitter", "submit")
-            reviewer = headers(key, ledger, "reviewer", "review")
+            reviewer = headers(key, ledger, "reviewer", "review", "reveal")
+            withdrawn = headers(key, ledger, "withdrawn", "review", "reveal")
             base = "/internal/v1/reviews/" + chat(api, submitter, UNKNOWN).json()["review_id"]
             held = "/internal/v1/reviews/" + chat(api, submitter, UNKNOWN).json()["review_id"]
             confirmation, wire = stage_and_approve(api, base, reviewer)
-            with closing(sqlite3.connect(reviews)) as source, closing(sqlite3.connect(snapshot)) as target:
-                source.backup(target)
-            snapshot.chmod(0o600)
+            backup = operator(
+                "vault-backup", "--db", live_vault, "--storage-key", old_key,
+                "--revocations", ledger.path, "--backup", vault_snapshot, "--reviews", reviews,
+                "--review-backup", review_snapshot,
+            )
+            assert backup["review_rows"] == 2
             assert api.post(base + "/dispatch", headers=submitter, json=confirmation).status_code == 200
             assert local.requests[-1]["body"] == wire
 
-        storage_key = tmp_path / "storage.key"
-        Vault(tmp_path / "vault.db", bytes.fromhex(storage_key.read_text().strip()),
-              revocations=ledger).rotate_key(b"b" * 32)
-        storage_key.write_text((b"b" * 32).hex() + "\n")
-        shutil.copyfile(snapshot, reviews)
-        with gateway(tmp_path, local, extra_env=config(ledger)) as (url, _, _), httpx.Client(
+        revoked_actor = authenticate(key, withdrawn["Authorization"], ledger)
+        ledger.revoke(revoked_actor.jti)
+        operator("keygen", "--output", new_key)
+        operator("vault-rotate", "--db", live_vault, "--storage-key", old_key,
+                 "--revocations", ledger.path, "--new-key", new_key)
+        assert operator("vault-verify", "--db", live_vault, "--storage-key", new_key,
+                        "--revocations", ledger.path, "--reviews", reviews)["review_rows"] == 2
+        restored = operator(
+            "vault-restore", "--db", recovered_vault, "--storage-key", new_key,
+            "--revocations", ledger.path, "--backup", vault_snapshot, "--backup-key", old_key,
+            "--reviews", recovered_reviews, "--review-backup", review_snapshot,
+        )
+        assert restored["review_rows"] == 2
+        restored_config = config(ledger, KAVACH_DB=str(recovered_vault),
+                                 KAVACH_REVIEW_DB=str(recovered_reviews),
+                                 KAVACH_STORAGE_KEY_FILE=str(new_key))
+        with gateway(tmp_path, local, extra_env=restored_config) as (url, _, _), httpx.Client(
             base_url=url, trust_env=False
         ) as api:
-            assert api.get(held, headers=reviewer).json()["state"] == "held"
+            readback = api.get(held, headers=reviewer).json()
+            assert readback["state"] == "held" and readback["source"]["text"] == UNKNOWN
+            assert api.get(held, headers=withdrawn).status_code == 401
             assert api.get(base, headers=reviewer).json()["state"] == "approved"
             spent = api.post(base + "/dispatch", headers=submitter, json=confirmation)
             assert spent.status_code == 409 and spent.json()["error"]["code"] == "approval_spent"
             assert len(local.requests) == 1
+
+
+def test_revoked_reviewer_cannot_dispatch_an_already_approved_review(tmp_path):
+    ledger = Revocations.initialize(tmp_path / "revocations.sqlite")
+    with fixture_provider() as local:
+        with gateway(tmp_path, local, extra_env=config(ledger)) as (url, key, _), httpx.Client(
+            base_url=url, trust_env=False
+        ) as api:
+            submit = headers(key, ledger, "submitter", "submit")
+            review = headers(key, ledger, "reviewer", "review")
+            base = "/internal/v1/reviews/" + chat(api, submit, UNKNOWN).json()["review_id"]
+            confirmation, _ = stage_and_approve(api, base, review)
+            actor = authenticate(key, review["Authorization"], ledger)
+            ledger.revoke(actor.jti)
+            response = api.post(base + "/dispatch", headers=submit, json=confirmation)
+            assert response.status_code == 401 and response.json()["error"]["code"] == "credential_revoked"
+            assert not local.requests
 
 
 def test_qualified_files_require_current_policy_and_reveal(tmp_path):
@@ -195,3 +243,48 @@ def test_qualified_files_require_current_policy_and_reveal(tmp_path):
             refused = api.post("/v1/chat/completions", headers=submit, json=source)
             assert refused.status_code == 404, refused.json()
             assert len(local.requests) == 2
+
+
+def test_reviewed_file_uses_the_exact_approved_multipart_bytes(tmp_path):
+    ledger = Revocations.initialize(tmp_path / "revocations.sqlite")
+    with fixture_provider() as local:
+        with gateway(tmp_path, local, extra_env=config(ledger)) as (url, key, _), httpx.Client(
+            base_url=url, trust_env=False
+        ) as api:
+            submit = headers(key, ledger, "submitter", "submit")
+            reviewer = headers(key, ledger, "reviewer", "review")
+            held = api.post("/v1/files", headers=submit, data={"purpose": "user_data"},
+                            files={"file": ("ambiguous.txt", UNKNOWN, "text/plain")})
+            assert held.status_code == 202 and not local.requests
+            base = "/internal/v1/reviews/" + held.json()["review_id"]
+            assert "source" not in api.get(base, headers=reviewer).json()
+            confirmation, wire = stage_and_approve(api, base, reviewer)
+            assert b"document.txt" in wire and UNKNOWN.encode() not in wire
+            sent = api.post(base + "/dispatch", headers=submit, json=confirmation)
+            assert sent.status_code == 200, sent.json()
+            assert local.requests[-1]["body"] == wire
+            reveal = headers(key, ledger, "submitter", "reveal")
+            file_id = sent.json()["id"]
+            assert api.get(f"/v1/files/{file_id}/content", headers=reveal).text == UNKNOWN
+
+
+def test_only_a_signed_reveal_scope_restores_explicit_reference(tmp_path):
+    ledger = Revocations.initialize(tmp_path / "revocations.sqlite")
+    contact = "qualification.reference@example.invalid"
+    source = f"Proposed payment: INR 1200. Reference: {contact}."
+    with fixture_provider() as local:
+        with gateway(tmp_path, local, extra_env=config(ledger)) as (url, key, _), httpx.Client(
+            base_url=url, trust_env=False
+        ) as api:
+            submit = headers(key, ledger, "submitter", "submit")
+            reveal = headers(key, ledger, "submitter", "submit", "reveal")
+            ordinary = chat(api, submit, source)
+            assert ordinary.status_code == 200, ordinary.json()
+            token = projected(local)["reference"]
+            assert token.startswith("<KAVACH_") and contact.encode() not in local.requests[-1]["body"]
+            assert token in ordinary.json()["choices"][0]["message"]["content"]
+            rehydrated = chat(api, reveal, source)
+            assert rehydrated.status_code == 200
+            assert contact in rehydrated.json()["choices"][0]["message"]["content"]
+            counterfeit = chat(api, submit, f"Proposed payment: INR 1200. Reference: {token}.")
+            assert counterfeit.status_code == 422 and len(local.requests) == 2
