@@ -85,6 +85,8 @@ def value_forms(key, value):
             return [str(value)]
         return [
             value.isoformat(), value.strftime("%d/%m/%Y"), value.strftime("%d %B %Y"),
+            value.strftime("%B %d, %Y"),
+            f"{value.day} {value.strftime('%B')} {value.year}",
             f"{value.day} {HINDI_MONTHS[value.month - 1]} {value.year}",
         ]
     return [str(value)]
