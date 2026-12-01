@@ -4,6 +4,8 @@ This topology runs the same gateway application in four loopback Uvicorn process
 
 Use the exact verified runtime bundle and authenticate the matching HAProxy kit with its signed manifest, Debian Release and package indexes. Check `SHA256SUMS` before extracting the three pinned `.deb` files into a private directory with `dpkg-deb -x`. The kit includes exact corresponding sources and redistribution notices. The supervisor checks the native executable and library hashes independently and loads copies in a private directory. Other native libraries are supplied by the supported Debian host.
 
+The configuration uses literal loopback addresses, disables HAProxy's internal HTTP client's resolver, and declares an empty default resolver section. This prevents the separate native startup resolver from reading the host's DNS configuration.
+
 ```sh
 export KAVACH_BLOCKING_WORKERS=1
 export KAVACH_MAX_IN_FLIGHT=16

@@ -52,6 +52,7 @@ def proxy_config(port, workers):
     return f"""global
   nbthread 1
   maxconn 512
+  httpclient.resolvers.disabled on
   stats socket unix@proxy.stats mode 600 level user
 
 defaults
@@ -67,7 +68,10 @@ frontend authenticated_gateway
 
 backend workers
   balance leastconn
-{servers}"""
+{servers}
+# Reserve the default section without nameservers so startup never loads resolv.conf.
+resolvers default
+"""
 
 
 def launch_worker(environment):

@@ -15,6 +15,14 @@ from kavach_prerouter.revocations import Revocations
 from kavach_prerouter.security import Scope, issue_token
 
 
+def test_proxy_configuration_disables_implicit_httpclient_dns():
+    from evaluation.qualification.leastconn import proxy_config
+
+    config = proxy_config(3916, [3917, 3918, 3919, 3920])
+    assert "  httpclient.resolvers.disabled on" in config.splitlines()
+    assert config.splitlines()[-1] == "resolvers default"
+
+
 def test_unverified_proxy_binary_is_rejected_before_children_start(tmp_path):
     from evaluation.qualification.leastconn import stage_runtime
 
