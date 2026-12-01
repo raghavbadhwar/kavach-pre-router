@@ -67,7 +67,7 @@ def service(command, cwd, env, url, ready_path, log):
 
 
 @contextlib.contextmanager
-def gateway(directory, provider, external=None, *, ttl=1800):
+def gateway(directory, provider, external=None, *, ttl=1800, extra_env=None):
     key = create_keys(directory)
     port = unused_port()
     url = f"http://127.0.0.1:{port}"
@@ -79,12 +79,15 @@ def gateway(directory, provider, external=None, *, ttl=1800):
         "KAVACH_LOCAL_URL": provider.url,
         "KAVACH_TTL_SECONDS": str(ttl),
         "KAVACH_MODELS": "kavach-echo",
+        "KAVACH_PROFILE": "structural",
         "KAVACH_OLLAMA_URL": provider.url,
         "KAVACH_DECIDER_URL": provider.url,
     }
     env.pop("KAVACH_SYNTHETIC_EXTERNAL_URL", None)
     if external:
         env["KAVACH_SYNTHETIC_EXTERNAL_URL"] = external.url
+    if extra_env:
+        env.update(extra_env)
     with service([sys.executable, "-m", "kavach_prerouter", "--port", str(port)],
                  ROOT, env, url, "/readyz", directory / "gateway.log") as process:
         yield url, key, process.pid
