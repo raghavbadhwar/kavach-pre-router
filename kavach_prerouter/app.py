@@ -19,6 +19,7 @@ from .policy import Policy, ReviewRequired
 from .review import ReviewQueue
 from .revocations import Revocations
 from .security import Sender, Vault, assert_active, authenticate, require_capability
+from .stream_resources import ProviderStreamingResponse, close_provider
 
 MAX_JSON_BYTES = 2_000_000
 SAFE_MODEL = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,100}\Z")
@@ -187,9 +188,9 @@ def create_app() -> FastAPI:
                     await admission.offload(assert_active, scope)
                 return await admission.offload(protocol.restore_response, path, safe_json(response), restore)
             finally:
-                await response.aclose()
+                await close_provider(response)
         if not response.headers.get("content-type", "").lower().startswith("text/event-stream"):
-            await response.aclose()
+            await close_provider(response)
             raise GatewayError(502, "invalid_provider_stream")
 
         async def events():
@@ -201,11 +202,7 @@ def create_app() -> FastAPI:
             except Exception:
                 body = json.dumps(error_body("invalid_provider_stream"), separators=(",", ":"))
                 yield f"event: error\ndata: {body}\n\n".encode("utf-8")
-            finally:
-                await response.aclose()
-
-        return StreamingResponse(events(), media_type="text/event-stream",
-                                 headers={"Cache-Control": "no-store"})
+        return ProviderStreamingResponse(events(), response)
 
     def file_binding(scope):
         return qualification.file_qualification(scope, policy.version, sender.destination("local"))
@@ -247,8 +244,9 @@ def create_app() -> FastAPI:
 
         async def events():
             try:
-                for frame in frames:
-                    await admission.offload(assert_active, scope)
+                async for frame in verified_stream.active_frames(
+                    frames, lambda: admission.offload(assert_active, scope),
+                ):
                     yield frame
             except GatewayError as error:
                 body = json.dumps(error_body(error.code), separators=(",", ":"))

@@ -59,3 +59,10 @@ def frames(path, verified_reply):
         return tuple(renderer(verified_reply))
     except (KeyError, StopIteration, TypeError, ValueError):
         raise GatewayError(502, "invalid_verified_stream") from None
+
+
+async def active_frames(prepared, check_active):
+    """Recheck the live authority before delivering every buffered frame."""
+    for frame in prepared:
+        await check_active()
+        yield frame
