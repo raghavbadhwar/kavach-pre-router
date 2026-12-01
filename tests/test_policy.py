@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 
 import pytest
 
@@ -64,6 +65,13 @@ def test_precise_scaled_rupees_preserve_amount_semantics():
     }
 
 
+def test_hindi_verb_does_not_match_an_uncertainty_word_suffix():
+    assert project(
+        "दाखिल किया गया 2028-03-15 को। The response due date is 2028-03-24.",
+        "legal", "deadline",
+    ) == {"filing_date": "2028-03-15", "deadline_date": "2028-03-24"}
+
+
 @pytest.mark.parametrize(("text", "domain", "task"), [
     ("Unrecognized subjective record. PAN 12345.", "banking", "affordability"),
     ("The monthly income is not ₹7000. Proposed payment: ₹1100.", "banking", "payment-summary"),
@@ -109,3 +117,20 @@ def test_version_tracks_effective_operator_policy(tmp_path, monkeypatch):
     path.write_text('{"schema_version":1,"enabled":{"banking":["module-private"]}}')
     with pytest.raises(ReviewRequired):
         Policy.from_env()
+
+
+def test_development_cases_have_expected_task_facts_and_review_outcomes():
+    corpus = Path(__file__).resolve().parents[1] / "evaluation/qualification/dev_cases.json"
+    cases = json.loads(corpus.read_text(encoding="utf-8"))
+    assert len(cases) == 300
+    assert len({case["case_id"] for case in cases}) == len(cases)
+    policy = Policy.from_env()
+    for case in cases:
+        for task in case["tasks"]:
+            if not task["safe_to_automate"]:
+                with pytest.raises(ReviewRequired):
+                    policy.project(case["text"], case["domain"], task["task"])
+                continue
+            result = policy.project(case["text"], case["domain"], task["task"])
+            assert json.loads(result) == task["required_fields"], case["case_id"]
+            assert all(fact["text"] not in result for fact in task["forbidden_facts"]), case["case_id"]

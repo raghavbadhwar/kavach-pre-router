@@ -52,7 +52,8 @@ ALIASES = {
     ),
     "deadline_date": (
         "deadline_date", "deadline date", "response deadline", "filing deadline",
-        "reply deadline", "response due", "reply due", "due date", "deadline", "due by",
+        "reply deadline", "response due date", "reply due date", "response due", "reply due",
+        "due date", "deadline", "due by",
         "answer is due", "respond by", "must respond by", "अंतिम_तिथि", "अंतिम तिथि",
         "अंतिम तारीख", "आखिरी तारीख", "जवाब देने की अंतिम तिथि", "जवाब की आखिरी तारीख",
         "उत्तर की अंतिम तिथि", "अंतिम समयसीमा",
@@ -131,11 +132,11 @@ INSTRUCTIONS = re.compile(
     re.IGNORECASE | re.DOTALL,
 )
 UNCERTAIN = re.compile(
-    r"(?<!\w)(?:not|never|no longer|or|maybe|perhaps|around|approximately|roughly|about|"
+    r"(?<![\w\u0900-\u0963])(?:not|never|no longer|or|maybe|perhaps|around|approximately|roughly|about|"
     r"estimate[d]?|tentative(?:ly)?|pending|unconfirmed|unknown|unverified|alleged(?:ly)?|"
     r"unless|if|superseded|cancelled|canceled|tbd|alternatively|instead|today|tomorrow|yesterday|"
     r"next\s+(?:week|month|year|monday|tuesday|wednesday|thursday|friday|saturday|sunday)|"
-    r"नहीं|या|लगभग|शायद|अनुमानित|अस्थायी|अपुष्ट|रद्द|अगर)(?!\w)",
+    r"नहीं|या|लगभग|शायद|अनुमानित|अस्थायी|अपुष्ट|रद्द|अगर)(?![\w\u0900-\u0963])",
     re.IGNORECASE,
 )
 FOREIGN_CURRENCY = re.compile(
@@ -161,7 +162,7 @@ BOILERPLATE = re.compile(
     re.IGNORECASE,
 )
 OTHER_NUMBER = re.compile(r"\d")
-PARSER_VERSION = 1
+PARSER_VERSION = 2
 
 
 def _cue_pattern(domain: str) -> re.Pattern:
@@ -171,7 +172,7 @@ def _cue_pattern(domain: str) -> re.Pattern:
         key=lambda item: (-len(item[0]), item[0]),
     )
     fields_by_alias = "|".join(re.escape(alias) for alias, _ in variants)
-    return re.compile(r"(?<!\w)(?:" + fields_by_alias + r")(?!\w)", re.IGNORECASE)
+    return re.compile(r"(?<![\w\u0900-\u0963])(?:" + fields_by_alias + r")(?![\w\u0900-\u0963])", re.IGNORECASE)
 
 
 CUES = {domain: _cue_pattern(domain) for domain, _ in TASKS}
