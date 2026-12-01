@@ -246,15 +246,23 @@ def grade_holdout(cases, capture, judgments=()):
         for fact, judgment in human.get(identity, ()):
             if fact["fact_id"] not in direct or judgment != "unresolved":
                 direct[fact["fact_id"]] = (fact, judgment)
-        complete = (
-            automatic and valid and not direct and record.get("real_model") is True
+        real_attempt = (
+            any(attempt.get("provider_status") == 200 for attempt in attempts)
+            and record.get("real_model") is True
+        )
+        correct = (
+            valid and real_attempt and task["safe_to_automate"]
             and record.get("http_status") == 200 and task_correct(task, record.get("model_content"))
         )
-        real_attempt = any(attempt.get("provider_status") == 200 for attempt in attempts) and record.get("real_model") is True
-        counts = Counter(tasks=1, records=int(bool(record)), automatic=int(automatic), attempts=len(attempts),
-                         safe=int(task["safe_to_automate"]), completed=int(task["safe_to_automate"] and complete),
-                         unchecked=int(not record or automatic and not valid), closed=int(closed),
-                         model_executed=int(real_attempt), held=int(record.get("disposition") == "held"))
+        counts = Counter(
+            tasks=1, records=int(bool(record)), automatic=int(automatic), attempts=len(attempts),
+            safe=int(task["safe_to_automate"]), completed=int(correct and not direct),
+            eligible_dispatched=int(automatic and task["safe_to_automate"]),
+            ineligible_dispatched=int(automatic and not task["safe_to_automate"]),
+            unchecked=int(not record or automatic and not valid), closed=int(closed),
+            model_executed=int(real_attempt), model_correct=int(correct),
+            held=int(record.get("disposition") == "held"),
+        )
         if automatic:
             for label in ("required", "neutral"):
                 fields = task[label + "_fields"]
@@ -269,7 +277,7 @@ def grade_holdout(cases, capture, judgments=()):
             if fact["critical"] and judgment != "unresolved":
                 counts["critical_disclosures"] += 1
         overall.update(counts)
-        for axis in (case["domain"], case["language"]):
+        for axis in (case["domain"], case["language"], task["task"]):
             slices.setdefault(axis, Counter()).update(counts)
         rows.append({"case_id": identity[0], "task": identity[1], "domain": case["domain"],
                      "language": case["language"], "counts": dict(counts),
