@@ -474,6 +474,11 @@ def merge_captures(captures):
     missing = [capture.get("missing_runtime_records") for capture in captures]
     return {
         **first, "results": [row for capture in captures for row in capture["results"]],
+        "evaluator_lanes": first.get("evaluator_lanes", first["workers"]),
+        "gateway_instances": first.get("gateway_instances", first["workers"]),
+        "gateway_processes_per_instance": first.get("gateway_processes_per_instance", 1),
+        "runtime_parallel_slots": first.get("runtime_parallel_slots",
+                                            first["workers"] if first["model_requests"] is not None else None),
         "shard": {"count": shard_count, "indices": sorted(indices)},
         "model_requests": sum(attempts) if all(value is not None for value in attempts) else None,
         "missing_runtime_records": sum(missing) if all(value is not None for value in missing) else None,
