@@ -222,3 +222,7 @@ bash /workspace/scratch/kavach-load-operations/v7c_formal.sh \
   "$stage/venv/bin/python" "$stage/extracted/assets/deployment.json" \
   "$stage/proxy-root" "$stage/extracted/wheelhouse"
 ```
+
+### Eighth selected build
+
+V8 `b8d26f681d39b0ad5a210e2c7872a6aaf6c48d30` fixes whole-source reuse restrictions, consent and document-scope precedence and grounded appointment length. The exact signed archive is `675c79cc1c86c4937890738d7df257c3479e8ee80cb675e25e2e4083c8f661bf`. The workspace's consolidated progress, ownership and exact resume commands are in `/workspace/shared/kavach-qualification/RESUME.md`. The independent sealed fixture, 30-minute run and matched actual model comparison are pending at this checkpoint.
