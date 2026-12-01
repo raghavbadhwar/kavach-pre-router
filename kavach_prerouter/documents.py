@@ -172,7 +172,7 @@ def _pdf_worker():
 
 
 def _protect_document(suffix, text, vault, scope):
-    required = set()
+    required = set(structural_packs.required_values(text))
     if suffix == ".csv":
         rows = csv.reader(io.StringIO(text, newline=""), strict=True)
         columns = [index for index, label in enumerate(next(rows, ())) if structural_packs.protected_field(label)]
