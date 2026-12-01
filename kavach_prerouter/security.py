@@ -10,6 +10,7 @@ import sqlite3
 import time
 from contextlib import closing, contextmanager
 from dataclasses import dataclass, field
+from http.cookiejar import CookieJar, DefaultCookiePolicy
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -256,9 +257,9 @@ class Vault:
             return text
 
         parts, offset = [], 0
-        now = _now()
         with self._connection() as connection:
             connection.execute("BEGIN IMMEDIATE")
+            now = _now()
             connection.execute("DELETE FROM entries WHERE expires <= ?", (now,))
             for span in spans:
                 value = text[span.start:span.end].encode("utf-8")
@@ -318,15 +319,21 @@ def _loopback_origin(url: str | None) -> str | None:
                 or parts.path not in ("", "/") or "?" in url or "#" in url):
             raise ValueError
         address = ipaddress.ip_address(parts.hostname)
-        if not address.is_loopback or address.scope_id if isinstance(address, ipaddress.IPv6Address) else not address.is_loopback:
+        if not address.is_loopback or getattr(address, "scope_id", None) is not None:
             raise ValueError
         if parts.port == 0:
             raise ValueError
         host = f"[{address}]" if isinstance(address, ipaddress.IPv6Address) else str(address)
-        port = f":{parts.port}" if parts.port is not None else ""
+        default_port = 443 if parts.scheme == "https" else 80
+        port = f":{parts.port}" if parts.port not in (None, default_port) else ""
         return f"{parts.scheme}://{host}{port}"
     except ValueError:
         raise GatewayError(500, "invalid_provider_origin") from None
+
+
+class _RejectProviderCookies(DefaultCookiePolicy):
+    def set_ok(self, cookie, request):
+        return False
 
 
 class Sender:
@@ -342,7 +349,12 @@ class Sender:
             "local-decider": _loopback_origin(decider_url),
             "synthetic-external": _loopback_origin(external_url),
         }
-        self._client = httpx.AsyncClient(trust_env=False, follow_redirects=False, timeout=15.0)
+        external = self._origins["synthetic-external"]
+        if external is not None and any(origin == external for backend, origin in self._origins.items()
+                                        if backend != "synthetic-external"):
+            raise GatewayError(500, "invalid_provider_origin")
+        self._client = httpx.AsyncClient(trust_env=False, follow_redirects=False, timeout=15.0,
+                                         cookies=CookieJar(policy=_RejectProviderCookies()))
 
     async def request(self, scope: Scope, method: str, path: str, *, json=None,
                       files=None, data=None, stream: bool = False, backend: str = "local") -> httpx.Response:

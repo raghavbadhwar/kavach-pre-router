@@ -12,6 +12,7 @@ import pytest
 
 from evaluation.maskflow_smoke import synthetic_identifiers
 from kavach_prerouter import security
+from kavach_prerouter.adviser import EXTERNAL_DECIDER_MODEL, QUESTIONS
 from kavach_prerouter.errors import GatewayError
 from kavach_prerouter.security import Scope, Sender, Vault, authenticate, issue_token
 
@@ -110,7 +111,7 @@ def test_expiry_denies_restoration_and_rebinding_uses_new_token(tmp_path, monkey
 
 
 @contextmanager
-def listener(*, redirect=None):
+def listener(*, redirect=None, cookies=None):
     attempts = []
 
     class Provider(BaseHTTPRequestHandler):
@@ -120,6 +121,9 @@ def listener(*, redirect=None):
             self.send_response(307 if redirect else 200)
             if redirect:
                 self.send_header("Location", redirect)
+            if cookies is not None:
+                cookies.append(self.headers.get("Cookie"))
+                self.send_header("Set-Cookie", "provider-session=synthetic-local-session; Path=/")
             self.end_headers()
             self.wfile.write(b"{}")
 
@@ -166,3 +170,51 @@ def test_denied_scope_and_redirect_never_reach_the_second_listener():
 def test_sender_rejects_unconfigured_origin_shapes(origin):
     with pytest.raises(GatewayError):
         Sender(origin)
+
+
+def test_local_and_simulated_external_addresses_must_be_distinct():
+    with pytest.raises(GatewayError):
+        Sender("http://127.0.0.1:9000", external_url="http://127.0.0.1:9000/")
+
+
+def test_provider_cookies_are_not_reused_across_request_scopes():
+    async def check(local):
+        sender = Sender(local)
+        try:
+            for scope in (ALICE, BOB):
+                await sender.request(scope, "POST", "/v1/chat/completions", json={})
+        finally:
+            await sender.aclose()
+
+    cookies = []
+    with listener(cookies=cookies) as (local, _):
+        asyncio.run(check(local))
+    assert cookies == [None, None]
+
+
+def test_only_closed_synthetic_projection_reaches_external_listener():
+    projection = {"evidence": [{"id": "E1", "status": "exception", "unit": "rupees"}],
+                  "issueCount": 1, "omitted": 0}
+    permitted = {"model": EXTERNAL_DECIDER_MODEL, "state": projection, "questions": QUESTIONS}
+    unchecked = {**permitted, "state": {**projection, "reviewer": "owner@example.invalid"}}
+
+    async def check(local, external):
+        sender = Sender(local, external_url=external)
+        try:
+            for _ in range(2):
+                with pytest.raises(GatewayError):
+                    await sender.request(ALICE, "POST", "/v1/chat/completions", json={})
+            for scope, payload in ((replace(CLOUD, synthetic=False), permitted), (CLOUD, unchecked)):
+                with pytest.raises(GatewayError):
+                    await sender.request(scope, "POST", "/v1/decisions", backend="synthetic-external", json=payload)
+            response = await sender.request(CLOUD, "POST", "/v1/decisions", backend="synthetic-external", json=permitted)
+            assert response.status_code == 200
+        finally:
+            await sender.aclose()
+
+    with listener() as (external, external_attempts):
+        with listener() as (unavailable_local, local_attempts):
+            pass
+        asyncio.run(check(unavailable_local, external))
+    assert local_attempts == []
+    assert [(path, json.loads(body)) for path, body in external_attempts] == [("/v1/decisions", permitted)]
