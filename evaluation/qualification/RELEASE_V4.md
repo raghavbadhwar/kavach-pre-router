@@ -2,7 +2,7 @@
 
 The gateway product is frozen at `9a8e1af5ebfa59b6ee1c13edaaa5d9185faf3d64`. The workbench adapter and tender rules are frozen at `c188d5b3eb3ac58703379090db95da0cfd6768ed`. This record covers the Linux x86_64, CPython 3.12 release with synthetic data.
 
-**Official result: 99.60/100, below target.** All four blockers and 49 checklist observations passed. The 30-minute added p95 of 55.628 ms exceeded the mandatory 50 ms limit. The official score report has SHA-256 `ff7fcf8e0a477f4786f9e9fa6d68e126dc4a1587e5b5b1e4f4cdcc1fa0de1f78`. Its operational input has SHA-256 `b176f153caed23cca799de1a66b6c2cc3a7be66129e0dd39d5ce22b4321fe3b8`. [Full rubric](scorecard.md)
+**99.60/100, below target.** All four blockers and 49 checklist observations passed. The 30-minute added p95 of 55.628 ms exceeded the mandatory 50 ms limit. The official score report has SHA-256 `ff7fcf8e0a477f4786f9e9fa6d68e126dc4a1587e5b5b1e4f4cdcc1fa0de1f78`. Its operational input has SHA-256 `b176f153caed23cca799de1a66b6c2cc3a7be66129e0dd39d5ce22b4321fe3b8`. [Official result](qualification_report-v4-final.json) · [Full rubric](scorecard.md)
 
 ## Fresh checkout and first request
 
