@@ -716,7 +716,11 @@ def _embedded_assertion(segment, domain, required):
     if ":" not in segment and "：" not in segment:
         return False
     for colon in ATTRIBUTION_COLON.finditer(segment):
-        if OPERATIVE_HEADING.fullmatch(segment[:colon.start()].strip()):
+        heading = segment[:colon.start()].strip()
+        if OPERATIVE_HEADING.fullmatch(heading):
+            continue
+        if (domain == "personal" and event_facts.affirmed_heading(heading)
+                and event_facts.literals_in_event(segment, DATE_VALUE, TIME_VALUE, DURATION, referred=None)):
             continue
         body = segment[colon.end():].strip()
         if _numeric_evidence(body) and (

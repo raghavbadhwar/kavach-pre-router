@@ -229,6 +229,10 @@ def referred_role(segment: str) -> str | None:
     return None
 
 
+def affirmed_heading(heading: str) -> bool:
+    return _AFFIRMED_SOURCE.fullmatch(heading + ": ") is not None
+
+
 def unbound_role(role: str, prefix: str, *, continued: bool) -> bool:
     """Generic predicates require an event subject or its adjacent context."""
     actor = prefix.strip()

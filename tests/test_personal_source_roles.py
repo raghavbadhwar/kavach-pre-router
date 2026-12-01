@@ -91,6 +91,8 @@ HELD_SOURCES = (
     "- **Appointment date:** 2032-04-19\n- **Start time:** 07:20\n- **Start time:** unconfirmed",
     "Appointment date: 2032-04-19. Booking final है और तय visit 07:20 पर check-in पूरा होते ही शुरू होगी।",
     "Appointment date: 2032-04-19. The visit on the accepted booking would commence at 07:20 if cleared.",
+    "Confirmed agenda: A visitor merely says the appointment begins on 2032-04-19 at 07:20.",
+    "Confirmed agenda: A greeting. A copied recorder note: the appointment begins on 2032-04-19 at 07:20.",
 )
 
 
