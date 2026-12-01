@@ -9,11 +9,22 @@ DAY, CLOCK, LENGTH = "\x02", "\x03", "\x04"
 EVENT_NAME = r"(?:appointment|consultation|visit|reservation|session|meeting|slot|मुलाकात|अपॉइंटमेंट|भेंट|सत्र|वार्ता|बैठक|कार्यक्रम)"
 _CONFIRMED = r"(?:confirmed|agreed|scheduled|fixed|assigned|current)"
 SUBJECT = rf"(?:(?:the|my|our|your|this|actual|{_CONFIRMED}|यह|इस|मेरी|मेरा|हमारी|तय)\s+){{0,3}}{EVENT_NAME}"
+_SOURCE_EN = (
+    r"(?:confirmed|verified|signed|issued|approved|accepted|current|final)\s+"
+    r"(?:appointment\s+)?(?:calendar|booking|agenda|confirmation|timetable|schedule|"
+    r"invitation|notice|record|reservation)"
+)
+_SOURCE_HI = (
+    r"(?:पुष्ट|पक्की|पक्का|सत्यापित|अंतिम|हस्ताक्षरित|स्वीकृत)\s+"
+    r"(?:समय[- ]सारणी|कार्यक्रम|बुकिंग|प्रविष्टि|नियुक्ति[- ]पत्र|सूचना|पर्ची)"
+)
 _WORD = r"[^\W\d_][^\W\d_\u0900-\u097f]*|[\u0900-\u097f]+"
-_ENCOUNTER = rf"{SUBJECT}(?:\s+with(?:\s+(?:{_WORD})){{1,4}})?"
+_ENCOUNTER = rf"{SUBJECT}(?:\s+with(?:\s+(?:{_WORD})){{1,4}}|\s+(?:on|in|from)\s+the\s+{_SOURCE_EN})?"
 _VENUE = rf"(?:\s*,\s*(?:at|in)\s+(?:the\s+)?(?:(?:{_WORD})\s+){{0,4}}(?:clinic|office|centre|center|site|studio|hall))?"
-_EN_STATE = r"(?:is\s+(?:confirmed|booked|scheduled|set|fixed|arranged|agreed)|(?:confirmed|booked|scheduled|set)|is|will\s+(?:start|begin|take place)|starts?|begins?|takes place)"
-_HI_STATE = r"(?:(?:तय|निश्चित|निर्धारित|पक्की|पक्का)\s+(?:है|हुई|हुआ)|(?:शुरू|आरंभ|प्रारंभ)\s+(?:होगी|होगा|है|होती है|होता है)|(?:होगी|होगा|है))"
+_STARTS_EN = r"(?:(?:will\s+)?(?:get(?:s)?\s+under\s?way|take(?:s)?\s+place)|(?:will\s+)?(?:starts?|begins?|commences?))"
+_EN_STATE = rf"(?:is(?:\s+(?:confirmed|booked|scheduled|set|fixed|arranged|agreed))?|confirmed|booked|scheduled|set|{_STARTS_EN})"
+_STARTS_HI = r"(?:शुरू|आरंभ|प्रारंभ)\s+(?:होगी|होगा|है|होती है|होता है|करेंगे)"
+_HI_STATE = rf"(?:(?:तय|निश्चित|निर्धारित|पक्की|पक्का)\s+(?:है|हुई|हुआ)|{_STARTS_HI}|(?:होगी|होगा|है))"
 _AT_CLOCK = rf"(?:(?:at|from|को|पर)\s+)?{CLOCK}(?:\s+(?:local time|बजे))?"
 _ON_DAY = rf"(?:(?:on|for)\s+)?{DAY}(?:\s+को)?"
 _DATE_AND_TIME = rf"{_ON_DAY}(?:\s*,\s*|\s+|(?<={DAY})[Tt](?={CLOCK})){_AT_CLOCK}"
@@ -23,19 +34,12 @@ _LENGTH = (
     rf"|for\s+(?:a\s+duration\s+of\s+)?|की\s+अवधि\s+){LENGTH}(?:\s+है)?"
     rf"|\s+with\s+(?:a\s+)?{LENGTH}\s+duration)?"
 )
-_SOURCE_EN = (
-    r"(?:confirmed|verified|signed|issued|approved|current|final)\s+"
-    r"(?:appointment\s+)?(?:calendar|booking|agenda|confirmation|timetable|schedule|"
-    r"invitation|notice|record|reservation)"
-)
-_SOURCE_HI = (
-    r"(?:पुष्ट|पक्की|पक्का|सत्यापित|अंतिम|हस्ताक्षरित|स्वीकृत)\s+"
-    r"(?:समय[- ]सारणी|कार्यक्रम|बुकिंग|प्रविष्टि|नियुक्ति[- ]पत्र|सूचना)"
-)
 _AFFIRMED_SOURCE = re.compile(
     rf"^(?:(?:according\s+to|per|as\s+(?:noted|stated|confirmed)\s+in)\s+(?:the\s+)?{_SOURCE_EN}\s*[,–—:]"
     rf"|(?:the\s+)?{_SOURCE_EN}\s*(?::|\s(?:confirms?|records?|sets?|lists?|shows?|places?|schedules?)"
-    rf"(?:\s+that)?)|{_SOURCE_HI}\s*(?::|,|\s(?:में|के\s+अनुसार)))\s+",
+    rf"(?:\s+that)?)|{_SOURCE_HI}\s*(?::|,|\s(?:में|के\s+अनुसार))"
+    rf"|{SUBJECT}\s+की\s+{_SOURCE_HI}\s+के\s+अनुसार"
+    rf"|(?:booking|schedule|agenda)\s+final\s+है\s+और)\s+",
     re.IGNORECASE,
 )
 _AUTHENTICATED_EVENT = re.compile(
@@ -57,6 +61,10 @@ _EVENT_LENGTH = re.compile(
     rf"|{SUBJECT}\s+{LENGTH}\s+(?:चलेगी|चलेगा)"
     rf"|{SUBJECT}\s+(?:की\s+अवधि|के\s+लिए)\s+{LENGTH}\s+"
     rf"(?:(?:तय|निश्चित|आरक्षित|निर्धारित)\s+)?(?:है|हैं)"
+    rf"|{SUBJECT}\s+(?:takes?\s+up|uses?|occupies)\s+(?:an?\s+)?{LENGTH}\s+(?:block|slot)"
+    rf"\s+(?:on|in)\s+the\s+(?:agenda|calendar|timetable|schedule)"
+    rf"|{SUBJECT}\s+के\s+लिए\s+(?:कैलेंडर|calendar|कार्यक्रम|agenda)\s+(?:पर|में)\s+(?:पूरा\s+)?{LENGTH}\s+"
+    rf"(?:खाली\s+रखे\s+गए\s+हैं|का\s+(?:block|slot)\s+(?:रखा|आरक्षित)\s+है)"
     rf"|(?:the\s+)?(?:duration|length)\s+(?:of|for)\s+{SUBJECT}\s+(?:is|equals)\s+{LENGTH}"
     rf"|for\s+{SUBJECT}\s*,\s*{LENGTH}\s+(?:have\s+been|are|were)\s+(?:allocated|reserved|booked)"
     rf"|{LENGTH}\s+(?:have\s+been|are|were)\s+(?:allocated|reserved|booked)\s+for\s+{SUBJECT}"
@@ -85,9 +93,9 @@ _EVENT_DATE = re.compile(
     re.IGNORECASE,
 )
 _EVENT_TIME = re.compile(
-    rf"(?:{SUBJECT}\s+(?:{_EN_STATE}|{_HI_STATE})\s+{_AT_CLOCK}"
-    rf"|(?:{_AT_CLOCK}\s+{SUBJECT}|{SUBJECT}\s+{_AT_CLOCK})\s+"
-    rf"(?:starts?|begins?|{_HI_STATE})"
+    rf"(?:{_ENCOUNTER}\s+(?:{_EN_STATE}|{_HI_STATE})\s+{_AT_CLOCK}"
+    rf"|(?:{_AT_CLOCK}\s+{SUBJECT}|{SUBJECT}\s+{_AT_CLOCK})\s+(?:{_STARTS_EN}|{_HI_STATE})"
+    rf"|अंदर\s+बुलाकर\s+{SUBJECT}\s+{_AT_CLOCK}\s+{_STARTS_HI}"
     rf"|(?:the\s+)?(?:start|beginning)\s+of\s+{SUBJECT}\s+{_AT_CLOCK}"
     rf"|{SUBJECT}\s+की\s+(?:शुरुआत|आरंभ)\s+{_AT_CLOCK}\s+है)",
     re.IGNORECASE,
