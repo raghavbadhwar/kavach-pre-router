@@ -1,0 +1,14 @@
+{
+  "blind_fixture_started": false,
+  "blind_real_model_started": false,
+  "durable_escrow_recovery_receipt_sha256": "e33fbaa09e3d7e23588c0499b0493402a425ff8340ae6d0cbd8c6661b03fbe4a",
+  "formal_1800_started": false,
+  "holdout_access_by_candidate": false,
+  "holdout_sha256": "db22d58a0a2ecca4f92c29e06dd8b6eb6969786a0720da88d569b8a1215272cd",
+  "observed_at_utc": "2026-12-01T23:02:27.044410+00:00",
+  "paused_candidate_commit": "c2b51790795483ebe6cfc9916f2813d5e7b258b3",
+  "paused_deployment_sha256": "74f8d3b8fd4a2f988405c2ca7d22aede443289efbc79170ddcefdd5de3aa6ecc",
+  "public_stop_scope": "The public production check observed two incidental MaskFlow neutral masks. The user-required task fact, restoration, hold and no-egress checks passed. The initial evaluator incorrectly added a zero incidental-mask gate. The frozen original scorecard remains unchanged.",
+  "sealed_holdout_sha256": "ef42452e7b2befad5df3d710d631f7bb1ce1e3def79ff38092417786da35bf03",
+  "status": "stopped_before_blind_access_for_public_gate_criteria_correction"
+}
