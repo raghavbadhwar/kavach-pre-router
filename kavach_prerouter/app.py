@@ -18,7 +18,7 @@ from .observability import audit_event, register_health
 from .policy import Policy, ReviewRequired
 from .review import ReviewQueue
 from .revocations import Revocations
-from .security import Sender, Vault, assert_active, authenticate, require_capability
+from .security import TOKEN_PREFIX, Sender, Vault, assert_active, authenticate, require_capability
 from .stream_resources import ProviderStreamingResponse, close_provider
 
 MAX_JSON_BYTES = 2_000_000
@@ -176,17 +176,22 @@ def create_app() -> FastAPI:
     register_health(app, vault, policy_ready, diagnostic_operator, sender, models)
 
     def restore_for(scope):
-        if qualified and "reveal" not in scope.capabilities:
+        if not qualified:
+            return lambda text: vault.restore(scope, text)
+        if "reveal" not in scope.capabilities:
             return lambda text: text
-        return lambda text: vault.restore(scope, text)
+        return lambda text: vault.restore(scope, text) if TOKEN_PREFIX in text else text
 
     async def model_reply(scope, path, response, stream):
         restore = restore_for(scope)
         if not stream:
-            try:
+            def restored_response():
                 if qualified:
-                    await admission.offload(assert_active, scope)
-                return await admission.offload(protocol.restore_response, path, safe_json(response), restore)
+                    assert_active(scope)
+                return protocol.restore_response(path, safe_json(response), restore)
+
+            try:
+                return await admission.offload(restored_response)
             finally:
                 await close_provider(response)
         if not response.headers.get("content-type", "").lower().startswith("text/event-stream"):

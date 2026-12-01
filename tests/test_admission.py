@@ -4,6 +4,52 @@ import threading
 import httpx
 
 
+def test_qualified_plain_response_does_not_open_vault_for_every_json_string(tmp_path, monkeypatch):
+    from evaluation.harness import create_keys
+    from evaluation.synthetic_provider import fixture_provider
+    from kavach_prerouter.app import create_app
+    from kavach_prerouter.revocations import Revocations
+    from kavach_prerouter.security import Scope, Vault, issue_token
+
+    key = create_keys(tmp_path)
+    ledger = Revocations.initialize(tmp_path / "revocations.db")
+    vault_strings = []
+    restore = Vault.restore
+
+    def observe(self, scope, text):
+        vault_strings.append(text)
+        return restore(self, scope, text)
+
+    monkeypatch.setattr(Vault, "restore", observe)
+    token = issue_token(key, Scope("tenant", "matter", "session", domain="banking", task="payment-summary",
+                                  actor="receiver", capabilities=frozenset({"submit", "reveal"})), revocations=ledger)
+
+    async def run(app):
+        async with app.router.lifespan_context(app), httpx.AsyncClient(
+            transport=httpx.ASGITransport(app), base_url="http://test",
+        ) as client:
+            result = await client.post("/v1/chat/completions", headers={"Authorization": "Bearer " + token}, json={
+                "model": "kavach-echo", "messages": [{"role": "user", "content": "Proposed payment: INR 1200."}],
+            })
+            assert result.status_code == 200
+            assert result.json()["kavach_verification"]["state"] == "model_confirmed"
+
+    with fixture_provider() as provider:
+        for name, value in {
+            "KAVACH_PROFILE": "high-assurance",
+            "KAVACH_GATEWAY_SIGNING_KEY_FILE": str(tmp_path / "signing.key"),
+            "KAVACH_STORAGE_KEY_FILE": str(tmp_path / "storage.key"),
+            "KAVACH_REVOCATION_DB": str(ledger.path),
+            "KAVACH_DB": str(tmp_path / "vault.db"),
+            "KAVACH_MODELS": "kavach-echo",
+            "KAVACH_LOCAL_URL": provider.url,
+        }.items():
+            monkeypatch.setenv(name, value)
+        asyncio.run(run(create_app()))
+
+    assert vault_strings == []
+
+
 def test_request_limit_holds_during_streaming_without_blocking_readiness():
     from kavach_prerouter.admission import Admission, AdmissionMiddleware
 
