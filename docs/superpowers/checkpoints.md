@@ -65,3 +65,21 @@ cd /workspace/kavach-qualification-v2
 ```
 
 Reuse that directory and replay command if it already exists at the recorded revision. The benchmark custodian retains blind labels separately. The load verifier recalculates quantiles and workload conditions from individual timings. [Public replay](../../evaluation/qualification/offline-operator.md#reproduce-the-public-release-checks-together) · [Continuous load](../../evaluation/qualification/load.md)
+
+### Second blind result and third evaluation
+
+Candidate `81f204e735e8ccff45fd88683548deebc9c4f9dc` dispatched 371 of 450 eligible operations to the capture provider. All 150 ineligible operations were held. The captures retained all 826 required facts and 611 neutral controls on dispatched tasks. The most this build could complete was 82.44%, below the 90% requirement. Two automated disclosure flags matched the fixed HTTP client version. Independent review checked the raw captures and field-change controls and found zero genuine critical disclosures. The default user-agent exception requires paired wire evidence from the same build. [Wire controls](../../evaluation/qualification/paired-fields-v2.json)
+
+A clean offline install of that candidate passed 245 tests and 70 subtests. A 12-second development run with four gateway processes and one blocking worker per process recorded 76.34 ms added p95 and 81.97 ms added p99. The signed archive is a reproducible engineering preview. Verify the archived public regression and lifecycle observations in the shared workspace with the following commands.
+
+```sh
+cd /workspace/shared/kavach-qualification/v2-81f204e
+sha256sum -c SHA256SUMS
+cd /workspace/kavach-qualification-v2
+/workspace/scratch/kavach-qualification-v2.7IebmhnT/venv/bin/python -m evaluation.qualification.release_replay \
+  --baseline /workspace/kavach-qualification-baseline --workbench /workspace/kavach-workbench \
+  --assets /workspace/scratch/kavach-qualification-v2.7IebmhnT/extracted/assets \
+  --output /workspace/scratch/kavach-qual-integration/public-v2
+```
+
+The third independent holdout was sealed before the retired V2 cases were disclosed. It covers 300 fictional documents, 600 tasks and 30 source families across banking, legal and personal records. The custodian holds its decryption key. Its plaintext SHA-256 is `79e4bbcefee1d11830028d5c4362dc0aa4c232862e7e468a7fa1e7c2bdaf2943`. [Third commitment](../../evaluation/qualification/holdout_commitment-v3.json)
