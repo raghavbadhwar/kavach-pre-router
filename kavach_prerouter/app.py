@@ -9,7 +9,7 @@ from pathlib import Path
 from fastapi import FastAPI, Request
 from starlette.responses import JSONResponse, StreamingResponse
 
-from . import documents, protocol, qualification
+from . import documents, protocol, qualification, verified_stream
 from .admission import Admission, AdmissionMiddleware
 from .adviser import advise
 from .errors import GatewayError
@@ -223,16 +223,40 @@ def create_app() -> FastAPI:
             return await documents.deliver_qualified_upload(
                 scope, vault, sender, operation, source, wire, file_binding(scope),
             )
-        stream = operation.get("stream") is True
+        requested_stream = operation.get("stream") is True
+        expected = projected_answer(scope.task, wire, path)
+        model_stream = requested_stream and expected is None
+        if path in {protocol.CHAT, protocol.RESPONSES}:
+            if (json.loads(wire.content).get("stream") is True) != model_stream:
+                raise GatewayError(409, "review_stream_mode_stale")
         response = await sender.request(scope, "POST", path, content=wire.content,
-                                        content_type=wire.content_type, stream=stream)
-        reply = await model_reply(scope, path, response, stream)
-        if stream:
+                                        content_type=wire.content_type, stream=model_stream)
+        reply = await model_reply(scope, path, response, model_stream)
+        if model_stream:
             reply.headers["X-Kavach-Verification"] = "unverified-stream"
         elif path in {protocol.CHAT, protocol.RESPONSES}:
-            expected = projected_answer(scope.task, wire, path)
             reply = await admission.offload(verified_reply, reply, path, scope.task, expected, restore_for(scope))
+            if requested_stream:
+                return await buffered_reply(scope, path, reply)
         return reply
+
+    async def buffered_reply(scope, path, reply):
+        frames = verified_stream.frames(path, reply)
+        state = reply["kavach_verification"]["state"].replace("_", "-")
+        await admission.offload(assert_active, scope)
+
+        async def events():
+            try:
+                for frame in frames:
+                    await admission.offload(assert_active, scope)
+                    yield frame
+            except GatewayError as error:
+                body = json.dumps(error_body(error.code), separators=(",", ":"))
+                yield f"event: error\ndata: {body}\n\n".encode("utf-8")
+
+        return StreamingResponse(events(), media_type="text/event-stream", headers={
+            "Cache-Control": "no-store", "X-Kavach-Verification": f"buffered-{state}",
+        })
 
     async def model_request(request: Request):
         scope = scope_for(request)

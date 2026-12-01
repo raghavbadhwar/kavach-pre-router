@@ -130,6 +130,10 @@ def model_wire(operation, source, files, scope, vault, policy):
             "Use only the supplied JSON facts. Return one JSON object without markdown. "
             + _INSTRUCTIONS[scope.task]
         )
+        # Text-only streams are framed only after the complete upstream
+        # result is checked. Fix the provider mode before computing any digest.
+        if payload.get("stream") is True and not files:
+            payload["stream"] = False
         payload["temperature"] = 0
         if path == protocol.CHAT:
             payload["max_tokens"] = 128
