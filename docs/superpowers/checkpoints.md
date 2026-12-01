@@ -131,3 +131,20 @@ stage=/workspace/scratch/kavach-qualification-v4.EB90EYWc
   --baseline /workspace/kavach-qualification-baseline --workbench /workspace/kavach-workbench \
   --assets "$stage/extracted/assets" --output /workspace/scratch/kavach-qual-integration/public-v4
 ```
+
+### Fourth run result and deployment work
+
+The full V4 run completed in 1,800.055 seconds. All 28,816 request pairs were valid, the same four workers survived and the induced failures recovered. The 55.628 ms added p95 missed the 50 ms target. Added p99 was 80.343 ms. The public release replay passed all seven phases, with 428 tests plus 70 subtests, 20 traced recovery tests and successful historical rollback. The workbench passed 33 tests after a disconnected install and production build. The actual model completed 424/450 eligible tasks safely and correctly. The independent comparison runs against the archived gateway at the same 15-second deadline. [Frozen fourth release](../../evaluation/qualification/RELEASE_V4.md)
+
+In the shared workspace the signed runtime is `/workspace/shared/kavach-qualification/v4-9a8e1af`, the portable public proof is its `public-evidence/` directory, and the independent offline workbench rebuild is `/workspace/shared/kavach-qualification/workbench-c188d5b`. To replay the timing arithmetic from the copied evidence, run the following.
+
+```sh
+cd /workspace/shared/kavach-qualification/v4-9a8e1af/public-evidence
+sha256sum --strict --status -c SHA256SUMS
+cd /workspace/kavach-qualification-v4
+stage=/workspace/scratch/kavach-qualification-v4.EB90EYWc
+"$stage/venv/bin/python" -m evaluation.qualification.verify_load \
+  /workspace/shared/kavach-qualification/v4-9a8e1af/public-evidence/timing --checkout "$PWD"
+```
+
+A sample of established client connections on the native supervisor showed that two of the four processes carried 15/16 connections. The next public experiment compares this topology with a least-connections loopback front end using the same workload, hardware budget and security checks. Its predeclared 180-second selection windows and all recorded results stay distinct from the original 30-minute run. The new blind data was sealed before the fourth corpus was released. [Fifth corpus commitment](../../evaluation/qualification/holdout_commitment-v5.json)
