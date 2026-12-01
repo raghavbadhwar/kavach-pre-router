@@ -32,3 +32,30 @@ def test_two_roles_and_an_unrelated_private_annotation_can_describe_one_record()
     assert json.loads(Policy.from_env().project(source, "banking", "payment-summary")) == {
         "currency": "INR", "proposed_payment": 4200,
     }
+
+
+def test_two_borrowers_or_two_matters_stay_off_the_provider_wire(tmp_path):
+    import httpx
+    from evaluation.qualification.qualified_gateway import qualified_gateway
+    from evaluation.synthetic_provider import fixture_provider
+
+    cases = [
+        ("banking", "affordability", "For borrower Mira, monthly income: INR 82000. "
+         "उधारकर्ता {name} के लिए, existing payment: INR 8700. Proposed payment: INR 4200."),
+        ("legal", "deadline", "Case #Mira-187. Filing date: 2031-04-07. "
+         "मामला #{name}-187. Deadline date: 2031-05-07."),
+    ]
+    with fixture_provider() as local, fixture_provider() as external, qualified_gateway(
+        tmp_path, local, external,
+    ) as (url, issue, _), httpx.Client(base_url=url, trust_env=False) as client:
+        for domain, task, template in cases:
+            token = issue(domain, task, "source-owner", ["submit"])
+            for name, expected_status in [("Ravi", 202), ("Mira", 200)]:
+                before = len(local.requests)
+                response = client.post("/v1/chat/completions", headers={"Authorization": "Bearer " + token}, json={
+                    "model": "kavach-echo", "messages": [{"role": "user", "content": template.format(name=name)}],
+                })
+                assert response.status_code == expected_status
+                assert len(local.requests) == before + int(expected_status == 200)
+            assert b"Mira" not in local.requests[-1]["body"]
+        assert not external.requests
