@@ -44,26 +44,50 @@ difference in calendar days. Filing status returns `filing_date`.
 Schedule returns `appointment_date` and `end_time` after adding duration to
 start time. Reminder returns `appointment_date` and `start_time`.
 
-After the independent run, use the released holdout and the verified model
-assets from the transfer bundle. Substitute absolute paths for the assets,
-case file and outputs. The SHA-256 must match the pre-tuning commitment.
+After the independent run, use the released holdout and verified model assets.
+The V4 replay uses six shards per build, four evaluator lanes, four model
+slots, four model runtime threads and a gateway provider read deadline of 15
+seconds. Each evaluator lane starts its own gateway process. Use the model
+assets from the signed transfer bundle, the candidate's locked Python, and the
+historical gateway's verified locked Python. The case file SHA-256 must match
+the pre-tuning commitment. Use absolute paths for the variables below.
 
 ```sh
-evaluation/disconnected.sh -m evaluation.qualification.holdout_run \
-  --profile high-assurance --verify-holdout --holdout-version v4 --cases "$HOLDOUT" \
-  --assets "$MODEL_ASSETS" --workers 4 --runtime-threads 4 \
-  --output "$CANDIDATE_CAPTURE"
-.venv/bin/python -m evaluation.qualification.score \
-  --verify-holdout --holdout-version v4 --cases "$HOLDOUT" --replay "$CANDIDATE_CAPTURE" \
+for shard in 0 1 2 3 4 5; do
+  KAVACH_LAB_PYTHON="$CANDIDATE_PYTHON" evaluation/disconnected.sh \
+    -m evaluation.qualification.holdout_run --profile high-assurance \
+    --source "$CANDIDATE_SOURCE" --source-commit 9a8e1af5ebfa59b6ee1c13edaaa5d9185faf3d64 \
+    --holdout-version v4 --cases "$HOLDOUT" --assets "$MODEL_ASSETS" \
+    --workers 4 --runtime-threads 4 --provider-read-timeout 15 \
+    --shard "$shard/6" --output "$CAPTURE_DIR/candidate-$shard.json"
+done
+for shard in 0 1 2 3 4 5; do
+  KAVACH_LAB_PYTHON="$HISTORICAL_PYTHON" evaluation/disconnected.sh \
+    -m evaluation.qualification.holdout_run --profile structural \
+    --source "$HISTORICAL_SOURCE" --source-commit 20cda8f979d8c93cfa42552ccd51187bd6ba2fb4 \
+    --holdout-version v4 --cases "$HOLDOUT" --assets "$MODEL_ASSETS" \
+    --workers 4 --runtime-threads 4 --provider-read-timeout 15 \
+    --shard "$shard/6" --output "$CAPTURE_DIR/historical-$shard.json"
+done
+```
+
+To reproduce the delivered score from its original inputs, set
+`$CANDIDATE_CAPTURE`, `$METADATA_WITNESS` and `$OPERATIONS_EVIDENCE` to
+the canonical files distributed with the released case set. To grade fresh
+candidate shards, pass the six new captures to `--replay` and use operational
+evidence bound to that run.
+
+```sh
+"$CANDIDATE_PYTHON" -m evaluation.qualification.score \
+  --holdout-version v4 --cases "$HOLDOUT" --replay "$CANDIDATE_CAPTURE" \
+  --metadata-counterfactuals "$METADATA_WITNESS" \
   --operational-evidence "$OPERATIONS_EVIDENCE" --output "$SCORE_REPORT"
 ```
 
-Supply a clean baseline checkout with `--source` and use `--profile
-structural` to produce comparable baseline captures. `--assets` runs the
-pinned real model. Omit it for a fixture-only privacy diagnostic or use
-`--provider` to attach an unverified loopback provider. Only the pinned
-runtime path earns verified model utility. Holdout captures contain
-fictional source fragments and should stay sealed until the final score.
+`--assets` runs the pinned real model. Omit it for a fixture-only privacy
+diagnostic or use `--provider` to attach an unverified loopback provider.
+The pinned runtime path earns verified model utility. Holdout captures contain
+fictional source fragments and stay sealed until the final score.
 
 The operational evidence file names each supported scorecard check. A
 measurement that has only smoke evidence must identify that limitation.
