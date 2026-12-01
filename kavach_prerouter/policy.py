@@ -275,6 +275,11 @@ ATTACHMENT_LABEL = (
     r"|(?:निजी|गोपनीय|प्रतिबंधित|आंतरिक|आन्तरिक)\s+"
     r"(?:परिशिष्ट|अनुलग्नक|संलग्नक|प्रपत्र|संलग्न\s+पत्र))"
 )
+ATTRIBUTION_COLON = re.compile(r"(?<![0-9])[:：](?=\s*[^0-9\s])")
+OPERATIVE_HEADING = re.compile(
+    r"(?:verified|confirmed|operative|approved)\s+(?:facts|fields|details|schedule|note|record)"
+    r"|(?:सत्यापित|पुष्ट|स्वीकृत|लागू)\s+(?:तथ्य|विवरण|कार्यक्रम|अभिलेख|टिप्पणी)", re.IGNORECASE,
+)
 ATTACHMENT = re.compile(r"^" + ATTACHMENT_LABEL + r"(?![\w\u0900-\u0963])", re.IGNORECASE)
 ATTACHMENT_HEADING = re.compile(r"^" + ATTACHMENT_LABEL + r"\s*[:=：–—]", re.IGNORECASE)
 # Record identifiers can contain digits. Treat a named owner or grammatical
@@ -696,6 +701,29 @@ def _concept_proof(segment: str, domain: str):
     return field, clause.literal
 
 
+def _required_concept(segment, domain, required):
+    proof = _concept_proof(segment, domain)
+    return proof is not None and proof[0] in required
+
+
+def _embedded_assertion(segment, domain, required):
+    # A colon between an attribution and a complete assertion does not give
+    # the reported speaker authority. Ordinary "field: scalar" has no second role.
+    if ":" not in segment and "：" not in segment:
+        return False
+    for colon in ATTRIBUTION_COLON.finditer(segment):
+        if OPERATIVE_HEADING.fullmatch(segment[:colon.start()].strip()):
+            continue
+        body = segment[colon.end():].strip()
+        if _numeric_evidence(body) and (
+            any(field in required for field, _ in _role_cues(body, domain))
+            or _required_concept(body, domain, required)
+            or domain == "personal" and event_facts.EVENT_MENTION.search(body)
+        ):
+            return True
+    return False
+
+
 def _normalize(text: str) -> str:
     value = text if text.isascii() else unicodedata.normalize("NFC", text).translate(DIGITS)
     if "." not in value:
@@ -746,7 +774,7 @@ def _operative_source(text: str, domain: str, required: tuple[str, ...]) -> str:
             roles = _role_cues(quoted, domain) + _role_cues(heading, domain)
             # An unattributed quotation may be disputed or informally reported.
             # It may not supply or silently contradict a decision-relevant fact.
-            if (any(field in required for field, _ in roles) or
+            if (any(field in required for field, _ in roles) or _required_concept(quoted, domain, required) or
                     domain == "personal" and event_facts.EVENT_MENTION.search(quoted)) and (
                 _numeric_evidence(quoted) or SPELLED_QUANTITY.search(quoted) or UNCERTAIN.search(quoted)
             ):
@@ -798,7 +826,8 @@ def _private_conflict(segment: str, domain: str, required: tuple[str, ...]) -> b
     risky = UNCERTAIN.search(stripped)
     if not (has_value or risky):
         return False
-    if any(field in required for field, _ in _role_cues(segment, domain)):
+    if (any(field in required for field, _ in _role_cues(segment, domain))
+            or has_value and _required_concept(stripped, domain, required)):
         return True
     if IDENTITY_LABEL.match(segment):
         return False
@@ -900,7 +929,7 @@ class Policy:
                 if _private_conflict(segment, domain, required):
                     raise ReviewRequired
                 continue
-            if UNATTESTED_SOURCE.search(segment):
+            if UNATTESTED_SOURCE.search(segment) or _embedded_assertion(segment, domain, required):
                 raise ReviewRequired
             if domain == "personal" and (
                 PERSONAL_METADATA.search(segment) or event_facts.EVENT_METADATA.search(segment)
