@@ -9,6 +9,8 @@ evaluation/disconnected.sh -m evaluation.qualification.load \
 
 The harness uses 16 concurrent authenticated clients across four tenants. The clients rotate across synthetic banking, legal and personal tasks with exactly 4,096 bytes per original JSON request. Each one-second round launches a 16-client gateway wave and a 16-client direct wave against the same local responder. Round parity determines which wave runs first. Five warm-up rounds and the separate outage, isolation and overload probes are excluded from latency. The final wave starts at or after the requested duration.
 
+The default gateway deployment is one server process. On a build that supports process workers, set `--gateway-workers 2` or `--gateway-workers 4` to test that specific deployment. The report records the observed server process count and checks for replacement during the run.
+
 Direct requests replay the original synthetic body to the test responder under operator control. Gateway requests must expose only the expected closed facts. The same fixture computes the task results for both routes. High-assurance responses must confirm the responder's output. The per-pair delta subtracts the elapsed time of the matching direct request from its gateway request. The clock includes response-body receipt and excludes verification. The scorecard uses nearest-rank p95 and p99 of the individual deltas. This fixture measures gateway overhead with a deterministic local responder. Real model utility has its own evaluation.
 
 - `environment.json` records the candidate revision, source hashes, package versions, CPU information and a workload hash.

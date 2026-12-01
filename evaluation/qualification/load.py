@@ -6,6 +6,7 @@ import contextlib
 import json
 import math
 import os
+import re
 import sys
 import threading
 import time
@@ -56,8 +57,13 @@ def assistant_text(response):
     return response.json()["choices"][0]["message"]["content"]
 
 
+def server_pids(log):
+    output = log.read_text(encoding="utf-8")
+    return sorted({int(match) for match in re.findall(r"Started server process \[(\d+)\]", output)})
+
+
 @contextlib.contextmanager
-def candidate(directory, profile, local, external):
+def candidate(directory, profile, local, external, worker_count=1):
     key = create_keys(directory)
     revocations = None
     try:
@@ -81,8 +87,17 @@ def candidate(directory, profile, local, external):
         "KAVACH_MODELS": MODEL,
         "PYTHONPATH": str(ROOT),
     }
-    with service([sys.executable, "-m", "kavach_prerouter", "--port", str(port)],
-                 ROOT, env, url, "/readyz", directory / "gateway.log") as process:
+    command = [sys.executable, "-m", "kavach_prerouter", "--port", str(port)]
+    if worker_count != 1:
+        command.extend(["--workers", str(worker_count)])
+    log = directory / "gateway.log"
+    with service(command, ROOT, env, url, "/readyz", log) as process:
+        deadline = time.monotonic() + 30
+        while len(server_pids(log)) < worker_count and time.monotonic() < deadline and process.poll() is None:
+            time.sleep(0.05)
+        workers = server_pids(log)
+        if len(workers) != worker_count or process.poll() is not None:
+            raise RuntimeError("The candidate did not start the requested gateway worker count.")
         yield url, key, revocations, process.pid
 
 
@@ -366,6 +381,7 @@ async def run_soak(url, key, ledger, local, external, clients, seconds, profile,
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--profile", choices=(STRUCTURAL, HIGH_ASSURANCE), default=HIGH_ASSURANCE)
+    parser.add_argument("--gateway-workers", type=int, choices=(1, 2, 4), default=1)
     parser.add_argument("--seconds", type=int, default=SOAK_SECONDS, help="Use 1800 or more for scored evidence.")
     parser.add_argument("--output", type=Path, required=True, help="New directory for separate measurement artifacts.")
     arguments = parser.parse_args()
@@ -378,13 +394,18 @@ def main():
     run = {**capture(ROOT, "HEAD"), "workload_sha256": workload_hash(clients),
            "soak_sources_sha256": {name: sha256(Path(__file__).with_name(name))
                                    for name in ("load.py", "load_cases.py", "load_provider.py")},
-           "invoke_arguments": ["--profile", arguments.profile, "--seconds", str(arguments.seconds)]}
+           "invoke_arguments": ["--profile", arguments.profile, "--seconds", str(arguments.seconds),
+                                "--gateway-workers", str(arguments.gateway_workers)]}
     write_json(output / "environment.json", run)
     started = utc()
     with TemporaryDirectory(prefix="kavach-soak-") as directory, \
             provider(arguments.profile, clients) as local, fixture_provider() as external, \
-            candidate(Path(directory), arguments.profile, local, external) as (url, key, ledger, pid):
-        write_json(output / "progress.json", {"state": "warming_up", "started_utc": started, "gateway_pid": pid})
+            candidate(Path(directory), arguments.profile, local, external, arguments.gateway_workers) as (url, key, ledger, pid):
+        worker_log = Path(directory) / "gateway.log"
+        original_workers = server_pids(worker_log)
+        write_json(output / "progress.json", {
+            "state": "warming_up", "started_utc": started, "gateway_pid": pid, "server_worker_pids": original_workers,
+        })
         try:
             result = asyncio.run(run_soak(url, key, ledger, local, external, clients, arguments.seconds,
                                           arguments.profile, output, domains))
@@ -396,6 +417,13 @@ def main():
         if not result["source_unchanged"]:
             result["latency_eligible"] = False
             result["unexpected_outcomes"]["candidate_source_changed"] += 1
+        result["gateway_workers"] = arguments.gateway_workers
+        result["server_worker_pids"] = original_workers
+        result["server_workers_unchanged"] = (server_pids(worker_log) == original_workers
+                                              and all(Path(f"/proc/{worker}").is_dir() for worker in original_workers))
+        if not result["server_workers_unchanged"]:
+            result["latency_eligible"] = False
+            result["unexpected_outcomes"]["gateway_worker_replaced"] += 1
         result["workload_sha256"] = run["workload_sha256"]
         write_json(output / "report.json", result)
         write_json(output / "progress.json", {"state": "complete", "completed_utc": result["completed_utc"],
