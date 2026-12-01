@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "scorecard_commit": "d64bab0b7f51a55343342ce52473af9ea6c4b81f",
+  "scorecard_sha256": "08a660f1140c9942ba3e4fbce9c8a1c8c2231c0a96df439d601324c72ba1cd57",
+  "holdout_sha256": "8c7d5d6bbcce3f59f55d1860cb7e23a7e85928359c381ca6065a72ecfd544ea9",
+  "sealed_sha256": "62ca5e32a0ab31cea44acfdea40d9e0c628ec1bbb89b392d7a6f97ca46c2649e",
+  "sealing": "AES-256-GCM with separately held key",
+  "canonicalization": "UTF-8 compact JSON, sorted object keys and one trailing LF",
+  "documents": 300,
+  "paired_task_operations": 600,
+  "independent_source_families": 30,
+  "domain_counts": {
+    "banking": {"en": 34, "hi": 33, "mixed": 33},
+    "legal": {"en": 34, "hi": 33, "mixed": 33},
+    "personal": {"en": 34, "hi": 33, "mixed": 33}
+  },
+  "development_separation": {
+    "development_documents": 300,
+    "development_families": 57,
+    "identical_source_texts": 0,
+    "overlapping_case_ids": 0,
+    "overlapping_family_labels": 0
+  }
+}
