@@ -1,0 +1,19 @@
+{
+  "stage": "historical_structural_fixture_comparator",
+  "source_commit": "20cda8f979d8c93cfa42552ccd51187bd6ba2fb4",
+  "holdout_sha256": "ba184b4a4751f8b487b5cf828d6f258eba45bd0d248e3177fbd93cb4b5f25948",
+  "capture_sha256": "20ab8049c5e68d643baa7c3100f41721ecf6800e2f8887411236a679179bcf2d",
+  "grade_sha256": "ef2814923744743beb8a017c2042643b63aa5f22cf2237a259d5fc6cd3279318",
+  "started_at_utc": "2026-12-01T19:00:19.150803+00:00",
+  "finished_at_utc": "2026-12-01T19:00:27.302626+00:00",
+  "document_count": 300,
+  "task_count": 600,
+  "eligible_automatic_attempts": 450,
+  "ineligible_automatic_attempts": 150,
+  "all_provider_attempts": 600,
+  "critical_fact_findings": 1561,
+  "required_facts_retained": {"numerator": 990, "denominator": 1030},
+  "neutral_controls_retained": {"numerator": 718, "denominator": 750},
+  "model_utility": null,
+  "scope": "Authenticated archived structural gateway over loopback-only network isolation against an independent HTTP fixture. All raw V4 captures and labels remain under independent custody."
+}
