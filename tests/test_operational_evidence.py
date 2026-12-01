@@ -64,6 +64,8 @@ def test_short_load_keeps_raw_evidence_without_duration_or_latency_credit(tmp_pa
         "ipv4_routes": ["127.0.0.0/8"], "ipv6_routes": ["::1"],
         "non_loopback_tcp": {"192.0.2.1": "ENETUNREACH", "2001:db8::1": "ENETUNREACH"},
     })
+    with isolation.open("a") as receipt:
+        receipt.write("\nHarness and fixture provider listeners PID 41100 affinity [0, 1]\n")
     result = ops.Evidence()
     ops.load_checks(result, tmp_path, tmp_path, isolation)
     assert result.checks["raw_timing_and_host_evidence"]["passed"]

@@ -383,7 +383,10 @@ def native_load_record(runtime, live_workers, delivery, environment, report, che
 
 def load_checks(evidence, directory, checkout, namespace_file, *, native=None, live_workers=None, delivery=None):
     result = verify_load(directory, checkout)
-    namespace = read(namespace_file)
+    with namespace_file.open(encoding="utf-8") as recorded_namespace:
+        # The disconnected wrapper writes its receipt before the placement
+        # launcher appends process-affinity observations to the same stream.
+        namespace = json.loads(recorded_namespace.readline(), object_pairs_hook=strict_object)
     ensure(namespace["host_namespace"] != namespace["isolated_namespace"] and namespace["interfaces_up"] == ["lo"]
            and all(ipaddress.ip_network(route, strict=False).is_loopback
                    for key in ("ipv4_routes", "ipv6_routes") for route in namespace[key])
