@@ -28,7 +28,7 @@ The same flags apply to `holdout_run` and the candidate's `score` invocation for
 
 Each signed deployment-bound archive carries `assets/deployment.json`. Supply its separately recorded `KAVACH_EVALUATION_DEPLOYMENT_SHA256` to `offline-lifecycle.sh`, and set `KAVACH_EVALUATION_PROXY_ROOT` only for a selected, verified proxy extraction. The lifecycle verifies the archive and launches its own extracted description. Its `deployment-observed.json` hashes the resulting phase files and must be included in the published evidence checksum inventory. The operational assembler accepts the same deployment flags and independently checks the signed description, observed lifecycle, public replay, soak and candidate capture. V5 and V6 use `--run-settings FILE --run-settings-sha256 SHA` for predeclared settings.
 
-V6 uses the original scorecard thresholds and the separately registered 300-document commitment. The custodian retains the held corpus and supplemental source counterfactuals. Keep any supplemental replay outside the 600-task score denominator. [V6 commitment](holdout_commitment-v6.json) · [Frozen scorecard](scorecard.md)
+V6 uses the original scorecard thresholds and the separately registered 300-document commitment. The custodian retains the held corpus and supplemental source counterfactuals. Keep any supplemental replay outside the 600-task score denominator. [V6 commitment](holdout_commitment-v6.json) · [Frozen scorecard](scorecard.md) · [Resumable evidence commands](replay-qualification.md)
 
 ## Integrated synthetic smoke
 
