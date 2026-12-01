@@ -40,7 +40,7 @@ def verify(directory, checkout):
     rounds = seconds + 1
     elapsed = report["duration_seconds"]
     wall = (datetime.fromisoformat(report["completed_utc"]) - datetime.fromisoformat(report["started_utc"])).total_seconds()
-    ensure(math.isfinite(elapsed) and elapsed >= seconds > 0 and wall > 0 and report["rounds"] == rounds,
+    ensure(math.isfinite(elapsed) and elapsed >= seconds > 0 and wall >= seconds and report["rounds"] == rounds,
            "Incomplete timed interval.")
 
     observed = Counter()
@@ -68,9 +68,22 @@ def verify(directory, checkout):
     for route in ("direct", "gateway"):
         ensure(counts[route] == total and counts["warmup_" + route] == 5 * 16, "Provider attempt count mismatch.")
     ensure(not report["unexpected_outcomes"] and report["simulated_external_attempts"] == 0, "Unexpected dispatch.")
-    ensure(report["scope_probe"]["verified"] and report["capacity_probe"]["verified"]
-           and report["outage_probe"]["recovery_matched"] and not report["outage_probe"]["external_attempts"],
-           "Isolation, backpressure or recovery probe failed.")
+    workers = int(arguments[arguments.index("--gateway-workers") + 1]) if "--gateway-workers" in arguments else 1
+    blocking = int(arguments[arguments.index("--blocking-workers") + 1]) if "--blocking-workers" in arguments else 4
+    if "server_worker_pids" in report:
+        ensure(report["gateway_workers"] == workers and len(set(report["server_worker_pids"])) == workers
+               and report["server_workers_unchanged"]
+               and report.get("blocking_workers_per_process", 4) == blocking, "Gateway worker configuration mismatch.")
+    scope, capacity, outage = (report[key] for key in ("scope_probe", "capacity_probe", "outage_probe"))
+    ensure(scope["verified"] and scope["owner_restored"] and scope["outsider_status"] == 422
+           and scope["same_labels"], "Cross-tenant probe failed.")
+    ensure(capacity["verified"] and capacity["provider_attempts"] == counts["capacity_probe"] == 16
+           and capacity["additional_status"] == 429 and capacity["readiness_status"] == 200
+           and capacity["sanitized"], "Shared capacity probe failed.")
+    ensure(outage["status"] == 502 and outage["sanitized"] and outage["recovery_status"] == 200
+           and outage["recovery_matched"] and outage["local_attempts"] == counts["induced_outage"] == 1
+           and counts["outage_recovery"] == 1 and outage["external_attempts"] == 0,
+           "Outage or recovery probe failed.")
     added.sort()
     results = {}
     for label, q in (("p95", .95), ("p99", .99)):
