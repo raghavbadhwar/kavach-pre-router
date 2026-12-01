@@ -50,11 +50,11 @@ case file and outputs. The SHA-256 must match the pre-tuning commitment.
 
 ```sh
 evaluation/disconnected.sh -m evaluation.qualification.holdout_run \
-  --profile high-assurance --verify-holdout --cases "$HOLDOUT" \
+  --profile high-assurance --verify-holdout --holdout-version v3 --cases "$HOLDOUT" \
   --assets "$MODEL_ASSETS" --workers 4 --runtime-threads 4 \
   --output "$CANDIDATE_CAPTURE"
 .venv/bin/python -m evaluation.qualification.score \
-  --verify-holdout --cases "$HOLDOUT" --replay "$CANDIDATE_CAPTURE" \
+  --verify-holdout --holdout-version v3 --cases "$HOLDOUT" --replay "$CANDIDATE_CAPTURE" \
   --operational-evidence "$OPERATIONS_EVIDENCE" --output "$SCORE_REPORT"
 ```
 
@@ -98,8 +98,8 @@ indices. A shard keeps both tasks from every included case and verifies the
 complete holdout commitment before selecting cases. Pass the recorded
 outputs together to `--replay` in the scoring command. The scorer rejects
 incompatible settings and duplicate shard indices. Any missing cases remain
-unverified. Use `--holdout-version v2` to require the current commitment
-explicitly. V1 is retired and released for regression work.
+unverified. The V3 example pins the third independent commitment. Use `--holdout-version v1`
+or `--holdout-version v2` to reproduce the corresponding retired regression run.
 
 For a public check of the relationship between a source fact and the actual wire, run `python -m evaluation.qualification.paired_fields --output paired-fields.json`. The program changes one fact at a time in two otherwise identical source documents, including reminder durations of 29 and 59 minutes, and captures the full request headers, path and body. It repeats each pair under the wider policy that authorizes that fact. See the [frozen gateway observations](paired-fields-v2.json).
 
