@@ -9,10 +9,15 @@ from pathlib import Path
 from fastapi import FastAPI, Request
 from starlette.responses import JSONResponse, StreamingResponse
 
-from . import documents, protocol
+from . import documents, protocol, qualification
+from .admission import Admission, AdmissionMiddleware
 from .adviser import advise
 from .errors import GatewayError
-from .security import Sender, Vault, authenticate
+from .observability import audit_event
+from .policy import Policy, ReviewRequired
+from .review import ReviewQueue
+from .revocations import Revocations
+from .security import Sender, Vault, authenticate, require_capability
 
 MAX_JSON_BYTES = 2_000_000
 SAFE_MODEL = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,100}\Z")
@@ -78,6 +83,10 @@ def error_body(code: str) -> dict:
 
 
 def create_app() -> FastAPI:
+    profile = os.getenv("KAVACH_PROFILE", "high-assurance")
+    if profile not in {"high-assurance", "structural"}:
+        raise RuntimeError("Use KAVACH_PROFILE=high-assurance or structural.")
+    qualified = profile == "high-assurance"
     signing_key = read_key("KAVACH_GATEWAY_SIGNING_KEY_FILE")
     storage_key = read_key("KAVACH_STORAGE_KEY_FILE")
     if signing_key == storage_key:
@@ -85,8 +94,24 @@ def create_app() -> FastAPI:
     models = frozenset(os.getenv("KAVACH_MODELS", "kavach-echo").split(","))
     if not all(SAFE_MODEL.fullmatch(model) for model in models):
         raise RuntimeError("KAVACH_MODELS contains an invalid model identifier.")
+    policy, review, revocations = None, None, None
+    if qualified:
+        policy = Policy.from_env()
+        ledger_path = os.getenv("KAVACH_REVOCATION_DB")
+        if not ledger_path:
+            raise RuntimeError("Initialize and configure KAVACH_REVOCATION_DB.")
+        revocations = Revocations(Path(ledger_path))
     vault = Vault(Path(os.getenv("KAVACH_DB", "kavach-data/vault.db")), storage_key,
-                  ttl=int(os.getenv("KAVACH_TTL_SECONDS", "1800")))
+                  ttl=int(os.getenv("KAVACH_TTL_SECONDS", "1800")), revocations=revocations)
+    if qualified:
+        review = ReviewQueue(
+            Path(os.getenv("KAVACH_REVIEW_DB", str(vault.path.with_suffix(".reviews.sqlite")))),
+            vault.review_key(), int(os.getenv("KAVACH_REVIEW_TTL_SECONDS", "900")),
+        )
+    admission = Admission(
+        max_in_flight=int(os.getenv("KAVACH_MAX_IN_FLIGHT", "16")),
+        workers=int(os.getenv("KAVACH_BLOCKING_WORKERS", "4")),
+    )
     sender = Sender(
         os.getenv("KAVACH_LOCAL_URL", "http://127.0.0.1:3917"),
         external_url=os.getenv("KAVACH_SYNTHETIC_EXTERNAL_URL"),
@@ -108,9 +133,13 @@ def create_app() -> FastAPI:
         if request.url.query:
             return JSONResponse(error_body("unsupported_query"), status_code=400)
         try:
-            return await call_next(request)
+            response = await call_next(request)
+            if qualified:
+                response.headers["Cache-Control"] = "no-store"
+            return response
         except GatewayError as error:
-            return JSONResponse(error_body(error.code), status_code=error.status)
+            return JSONResponse(error_body(error.code), status_code=error.status,
+                                headers={"Cache-Control": "no-store"})
         except Exception:
             return JSONResponse(error_body("internal_error"), status_code=500)
 
@@ -119,28 +148,31 @@ def create_app() -> FastAPI:
         return JSONResponse(error_body(error.code), status_code=error.status)
 
     def scope_for(request: Request):
-        return authenticate(signing_key, request.headers.get("authorization"))
+        scope = authenticate(signing_key, request.headers.get("authorization"), revocations)
+        if qualified and not scope.qualified:
+            raise GatewayError(403, "qualified_credential_required")
+        if not qualified and scope.qualified:
+            raise GatewayError(403, "credential_profile_mismatch")
+        return scope
+
+    app.add_middleware(AdmissionMiddleware, admission=admission)
 
     @app.get("/readyz")
     async def ready():
         return {"status": "ready"}
 
-    async def model_request(request: Request):
-        scope = scope_for(request)
-        path = request.url.path
-        payload = await read_json(request)
-        model = payload.get("model")
-        if not isinstance(model, str) or model not in models:
-            raise GatewayError(400, "unsupported_model")
-        outbound = protocol.prepare(
-            path, payload, lambda text: vault.mask(scope, text),
-            lambda file_id: documents.resolve_file(scope, file_id, vault),
-        )
-        stream = outbound.get("stream") is True
-        response = await sender.request(scope, "POST", path, json=outbound, stream=stream)
-        restore = lambda text: vault.restore(scope, text)
+    def restore_for(scope):
+        if qualified and "reveal" not in scope.capabilities:
+            return lambda text: text
+        return lambda text: vault.restore(scope, text)
+
+    async def model_reply(scope, path, response, stream):
+        restore = restore_for(scope)
         if not stream:
-            return protocol.restore_response(path, safe_json(response), restore)
+            try:
+                return await admission.offload(protocol.restore_response, path, safe_json(response), restore)
+            finally:
+                await response.aclose()
         if not response.headers.get("content-type", "").lower().startswith("text/event-stream"):
             await response.aclose()
             raise GatewayError(502, "invalid_provider_stream")
@@ -158,19 +190,87 @@ def create_app() -> FastAPI:
         return StreamingResponse(events(), media_type="text/event-stream",
                                  headers={"Cache-Control": "no-store"})
 
+    def file_binding(scope):
+        return qualification.file_qualification(scope, policy.version, sender.destination("local"))
+
+    async def hold(scope, operation, source):
+        item = await admission.offload(
+            review.hold, scope, operation=operation, source=source,
+            destination=sender.destination("local"), policy_version=policy.version,
+        )
+        return JSONResponse(item, status_code=202, headers={"Cache-Control": "no-store"})
+
+    async def qualified_send(scope, operation, source, wire):
+        path = operation["path"]
+        if path == "/v1/files":
+            return await documents.deliver_qualified_upload(
+                scope, vault, sender, operation, source, wire, file_binding(scope),
+            )
+        stream = operation.get("stream") is True
+        response = await sender.request(scope, "POST", path, content=wire.content,
+                                        content_type=wire.content_type, stream=stream)
+        return await model_reply(scope, path, response, stream)
+
+    async def model_request(request: Request):
+        scope = scope_for(request)
+        path = request.url.path
+        payload = await read_json(request)
+        model = payload.get("model")
+        if not isinstance(model, str) or model not in models:
+            raise GatewayError(400, "unsupported_model")
+        if qualified:
+            require_capability(scope, "submit")
+            binding = file_binding(scope)
+            operation, source, files = await admission.offload(
+                qualification.model_source, path, payload,
+                lambda file_id: documents.resolve_file(scope, file_id, vault, qualification=binding),
+            )
+            try:
+                wire = await admission.offload(qualification.model_wire, operation, source, files,
+                                               scope, vault, policy)
+            except ReviewRequired:
+                return await hold(scope, operation, {"text": source})
+            return await qualified_send(scope, operation, None, wire)
+
+        outbound = await admission.offload(
+            protocol.prepare, path, payload, lambda text: vault.mask(scope, text),
+            lambda file_id: documents.resolve_file(scope, file_id, vault),
+        )
+        stream = outbound.get("stream") is True
+        response = await sender.request(scope, "POST", path, json=outbound, stream=stream)
+        return await model_reply(scope, path, response, stream)
+
     for path in JSON_ROUTES:
         app.add_api_route(path, model_request, methods=["POST"])
 
     @app.get("/v1/models")
     async def list_models(request: Request):
         scope = scope_for(request)
+        if qualified:
+            require_capability(scope, "submit")
+            return {"object": "list", "data": [
+                {"id": model, "object": "model", "created": 0, "owned_by": "kavach"}
+                for model in sorted(models)
+            ]}
         response = await sender.request(scope, "GET", "/v1/models")
         result = protocol.restore_response("/v1/models", safe_json(response), lambda value: value)
         return {"object": "list", "data": [entry for entry in result["data"] if entry["id"] in models]}
 
     @app.post("/v1/files")
     async def upload(request: Request):
-        return await documents.upload(request, scope_for(request), vault, sender)
+        scope = scope_for(request)
+        if not qualified:
+            return await documents.upload(request, scope, vault, sender)
+        require_capability(scope, "submit")
+        operation, source = await documents.read_qualified_upload(request, admission.offload)
+        try:
+            wire = await admission.offload(qualification.review_wire, operation, source["text"],
+                                           scope, vault, policy, documents.document_wire)
+        except GatewayError as error:
+            if error.code == "unsafe_review_edit":
+                return await hold(scope, operation, source)
+            raise
+        return await qualified_send(scope, operation, source, wire)
 
     @app.get("/v1/files/{file_id}")
     async def file_metadata(request: Request, file_id: str):
@@ -185,6 +285,63 @@ def create_app() -> FastAPI:
         scope = scope_for(request)
         if not scope.adviser:
             raise GatewayError(403, "adviser_forbidden")
-        return await advise(scope, await read_json(request), sender)
+        payload = await read_json(request)
+        if qualified:
+            require_capability(scope, "submit")
+            if payload.get("backend") == "synthetic-external":
+                raise GatewayError(403, "external_forbidden")
+        return await advise(scope, payload, sender)
+
+    def review_scope(request, capability):
+        if not qualified:
+            raise GatewayError(404, "review_unavailable")
+        scope = scope_for(request)
+        require_capability(scope, capability)
+        return scope
+
+    async def review_data(request, fields):
+        payload = await read_json(request)
+        if payload.keys() != fields or type(payload.get("version")) is not int:
+            raise GatewayError(400, "invalid_review_request")
+        return payload
+
+    @app.get("/internal/v1/reviews/{review_id}")
+    async def inspect_review(request: Request, review_id: str):
+        scope = review_scope(request, "review")
+        return await admission.offload(review.inspect, scope, review_id)
+
+    @app.put("/internal/v1/reviews/{review_id}")
+    async def stage_review(request: Request, review_id: str):
+        scope = review_scope(request, "review")
+        payload = await review_data(request, {"version", "text"})
+        text = payload["text"]
+        if not isinstance(text, str) or not 1 <= len(text) <= 65536:
+            raise GatewayError(400, "invalid_review_request")
+        return await admission.offload(
+            review.stage, scope, review_id, payload["version"], policy.version,
+            lambda operation: qualification.review_wire(
+                operation, text, scope, vault, policy, documents.document_wire),
+        )
+
+    @app.post("/internal/v1/reviews/{review_id}/approve")
+    async def approve_review(request: Request, review_id: str):
+        scope = review_scope(request, "review")
+        payload = await review_data(request, {"version", "sha256"})
+        return await admission.offload(review.approve, scope, review_id, payload["version"],
+                                       payload["sha256"], policy.version)
+
+    @app.post("/internal/v1/reviews/{review_id}/dispatch")
+    async def dispatch_review(request: Request, review_id: str):
+        scope = review_scope(request, "submit")
+        payload = await review_data(request, {"version", "sha256"})
+        operation, source, wire = await admission.offload(
+            review.consume, scope, review_id, payload["version"], payload["sha256"],
+            policy.version, sender.destination("local"),
+        )
+        try:
+            return await qualified_send(scope, operation, source, wire)
+        except GatewayError:
+            audit_event("review", "failed", route=operation["path"])
+            raise
 
     return app

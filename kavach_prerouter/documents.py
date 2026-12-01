@@ -3,6 +3,7 @@
 import base64
 import binascii
 import csv
+import hashlib
 import io
 import re
 import subprocess
@@ -18,6 +19,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 
 from .errors import GatewayError
+from .review import Wire
 
 
 MAX_UPLOAD_BYTES = 2 * 1024 * 1024
@@ -177,28 +179,78 @@ async def upload(request: Request, scope, vault, sender) -> dict:
         scope, "POST", "/v1/files", data={"purpose": purpose},
         files={"file": ("document.txt", masked_bytes, "text/plain")},
     )
+    return await _store_upload(scope, vault, response, {
+        "filename": filename, "content_type": content_type, "bytes": len(raw),
+        "original": base64.b64encode(raw).decode("ascii"),
+    }, purpose=purpose, protected=protected)
+
+
+async def read_qualified_upload(request, offload):
+    filename, suffix, content_type, purpose, raw = await _read_upload(request)
+    text = await offload(_parse_document, suffix, raw)
+    return {"path": "/v1/files", "purpose": purpose}, {
+        "text": text, "filename": filename, "content_type": content_type, "bytes": len(raw),
+        "original": base64.b64encode(raw).decode("ascii"),
+    }
+
+
+def document_wire(operation, projection):
+    purpose = operation["purpose"]
+    if purpose not in PURPOSES:
+        raise GatewayError(500, "invalid_stored_file")
+    encoded = projection.encode("utf-8")
+    if len(encoded) > MAX_MASKED_BYTES:
+        raise GatewayError(413, "masked_document_too_large")
+    boundary = "kavach-" + hashlib.sha256(encoded).hexdigest()[:48]
+    # Use a stable boundary so the approval digest describes the actual bytes.
+    if boundary.encode("ascii") in encoded:
+        raise GatewayError(422, "invalid_projected_document")
+    content = (
+        f'--{boundary}\r\nContent-Disposition: form-data; name="purpose"\r\n\r\n'
+        f'{purpose}\r\n--{boundary}\r\nContent-Disposition: form-data; name="file"; '
+        'filename="document.txt"\r\nContent-Type: text/plain\r\n\r\n'
+    ).encode("ascii") + encoded + f"\r\n--{boundary}--\r\n".encode("ascii")
+    return Wire(f"multipart/form-data; boundary={boundary}", content, projection)
+
+
+async def deliver_qualified_upload(scope, vault, sender, operation, source, wire, qualification):
+    response = await sender.request(scope, "POST", "/v1/files",
+                                    content=wire.content, content_type=wire.content_type)
+    return await _store_upload(scope, vault, response, source, purpose=operation["purpose"],
+                               protected=wire.protected_text, qualification=qualification)
+
+
+async def _store_upload(scope, vault, response, source, *, purpose, protected, qualification=None):
     try:
         upstream = response.json() if response.is_success else None
     except ValueError:
         upstream = None
+    finally:
+        await response.aclose()
     upstream_id = upstream.get("id") if isinstance(upstream, dict) else None
     if not isinstance(upstream_id, str) or not FILE_ID.fullmatch(upstream_id):
         raise GatewayError(502, "invalid_provider_file")
-
     metadata = {
-        "object": "file", "filename": filename, "purpose": purpose, "bytes": len(raw),
+        "object": "file", "filename": source["filename"], "purpose": purpose, "bytes": source["bytes"],
         "created_at": int(time.time()), "status": "processed",
     }
-    file_id = await run_in_threadpool(vault.put_file, scope, {
+    record = {
         "metadata": metadata, "upstream_id": upstream_id,
-        "content_type": content_type, "original": base64.b64encode(raw).decode("ascii"),
-    }, protected_text=protected)
+        "content_type": source["content_type"], "original": source["original"],
+    }
+    if qualification is not None:
+        record["qualification"] = qualification
+    file_id = await run_in_threadpool(vault.put_file, scope, record, protected_text=protected)
+    if qualification is not None and "reveal" not in scope.capabilities:
+        metadata = {**metadata, "filename": "document.txt"}
     return {"id": file_id, **metadata}
 
 
-def resolve_file(scope, file_id: str, vault) -> str:
-    record = vault.get_file(scope, file_id, renew_tokens=True)
-    upstream_id = record.get("upstream_id")
+def resolve_file(scope, file_id: str, vault, *, qualification=None) -> str:
+    if qualification is not None:
+        upstream_id = vault.get_file_reference(scope, file_id, renew_tokens=True, qualification=qualification)
+    else:
+        upstream_id = vault.get_file(scope, file_id, renew_tokens=True).get("upstream_id")
     if not isinstance(upstream_id, str) or not FILE_ID.fullmatch(upstream_id):
         raise GatewayError(500, "invalid_stored_file")
     return upstream_id
