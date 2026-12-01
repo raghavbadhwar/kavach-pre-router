@@ -24,3 +24,25 @@ Gateway release base `7cefd26`, candidate gateway source `30f854d`. The offline 
 The development base is `20cda8f`. Reproduce its fixture baseline with `python -m pytest -q` and `evaluation/disconnected.sh -m evaluation.privacy_replay` in the documented offline environment. The evaluation team froze the 100-point rubric in `d64bab0`; its SHA-256 is `08a660f1140c9942ba3e4fbce9c8a1c8c2231c0a96df439d601324c72ba1cd57`. The independent 300-document holdout plaintext SHA-256 is `8c7d5d6bbcce3f59f55d1860cb7e23a7e85928359c381ca6065a72ecfd544ea9`. Implementers work from six public task specifications and the separate development set.
 
 The first qualification commit chain adds bounded observability and a local review client. Reproduce the pre-integration checks with `python -m pytest -q tests/test_observability.py` and `python -m evaluation.qualification.routing`. These checks use synthetic loopback providers. The complete candidate must also pass the model, holdout, recovery and timed load gates described by the frozen scorecard.
+
+### Frozen qualification candidate
+
+The first blind candidate is `6b69ea22f2b3c3fb9f5f9a7161d7abcc8515f50b`. The selected model is Qwen2.5-0.5B-Instruct Q4_K_M with SHA-256 `74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db`. The 1.5B comparison and distinct standalone-model and gateway-verified results are in the development report. A production source change requires a new candidate identifier.
+
+To resume an interrupted local regression gate in the shared environment:
+
+```sh
+cd /workspace/kavach-qualification-v1
+KAVACH_LAB_PYTHON=/workspace/kavach-release/.venv/bin/python evaluation/disconnected.sh -m pytest -q
+```
+
+For an interrupted soak, start a fresh continuous 1,800-second measurement and keep the partial artifact separate:
+
+```sh
+cd /workspace/kavach-qualification-v1
+out=$(mktemp -d /workspace/scratch/kavach-resumed-soak.XXXXXXXX)
+KAVACH_LAB_PYTHON=/workspace/kavach-release/.venv/bin/python evaluation/disconnected.sh \
+  -m evaluation.qualification.load --profile high-assurance --seconds 1800 --output "$out/results"
+```
+
+For an authorized independent holdout rerun, use the sealed scorer's instructions and the checksum in its commitment. The owner must verify the source and corpus hashes before dispatch. Keep hand-labeled answers out of the gateway and its model input.
