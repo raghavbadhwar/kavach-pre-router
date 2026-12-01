@@ -148,3 +148,31 @@ stage=/workspace/scratch/kavach-qualification-v4.EB90EYWc
 ```
 
 A sample of established client connections on the native supervisor showed that two of the four processes carried 15/16 connections. The next public experiment compares this topology with a least-connections loopback front end using the same workload, hardware budget and security checks. Its predeclared 180-second selection windows and all recorded results stay distinct from the original 30-minute run. The new blind data was sealed before the fourth corpus was released. [Fifth corpus commitment](../../evaluation/qualification/holdout_commitment-v5.json)
+
+### Balanced startup, fifth blind test and decision-model replay
+
+The first signed balanced deployment `35388f2` failed its startup egress gate because HAProxy attempted a DNS connection. Its fifth blind corpus remained unopened. The corrected signed deployment `7e1c63360a60401ed5e7c35e5c72fc940c9a51b8` passed native identity, offline installation and fixture egress and used the sealed corpus for the first time. It then failed the blind continuation gate with 341/450 correctly projected eligible tasks and 24 ineligible provider dispatches. No formal 1,800-second or actual-model blind comparison was started on either fifth build. Preserve these findings as distinct from the earlier V4 score of 99.60.
+
+At 20:45 UTC on 1 December the execution platform interrupted the public regression and an optional local decision-model process. The signed stage, corpus commitment and completed replay phases survived. The engine's memory counters recorded zero OOM kills. The public runner verifies existing successful phase hashes before rerunning an interrupted phase. Its exact resume command in this workspace is:
+
+```sh
+bash /workspace/scratch/kavach-v5-public-packaging/run-public-v5b.sh \
+  /workspace/kavach-qualification-v5b /workspace/scratch/kavach-v5b-transfer.cGqCbV5N/runtime \
+  19c0f28d6cad07496059bb4523e324ab7c5c8a784baa056458b525d3dfb737ab \
+  /workspace/scratch/kavach-qual-integration/public-v5b
+```
+
+For the separate actual Perplexity test, the unmodified workbench's default 12-second deadline expired. The local model returned a HOLD probability of 0.968856 and matched 6/6 closed decision controls. The gateway and workbench can each receive a local 45-second deadline for the CPU deployment. The default and the simulated hosted deadline are preserved in the separately reviewed workbench change `4e37964`. Use a new output directory for each attempted real-model run to retain both late replies and caller outcomes.
+
+```sh
+cd /workspace/kavach-decision-eval
+stage=/workspace/scratch/kavach-qualification-v4.EB90EYWc
+flash=/workspace/scratch/kavach-flash-v12
+run=$(mktemp -d /workspace/scratch/kavach-decider-resume.XXXXXXXX)
+KAVACH_LAB_PYTHON="$stage/venv/bin/python" evaluation/disconnected.sh \
+  -m evaluation.qualification.egress --phase local-decider-workbench --output "$run/egress.json" -- \
+  "$flash/run_together.py" --work "$run/engine" -- "$stage/venv/bin/python" \
+  -m evaluation.qualification.decision_replay --backend local-decider --local-deadline-seconds 45 --tender-only \
+  --workbench /workspace/kavach-workbench-adviser \
+  --node /opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node --output "$run/decision.json"
+```
