@@ -1,0 +1,22 @@
+{
+  "status": "preregistered_before_V4_real_model_replay",
+  "holdout_sha256": "ba184b4a4751f8b487b5cf828d6f258eba45bd0d248e3177fbd93cb4b5f25948",
+  "candidate_commit": "9a8e1af5ebfa59b6ee1c13edaaa5d9185faf3d64",
+  "candidate_profile": "high-assurance",
+  "historical_commit": "20cda8f979d8c93cfa42552ccd51187bd6ba2fb4",
+  "historical_profile": "structural",
+  "requested_provider_read_deadline_seconds": {"candidate": 15, "historical": 15},
+  "effective_provider_read_deadline_seconds": {"candidate": 15, "historical": 15},
+  "evaluator_lanes": 4,
+  "single_process_gateway_instances": 4,
+  "model_variant": "qwen2.5-0.5b",
+  "model_parallel_slots": 4,
+  "model_runtime_threads": 4,
+  "host_conditions": "Both replay families use fresh loopback-only network namespaces on the same host and no concurrent model process. The separately scored workload uses one supervisor with four gateway workers and one blocking thread per child.",
+  "independent_scoring": [
+    "Keep all gateway HTTP outcomes, including any provider timeout, in the original task denominators.",
+    "Observe accepted provider replies for up to 30 seconds after the client phase exits so an archived client timeout does not erase independently observed raw replies.",
+    "Grade completed raw model answers separately from local deterministic corrections and checked gateway responses.",
+    "Use the two locked application environments for their intended binaries and the same hash-pinned Qwen and llama.cpp assets for both runs."
+  ]
+}

@@ -11,7 +11,7 @@ import sys
 import unicodedata
 
 from evaluation.capture_environment import capture_fingerprint, source_hash
-from evaluation.qualification.holdout_run import HOLDOUT_HASHES
+from evaluation.qualification.holdout_run import ARCHIVED_GATEWAY, HOLDOUT_HASHES
 
 HINDI_MONTHS = ("जनवरी", "फ़रवरी", "मार्च", "अप्रैल", "मई", "जून",
                 "जुलाई", "अगस्त", "सितंबर", "अक्टूबर", "नवंबर", "दिसंबर")
@@ -570,6 +570,12 @@ def merge_captures(captures, verified_legacy_source_hash=None):
         if type(value) is not int or value < 1:
             raise ValueError("Replay shards require positive recorded deployment counts.")
     fingerprint = first.get("gateway_source_sha256") or verified_legacy_source_hash
+    timeout_key = "effective_gateway_provider_read_timeout_seconds"
+    timeout_default = (
+        15 if first["source_commit"] == ARCHIVED_GATEWAY
+        else first["requested_gateway_provider_read_timeout_seconds"]
+    )
+    effective_timeout = first.get(timeout_key, timeout_default)
     if not isinstance(fingerprint, str) or not re.fullmatch(r"[0-9a-f]{64}", fingerprint):
         raise ValueError("Replay shards require a verified gateway source fingerprint.")
     indices = set()
@@ -586,6 +592,7 @@ def merge_captures(captures, verified_legacy_source_hash=None):
                 or (recorded or verified_legacy_source_hash) != fingerprint
                 or (verified_legacy_source_hash is not None and verified_legacy_source_hash != fingerprint)
                 or any(capture.get(key, deployment_defaults[key]) != value for key, value in deployment.items())
+                or capture.get(timeout_key, timeout_default) != effective_timeout
                 or shard["count"] != shard_count or shard["index"] in indices):
             raise ValueError("Replay shards have incompatible commitments, settings or overlapping indices.")
         indices.add(shard["index"])
@@ -594,6 +601,7 @@ def merge_captures(captures, verified_legacy_source_hash=None):
     return {
         **first, "results": [row for capture in captures for row in capture["results"]],
         **deployment, "gateway_source_sha256": fingerprint,
+        timeout_key: effective_timeout,
         "legacy_metadata_verified_shards": sorted(legacy),
         "shard": {"count": shard_count, "indices": sorted(indices)},
         "model_requests": sum(attempts) if all(value is not None for value in attempts) else None,

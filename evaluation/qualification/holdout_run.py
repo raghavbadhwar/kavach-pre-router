@@ -25,6 +25,7 @@ from evaluation.harness import create_keys, service, unused_port
 from kavach_prerouter.security import Scope, issue_token
 
 CHAT = "/v1/chat/completions"
+ARCHIVED_GATEWAY = "20cda8f979d8c93cfa42552ccd51187bd6ba2fb4"
 HOLDOUT_HASHES = {
     "v1": "8c7d5d6bbcce3f59f55d1860cb7e23a7e85928359c381ca6065a72ecfd544ea9",
     "v2": "dc15c758db58faf40308f3e1444ffd5c820d78936a125003e2be0fb66d4a0848",
@@ -119,6 +120,15 @@ def capture_provider(origin):
             try:
                 yield capture
             finally:
+                # The historical client can time out before its local model
+                # answers. Its recorded status stays fixed while the recorder
+                # gives accepted provider requests time to finish.
+                deadline = time.monotonic() + 30
+                while upstream and time.monotonic() < deadline and any(
+                    item["path"] == CHAT and "provider_response_utf8" not in item
+                    for item in capture.attempts
+                ):
+                    time.sleep(0.05)
                 server.shutdown()
                 worker.join()
 
@@ -181,7 +191,7 @@ def replay(worker, items, args, state, upstream, model, verified_runtime):
             "KAVACH_DB": str(directory / "vault.db"),
             "KAVACH_LOCAL_URL": capture.url,
             "KAVACH_MODELS": model,
-            "KAVACH_PROVIDER_READ_TIMEOUT_SECONDS": "120" if upstream else "15",
+            "KAVACH_PROVIDER_READ_TIMEOUT_SECONDS": str(args.provider_read_timeout),
         }
         command = [sys.executable, "-m", "kavach_prerouter", "--port", str(port)]
         with service(command, args.source, env, url, "/readyz", directory / "gateway.log"):
@@ -240,9 +250,13 @@ def main():
     parser.add_argument("--shard", type=shard_specification, default=(0, 1),
                         help="Zero-based INDEX/COUNT. Used to resume long model runs without changing the holdout hash.")
     parser.add_argument("--runtime-threads", type=int, default=4)
+    parser.add_argument("--provider-read-timeout", type=int, choices=range(1, 121), metavar="SECONDS",
+                        help="Explicit gateway read deadline. The archived release always uses 15 seconds.")
     parser.add_argument("--output", type=Path, default=Path("-"))
     args = parser.parse_args()
     started_at = datetime.now(timezone.utc).isoformat()
+    if args.provider_read_timeout is None:
+        args.provider_read_timeout = 120 if args.assets or args.provider else 15
 
     data = sys.stdin.buffer.read() if args.cases == Path("-") else args.cases.read_bytes()
     digest = sha256(data).hexdigest()
@@ -303,7 +317,10 @@ def main():
         "gateway_instances": args.workers, "gateway_processes_per_instance": 1,
         "runtime_parallel_slots": args.workers if provider_count is not None else None,
         "runtime_threads": args.runtime_threads if provider_count is not None else None,
-        "requested_gateway_provider_read_timeout_seconds": 120 if upstream else 15,
+        "requested_gateway_provider_read_timeout_seconds": args.provider_read_timeout,
+        "effective_gateway_provider_read_timeout_seconds": (
+            15 if args.source_commit == ARCHIVED_GATEWAY else args.provider_read_timeout
+        ),
         "results": sorted(entries, key=lambda row: (row["case_id"], row["task"])),
     }
     serialized = (json.dumps(report, ensure_ascii=False, sort_keys=True) + "\n").encode()
