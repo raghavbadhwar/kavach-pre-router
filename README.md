@@ -32,6 +32,8 @@ The workbench issues short-lived gateway credentials from its signed browser ses
 
 Leave `KAVACH_ADVISER_MODE` unset for the local demo. Set `local-structured` or `local-decider` only when the gateway has that optional local backend. `synthetic-external` uses the gateway's configured synthetic listener with an explicitly selected **Cloud allowed** policy. Only the closed projection of evidence handles, status, units and counts reaches that path. The verifier and analyst/manager sign-off work when every model is offline.
 
+A CPU-only adviser may need more than the default 12 seconds for a decision. Set `KAVACH_LOCAL_ADVISER_TIMEOUT_SECONDS=45` in the workbench and `KAVACH_PROVIDER_READ_TIMEOUT_SECONDS=45` in the gateway to allow that time. The workbench accepts whole seconds from 1 through 60 for its local adviser. The upper bound matches the lifetime of its signed request credential. The default applies to an absent or invalid setting and to the synthetic hosted adviser.
+
 ## Perplexity Decider
 
 Kavach uses Decider as a typed adviser after deterministic verification. Its request contains opaque evidence handles, statuses, unit categories, and counts. It contains no raw document text, original identifiers, source quotes, or exact financial amounts. Decisions below an illustrative 0.75 top-probability threshold abstain. The application binds citations to local evidence and keeps model advice separate from its deterministic hold and human release controls.

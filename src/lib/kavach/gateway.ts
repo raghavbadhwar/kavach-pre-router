@@ -41,7 +41,17 @@ export async function gatewayConfig(): Promise<GatewayConfig | null> {
   }
 }
 
-async function gatewayRequest(config: GatewayConfig, path: string, claims: GatewayClaims, body: object): Promise<unknown> {
+const defaultTimeoutMs = 12_000;
+
+function localAdviserTimeoutMs() {
+  const value = process.env.KAVACH_LOCAL_ADVISER_TIMEOUT_SECONDS;
+  if (!value || !/^\d{1,2}$/.test(value)) return defaultTimeoutMs;
+  const seconds = Number(value);
+  return seconds >= 1 && seconds <= 60 ? seconds * 1000 : defaultTimeoutMs;
+}
+
+async function gatewayRequest(config: GatewayConfig, path: string, claims: GatewayClaims, body: object,
+  timeoutMs = defaultTimeoutMs): Promise<unknown> {
   const header = Buffer.from('{"alg":"HS256","typ":"JWT"}').toString("base64url");
   const payload = Buffer.from(JSON.stringify({
     ...claims, aud: "kavach-gateway", exp: Math.floor(Date.now() / 1000) + 60,
@@ -49,7 +59,7 @@ async function gatewayRequest(config: GatewayConfig, path: string, claims: Gatew
   const unsigned = header + "." + payload;
   const signature = createHmac("sha256", config.key).update(unsigned).digest("base64url");
   const response = await fetch(new URL(path, config.base), {
-    method: "POST", redirect: "error", cache: "no-store", signal: AbortSignal.timeout(12_000),
+    method: "POST", redirect: "error", cache: "no-store", signal: AbortSignal.timeout(timeoutMs),
     headers: { "Content-Type": "application/json", Authorization: "Bearer " + unsigned + "." + signature },
     body: JSON.stringify(body),
   });
@@ -90,7 +100,8 @@ export async function gatewayAdvice(
     const reply = adviceReply.parse(await gatewayRequest(config, "/internal/v1/advice", {
       ...scope, policy: external ? "CLOUD_ALLOWED" : "ONPREM_ONLY",
       adviser: true, ...(synthetic ? { synthetic: true } : {}),
-    }, { backend, evidence: input.facts, issueCount: input.issueCount, omitted: input.omittedEvidenceCount }));
+    }, { backend, evidence: input.facts, issueCount: input.issueCount, omitted: input.omittedEvidenceCount },
+    external ? defaultTimeoutMs : localAdviserTimeoutMs()));
     const details = {
       backend, model: reply.model, transport: reply.transport,
       probability: reply.probability, projectedBytes: reply.projectedBytes ?? 0,
