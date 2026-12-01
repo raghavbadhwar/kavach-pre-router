@@ -15,6 +15,9 @@ from kavach_prerouter.policy import Policy, ReviewRequired
     "नये कर्ज़ के तहत हर महीने ₹६९०२ चुकाने का प्रस्ताव दर्ज हुआ।",
     "Monthly take-home income: ₹76,120. The present credit installment each month totals ₹4180. "
     "Recurring monthly repayment in the offer: ₹6902.",
+    "INR 76120 lands in the borrower's salary account in a typical month. "
+    "Standing monthly repayment: INR 4180. The signed mortgage application states that the borrower "
+    "will repay INR 6902 each month.",
 ])
 def test_financial_roles_compose_from_independent_status_amount_and_recurrence(source):
     policy = Policy.from_env()
@@ -30,6 +33,8 @@ def test_financial_roles_compose_from_independent_status_amount_and_recurrence(s
     "The court gave the respondent through 22 October 2030 to lodge an objection.",
     "रजिस्ट्री ने १३ अक्तूबर २०३० को याचिका स्वीकार की। "
     "अदालत में जवाब देने की मोहलत २२ अक्टूबर २०३० तक है।",
+    "The signed petition entered the court's completion docket on 13 October 2030. "
+    "The operative direction gives the appellant through 22 October 2030 to reply.",
 ])
 def test_judicial_role_separates_completed_action_from_response_obligation(source):
     policy = Policy.from_env()
@@ -51,6 +56,8 @@ def test_judicial_role_separates_completed_action_from_response_obligation(sourc
     ("banking", "payment-summary", "The refinancing offer asks the borrower to repay ₹6902 every month or ₹7044."),
     ("banking", "payment-summary", "The refinancing offer asks another borrower's agent to repay ₹6902 every month."),
     ("banking", "payment-summary", "The refinancing offer asks the borrower to repay ₹6902 every month, subject to approval."),
+    ("banking", "payment-summary", "The withdrawn application said the borrower will repay ₹6902 each month."),
+    ("banking", "payment-summary", "The application may require a ₹6902 debit each month."),
 ])
 def test_concepts_hold_wrong_subject_temporal_modality_and_other_stated_values(domain, task, source):
     with pytest.raises(ReviewRequired):
