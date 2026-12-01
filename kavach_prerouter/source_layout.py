@@ -10,7 +10,7 @@ _LABEL_LINE = re.compile(
     r"[ \t]*(?:(?P<bullet>[-+*]|[0-9]{1,3}\))[ \t]+)?"
     r"(?P<label>[^:=：\r]{1,96})(?P<separator>[:=：])(?P<value>[^\r]*)\r?"
 )
-_MARKDOWN_HEADING = re.compile(r"^#{1,6}\s+(.+?)\s*#*$")
+_MARKDOWN_HEADING = re.compile(r"^#{1,6}[ \t]+")
 _SECTION_RULE = re.compile(r"(?:-{3,}|\*{3,}|_{3,})")
 
 
@@ -48,9 +48,9 @@ def normalize_labeled_layout(
     for index, line in enumerate(lines):
         title = line.strip()
         if nonoperative_heading and title:
-            marked = _MARKDOWN_HEADING.fullmatch(title)
+            marked = _MARKDOWN_HEADING.match(title)
             if marked:
-                title = marked[1]
+                title = title[marked.end():].rstrip("#").rstrip()
             if title.startswith(("**", "__")) and title.endswith(title[:2]):
                 title = title[2:-2]
             if nonoperative_heading(title):
