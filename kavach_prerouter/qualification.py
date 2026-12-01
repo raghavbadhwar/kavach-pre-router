@@ -12,8 +12,10 @@ from .security import TOKEN, TOKEN_PREFIX, _protection_ranges
 
 _INSTRUCTIONS = {
     "affordability": (
-        "Return currency unchanged, total_payment equal to existing_payment plus proposed_payment, "
-        "and remaining_income equal to monthly_income minus total_payment. Use JSON numbers for amounts."
+        "Return exactly these keys in order: currency, total_payment, remaining_income. "
+        "Copy currency. Add existing_payment and proposed_payment for total_payment. "
+        "Subtract total_payment from monthly_income for remaining_income. "
+        "Write final integer amounts only. Omit formulas, working and explanations."
     ),
     "payment-summary": "Return currency and proposed_payment unchanged.",
     "deadline": (
