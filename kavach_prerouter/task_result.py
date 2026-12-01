@@ -36,6 +36,13 @@ def projected_answer(task, wire, path):
     return answer
 
 
+def _unique_fields(pairs):
+    result = dict(pairs)
+    if len(result) != len(pairs):
+        raise ValueError("Repeated answer field")
+    return result
+
+
 def verified_reply(reply, path, task, expected, restore):
     if expected is None:
         reply["kavach_verification"] = {"task": task, "state": "unverified_multiple_sources"}
@@ -59,7 +66,7 @@ def verified_reply(reply, path, task, expected, restore):
     if not isinstance(received_text, str) or not received_text.strip():
         raise GatewayError(502, "incomplete_task_response")
     try:
-        received = json.loads(received_text)
+        received = json.loads(received_text, object_pairs_hook=_unique_fields)
     except (ValueError, RecursionError):
         received = None
     if "reference" in expected:

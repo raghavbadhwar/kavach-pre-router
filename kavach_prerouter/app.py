@@ -18,7 +18,7 @@ from .observability import audit_event, register_health
 from .policy import Policy, ReviewRequired
 from .review import ReviewQueue
 from .revocations import Revocations
-from .security import Sender, Vault, authenticate, require_capability
+from .security import Sender, Vault, assert_active, authenticate, require_capability
 
 MAX_JSON_BYTES = 2_000_000
 SAFE_MODEL = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,100}\Z")
@@ -182,6 +182,8 @@ def create_app() -> FastAPI:
         restore = restore_for(scope)
         if not stream:
             try:
+                if qualified:
+                    await admission.offload(assert_active, scope)
                 return await admission.offload(protocol.restore_response, path, safe_json(response), restore)
             finally:
                 await response.aclose()
@@ -192,6 +194,8 @@ def create_app() -> FastAPI:
         async def events():
             try:
                 async for block in protocol.stream_response(path, response.aiter_lines(), restore):
+                    if qualified:
+                        await admission.offload(assert_active, scope)
                     yield block
             except Exception:
                 body = json.dumps(error_body("invalid_provider_stream"), separators=(",", ":"))
@@ -306,6 +310,8 @@ def create_app() -> FastAPI:
         payload = await read_json(request)
         if qualified:
             require_capability(scope, "submit")
+            if (scope.domain, scope.task) not in policy.enabled:
+                raise GatewayError(403, "task_disabled")
             if payload.get("backend") == "synthetic-external":
                 raise GatewayError(403, "external_forbidden")
         return await advise(scope, payload, sender)
