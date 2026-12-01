@@ -92,3 +92,32 @@ def test_snapshot_manifest_binds_both_exact_files(tmp_path):
         operator._verify_pair_manifest(vault_a, reviews_b, key)
     with pytest.raises(GatewayError, match="snapshot_pair_mismatch"):
         operator._verify_pair_manifest(vault_a, reviews_a, b"b" * 32)
+
+
+def test_pair_manifest_verification_requires_self_contained_databases(tmp_path):
+    vault = tmp_path / "vault.db"
+    reviews = tmp_path / "reviews.db"
+    database(vault, "vault")
+    database(reviews, "reviews")
+    key = b"a" * 32
+    operator._write_pair_manifest(vault, reviews, key)
+    (tmp_path / "reviews.db-wal").touch()
+    with pytest.raises(GatewayError, match="snapshot_pair_mismatch"):
+        operator._verify_pair_manifest(vault, reviews, key)
+
+
+def test_verify_requires_review_companion_for_a_marked_vault_snapshot(tmp_path):
+    from kavach_prerouter.security import Revocations, Vault
+
+    ledger = Revocations.initialize(tmp_path / "revocations.db")
+    key_path = tmp_path / "storage.key"
+    operator._write_private(key_path, (b"a" * 32).hex().encode("ascii"))
+    vault = tmp_path / "vault.db"
+    Vault(vault, b"a" * 32, revocations=ledger)
+    with closing(sqlite3.connect(vault)) as connection, connection:
+        connection.execute("CREATE TABLE kavach_snapshot_pair (version INTEGER)")
+    args = operator._parser().parse_args([
+        "vault-verify", "--db", str(vault), "--storage-key", str(key_path), "--revocations", str(ledger.path),
+    ])
+    with pytest.raises(GatewayError, match="review_snapshot_paths_required"):
+        operator._run(args)

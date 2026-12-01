@@ -95,6 +95,8 @@ def _copy_snapshot(source: Path, stage: Path) -> None:
     source_uri = source.absolute().as_uri() + "?mode=ro"
     with closing(sqlite3.connect(source_uri, uri=True, timeout=5)) as src, closing(sqlite3.connect(stage)) as dst:
         src.backup(dst, pages=64, progress=progress, sleep=0.05)
+        if dst.execute("PRAGMA journal_mode = DELETE").fetchone() != ("delete",):
+            raise GatewayError(503, "snapshot_invalid")
         if dst.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
             raise GatewayError(503, "snapshot_invalid")
 
@@ -155,6 +157,11 @@ def _write_pair_manifest(vault: Path, reviews: Path, key: bytes):
 def _verify_pair_manifest(vault: Path, reviews: Path, key: bytes):
     manifest = _pair_manifest(vault)
     _private_input(manifest, code="snapshot_pair_mismatch")
+    for database in (vault, reviews):
+        for ending in ("-journal", "-wal", "-shm"):
+            sidecar = database.with_name(database.name + ending)
+            if sidecar.exists() or sidecar.is_symlink():
+                raise GatewayError(400, "snapshot_pair_mismatch")
     with manifest.open("rb") as file:
         observed = file.read(512)
     if not hmac.compare_digest(observed, _pair_receipt(vault, reviews, key)):
@@ -327,6 +334,12 @@ def _run(args) -> dict:
         return {"rotated_rows": vault.rotate_key(_key(args.new_key))}
     _distinct(args.db, args.reviews, args.revocations, args.storage_key)
     vault = _operator_vault(args.db, key, ledger)
+    if _snapshot_requires_pair(args.db):
+        if args.reviews is None:
+            raise GatewayError(400, "review_snapshot_paths_required")
+        with _consistent_pair(args.db, args.reviews):
+            _verify_pair_manifest(args.db, args.reviews, vault.review_key())
+            return {"vault_rows": vault.verify(), "review_rows": _verify_reviews(args.reviews, vault)}
     verified = {"vault_rows": vault.verify()}
     if args.reviews is not None:
         verified["review_rows"] = _verify_reviews(args.reviews, vault)
