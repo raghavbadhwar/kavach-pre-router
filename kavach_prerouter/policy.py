@@ -191,10 +191,15 @@ TIME_VALUE = re.compile(
     r"(?:\s*(?P<period_last>am|pm|सुबह|शाम|दोपहर)(?!\w))?(?![0-9.:])",
     re.IGNORECASE,
 )
+_MINUTE_UNITS = r"minutes?|mins?|मिनट"
+_HOUR_UNITS = r"hours?|hrs?|घंटे|घंटा|घण्टे|घण्टा"
 DURATION = re.compile(
-    r"(?P<duration>[0-9]{1,4})(?:[\s-]*(?P<unit>minutes?|mins?|hours?|hrs?|मिनट|घंटे|घंटा)(?!\w))?(?![0-9.,])",
+    rf"(?P<duration>[0-9]{{1,4}})(?:[\s-]*(?P<unit>{_MINUTE_UNITS}|{_HOUR_UNITS})(?!\w)"
+    rf"(?:[ \t]+(?:(?:and|और)[ \t]+)?(?P<remainder>[0-9]{{1,2}})[\s-]*(?:{_MINUTE_UNITS})(?!\w))?)?"
+    r"(?![0-9.,])",
     re.IGNORECASE,
 )
+_HOUR_UNIT = re.compile(rf"(?:{_HOUR_UNITS})", re.IGNORECASE)
 JOINER = re.compile(
     r"^\s*[:=–—]?\s*(?:(?:is|was|were|are|has\s+been|have\s+been|had\s+been|on|at|as|by|for|of|total|totals|equals|per|"
     r"month|monthly|to|come|comes|would|will|be|set|booked|scheduled|recorded|received|reads|"
@@ -658,8 +663,14 @@ def _literal_time(match: re.Match) -> str:
 
 def _literal_duration(match: re.Match) -> int:
     minutes = int(match["duration"])
-    if (match["unit"] or "").casefold() in {"hour", "hours", "hr", "hrs", "घंटे", "घंटा"}:
+    hours = _HOUR_UNIT.fullmatch(match["unit"] or "") is not None
+    if hours:
         minutes *= 60
+    if match["remainder"] is not None:
+        remainder = int(match["remainder"])
+        if not hours or remainder >= 60:
+            raise ReviewRequired
+        minutes += remainder
     if not 1 <= minutes <= 1440:
         raise ReviewRequired
     return minutes
