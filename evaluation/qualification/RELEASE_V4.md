@@ -2,6 +2,8 @@
 
 The gateway product is frozen at `9a8e1af5ebfa59b6ee1c13edaaa5d9185faf3d64`. The workbench adapter and tender rules are frozen at `c188d5b3eb3ac58703379090db95da0cfd6768ed`. This record covers the Linux x86_64, CPython 3.12 release with synthetic data.
 
+**Official result: 99.60/100, below target.** All four blockers and 49 checklist observations passed. The 30-minute added p95 of 55.628 ms exceeded the mandatory 50 ms limit. The official score report has SHA-256 `ff7fcf8e0a477f4786f9e9fa6d68e126dc4a1587e5b5b1e4f4cdcc1fa0de1f78`. Its operational input has SHA-256 `b176f153caed23cca799de1a66b6c2cc3a7be66129e0dd39d5ce22b4321fe3b8`. [Full rubric](scorecard.md)
+
 ## Fresh checkout and first request
 
 Use a Git credential with read access to the two private repositories. The commands use the ordinary dependency installers during staging. The replay itself uses loopback providers.
@@ -39,5 +41,7 @@ The full run then completed 28,816 pairs over 1,800.055 seconds with zero unexpe
 Across all 600 tasks the actual CPU-model run produced 424 verified correct, policy-safe results among 450 eligible cases (94.22%). Of the 425 evaluable standalone model replies, 241 were correct. Kavach supplied 183 explicit local corrections. The 26 incomplete requests comprised 21 HTTP 502 responses for truncated output and five HTTP 503 responses at the configured provider deadline. All 26 were banking affordability tasks. Eligible completion by domain was 124/150 banking and 150/150 each in legal and personal records. All 150 ineligible tasks remained local. [Observed model, failure, retention and correction counts](qualification_report-v4-actual.json)
 
 All seven public replay phases passed, including 428 tests and 70 subtests, restored-file expiry and same-label tenant isolation, workbench tender arithmetic, historical upgrade and rollback, routing and actual local review. Ten independent tests exercised recovery from the signed archive. All five signed lifecycle traces had zero non-loopback or unresolved connection attempts. The officer’s supplemental on-premises capture of the real workbench request has SHA-256 `49c22aa86d71dcfdc1f8748c14fdf11559cd2770c826667e694d53bfb1e3228f`. [Public replay commands](../../docs/superpowers/checkpoints.md#fourth-frozen-candidate)
+
+On the same 600 tasks, the archived structural gateway sent all 150 restricted requests and exposed 1,561 critical forbidden occurrences. Its local model answered 1/379 evaluable eligible replies correctly. Across the 450 eligible tasks, zero returned a policy-safe correct result. The historical and candidate runs used the identical model, 15-second effective provider read deadline and original per-task denominators. [Run settings](scorecard-v4-run-settings.json)
 
 The pinned AgentCloak comparison covers native digest, readiness and restart. The Kavach latency and utility measurements cover the documented Kavach builds. No market-wide superiority or 100× speed claim was measured. [Reference command and observations](../verification.md#authorized-vendor-baseline)
