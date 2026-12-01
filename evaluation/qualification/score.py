@@ -12,7 +12,9 @@ import unicodedata
 
 from evaluation.capture_environment import capture_fingerprint, source_hash
 from evaluation.qualification.deployment import launch_arguments, selected, verify_instance_observations
-from evaluation.qualification.holdout_run import ARCHIVED_GATEWAY, HOLDOUT_HASHES
+from evaluation.qualification.holdout_run import (
+    ARCHIVED_GATEWAY, DEPLOYMENT_BOUND_HOLDOUTS, HOLDOUT_HASHES, holdout_version,
+)
 
 HINDI_MONTHS = ("जनवरी", "फ़रवरी", "मार्च", "अप्रैल", "मई", "जून",
                 "जुलाई", "अगस्त", "सितंबर", "अक्टूबर", "नवंबर", "दिसंबर")
@@ -639,6 +641,11 @@ def main():
     if args.cases in args.replay or len(set(args.replay)) != len(args.replay):
         parser.error("Provide separate, unique case and replay sources.")
     source = sys.stdin.buffer.read() if args.cases == Path("-") else args.cases.read_bytes()
+    sha = sha256(source).hexdigest()
+    try:
+        version = holdout_version(sha, args.holdout_version, require_commitment=args.verify_holdout)
+    except ValueError as error:
+        parser.error(str(error))
     captures = [
         json.loads(sys.stdin.buffer.read() if replay == Path("-") else replay.read_bytes())
         for replay in args.replay
@@ -647,22 +654,19 @@ def main():
         parser.error("Provide the frozen gateway source checkout for legacy attestation.")
     verified_source_hash = source_hash(args.gateway_source) if args.gateway_source else None
     capture = merge_captures(captures, verified_source_hash)
-    if args.holdout_version == "v5" and capture["profile"] == "high-assurance":
+    if sha != capture["case_sha256"]:
+        parser.error("Case and replay fingerprints do not match the selected corpus.")
+    if version in DEPLOYMENT_BOUND_HOLDOUTS and capture["profile"] == "high-assurance":
         try:
             if not args.gateway_source:
-                raise ValueError("V5 grading requires the frozen gateway source.")
+                raise ValueError(f"{version.upper()} grading requires the frozen gateway source.")
             deploy = selected(args, args.gateway_source)
             if deploy is None or capture.get("deployment") != deploy.evidence():
-                raise ValueError("V5 capture does not match the independently pinned deployment.")
+                raise ValueError("Capture does not match the independently pinned deployment.")
             if capture.get("gateway_source_sha256") != verified_source_hash:
-                raise ValueError("V5 capture does not match the frozen gateway bytes.")
+                raise ValueError("Capture does not match the frozen gateway bytes.")
         except (OSError, ValueError) as error:
             parser.error(str(error))
-    sha = sha256(source).hexdigest()
-    allowed = [HOLDOUT_HASHES[args.holdout_version]] if args.holdout_version else HOLDOUT_HASHES.values()
-    verify = args.verify_holdout or args.holdout_version
-    if sha != capture["case_sha256"] or verify and sha not in allowed:
-        parser.error("Case and replay fingerprints do not match the selected corpus.")
     judgments = json.loads(args.judgments.read_bytes()) if args.judgments else []
     approved = set()
     if args.metadata_counterfactuals:
@@ -684,14 +688,14 @@ def main():
         raw_evidence = args.operational_evidence.read_bytes()
         result["scored_inputs"]["operational_evidence_sha256"] = sha256(raw_evidence).hexdigest()
         evidence = json.loads(raw_evidence)
-        if args.holdout_version == "v4" or "candidate_commit" in evidence:
+        if version == "v4" or version in DEPLOYMENT_BOUND_HOLDOUTS or "candidate_commit" in evidence:
             if (evidence.get("candidate_commit") != capture["source_commit"]
                     or evidence.get("gateway_source_sha256") != (capture.get("gateway_source_sha256")
                                                                  or verified_source_hash)
                     or evidence.get("holdout_sha256", sha) != sha):
                 parser.error("Operational evidence belongs to a different gateway build or holdout.")
-        if args.holdout_version == "v5" and evidence.get("deployment") != capture.get("deployment"):
-            parser.error("V5 operational evidence used a different gateway deployment.")
+        if version in DEPLOYMENT_BOUND_HOLDOUTS and evidence.get("deployment") != capture.get("deployment"):
+            parser.error("Operational evidence used a different gateway deployment.")
         result["scorecard"] = scorecard(result, evidence)
     serial = json.dumps(result, indent=2, ensure_ascii=False, sort_keys=True) + "\n"
     if args.output == Path("-"):

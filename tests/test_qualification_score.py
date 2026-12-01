@@ -1,5 +1,7 @@
 import hashlib
 import json
+from pathlib import Path
+import sys
 
 import pytest
 
@@ -193,3 +195,60 @@ def test_same_wire_counterfactual_excludes_only_the_proven_sdk_header():
 
     attempt["headers"].append(["X-Unexpected", "29"])
     assert grade_holdout(cases, capture, approved_metadata=approved)["critical_disclosure"] == "fail"
+
+
+def test_frozen_v4_aggregate_reproduces_published_score_and_blocking_p95():
+    evidence = Path(__file__).resolve().parents[1] / "evaluation/qualification"
+    official = json.loads((evidence / "qualification_report-v4-final.json").read_bytes())
+    candidate = json.loads((evidence / "qualification_report-v4-actual.json").read_bytes())
+    latency = official["formal_latency"]
+    checks = {
+        check: {"passed": True, "evidence": "qualification_report-v4-final.json"}
+        for rows in CHECKLISTS.values() for row in rows if isinstance(row, tuple) for check in row
+    }
+    assert {"passed": len(checks), "failed": 0} == official["checklist"]
+    ratios = {
+        field: candidate[name]["numerator"] / candidate[name]["denominator"]
+        for field, name in (("required_fact_retention", "required_facts_retained"),
+                            ("neutral_control_retention", "neutral_controls_retained"),
+                            ("safe_automation", "safe_automation_completion"))
+    }
+    observed = scorecard(
+        {"complete_capture": True, "critical_disclosure": official["blockers"]["critical_disclosure"],
+         "ratios": ratios},
+        {"blockers": official["blockers"], "checks": checks,
+         "latency": {quantile: {"comparable": True, "added_ms": latency[f"added_{quantile}_ms"],
+                                "evidence": "qualification_report-v4-final.json"} for quantile in ("p95", "p99")}},
+    )
+    for key in ("score", "status", "weighted_threshold_met", "all_required_targets_met", "required_targets", "blockers"):
+        assert observed[key] == official[key]
+
+
+@pytest.mark.parametrize("release", ["v5", "v6"])
+@pytest.mark.parametrize("omit_version", [False, True])
+def test_committed_candidate_always_requires_its_frozen_source_and_deployment(
+    tmp_path, monkeypatch, capsys, release, omit_version,
+):
+    from evaluation.qualification import holdout_run, score
+
+    cases, capture = case_and_capture({"filing_date": "2031-01-04"})
+    path = tmp_path / "cases.json"
+    path.write_text(json.dumps(cases))
+    commitment = hashlib.sha256(path.read_bytes()).hexdigest()
+    monkeypatch.setitem(holdout_run.HOLDOUT_HASHES, release, commitment)
+    wire = tmp_path / "capture.json"
+    wire.write_text(json.dumps({**capture, "case_sha256": commitment, "profile": "high-assurance"}))
+    version = [] if omit_version else ["--holdout-version", release]
+
+    monkeypatch.setattr(sys, "argv", ["score", "--cases", str(path), "--replay", str(wire), *version])
+    with pytest.raises(SystemExit) as scored:
+        score.main()
+    assert scored.value.code == 2
+    assert f"{release.upper()} grading requires the frozen gateway source" in capsys.readouterr().err
+
+    monkeypatch.setattr(sys, "argv", ["holdout_run", "--cases", str(path), "--profile", "high-assurance",
+                                      "--source-commit", "1" * 40, *version])
+    with pytest.raises(SystemExit) as replayed:
+        holdout_run.main()
+    assert replayed.value.code == 2
+    assert f"{release.upper()} candidate requires its pinned gateway deployment" in capsys.readouterr().err

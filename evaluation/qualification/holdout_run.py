@@ -33,8 +33,10 @@ HOLDOUT_HASHES = {
     "v3": "79e4bbcefee1d11830028d5c4362dc0aa4c232862e7e468a7fa1e7c2bdaf2943",
     "v4": "ba184b4a4751f8b487b5cf828d6f258eba45bd0d248e3177fbd93cb4b5f25948",
     "v5": "352796ed2d7ceb9a7a63cc325bb72fa972e8b89ff9a1e30865ea52f190bb0bcd",
+    "v6": "277288f2a0f34b8da89f6588d95c21daa2eca087d41d7a65dd26c3dd2a4ee9a7",
 }
 HOLDOUT_HASH = HOLDOUT_HASHES["v1"]
+DEPLOYMENT_BOUND_HOLDOUTS = frozenset({"v5", "v6"})
 TASK_PROMPTS = {
     "affordability": "Return a JSON object with remaining_income, total_payment, and currency. Total payment is existing plus proposed, and remaining income is monthly income minus total payment.",
     "payment-summary": "Return a JSON object with currency and proposed_payment.",
@@ -238,6 +240,17 @@ def shard_specification(value):
     return index, count
 
 
+def holdout_version(digest, requested=None, *, require_commitment=False):
+    if requested:
+        if digest != HOLDOUT_HASHES[requested]:
+            raise ValueError("The holdout checksum does not match its selected frozen commitment.")
+        return requested
+    observed = next((name for name, checksum in HOLDOUT_HASHES.items() if digest == checksum), None)
+    if require_commitment and observed is None:
+        raise ValueError("The holdout checksum does not match a frozen commitment.")
+    return observed
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     launch_arguments(parser)
@@ -267,9 +280,10 @@ def main():
 
     data = sys.stdin.buffer.read() if args.cases == Path("-") else args.cases.read_bytes()
     digest = sha256(data).hexdigest()
-    allowed = [HOLDOUT_HASHES[args.holdout_version]] if args.holdout_version else HOLDOUT_HASHES.values()
-    if (args.verify_holdout or args.holdout_version) and digest not in allowed:
-        parser.error("The holdout checksum does not match the frozen commitment.")
+    try:
+        version = holdout_version(digest, args.holdout_version, require_commitment=args.verify_holdout)
+    except ValueError as error:
+        parser.error(str(error))
     cases = json.loads(data)
     job_count = sum(len(case["tasks"]) for case in cases)
     shard_index, shard_count = args.shard
@@ -285,8 +299,8 @@ def main():
         args.deployment = selected(args, args.source)
         if args.deployment and args.deployment.record["candidate_commit"] != args.source_commit:
             raise ValueError("Holdout source commit does not match the selected deployment.")
-        if args.holdout_version == "v5" and args.profile == "high-assurance" and not args.deployment:
-            raise ValueError("The V5 candidate requires its pinned gateway deployment.")
+        if version in DEPLOYMENT_BOUND_HOLDOUTS and args.profile == "high-assurance" and not args.deployment:
+            raise ValueError(f"The {version.upper()} candidate requires its pinned gateway deployment.")
     except (ValueError, OSError) as error:
         parser.error(str(error))
 

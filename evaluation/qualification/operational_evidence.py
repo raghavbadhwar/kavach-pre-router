@@ -16,7 +16,8 @@ from evaluation.qualification.model import asset_records
 from evaluation.qualification.pack import verify_archive
 from evaluation.qualification.pack_delivery import ARCHIVE
 from evaluation.qualification.release_replay import BASELINE, revision, save
-from evaluation.qualification.score import HOLDOUT_HASHES, grade_holdout, merge_captures, proved_metadata
+from evaluation.qualification.holdout_run import DEPLOYMENT_BOUND_HOLDOUTS, HOLDOUT_HASHES
+from evaluation.qualification.score import grade_holdout, merge_captures, proved_metadata
 from evaluation.qualification.sign import verify_signature
 from evaluation.qualification.verify_load import ensure, verify as verify_load
 from kavach_prerouter.adviser import validate_decisions_payload
@@ -504,14 +505,14 @@ def same_deployment(primary, historical, *, differing_gateway_architecture=False
             and all(primary[key] == historical[key] for key in ("model", "model_provenance")))
 
 
-def v5_deployment(path, checksum, digest, candidate, variant, deployment):
+def bound_run_settings(path, checksum, digest, candidate, variant, deployment):
     ensure(deployment is not None and sha256(path) == checksum,
-           "V5 requires independently pinned deployment and run settings.")
+           "Release requires independently pinned deployment and run settings.")
     settings = read(path)
     ensure(settings["holdout_sha256"] == digest and settings["candidate_commit"] == candidate
            and settings["historical_commit"] == BASELINE and settings["model_variant"] == variant
            and settings["candidate_deployment_sha256"] == deployment.fingerprint,
-           "V5 run settings do not belong to this candidate, corpus, model and deployment.")
+           "Run settings do not belong to this candidate, corpus, model and deployment.")
     return {
         kind: {
             "workers": settings["evaluator_lanes"],
@@ -574,9 +575,9 @@ def holdout_checks(evidence, args, candidate, fingerprint, variant, development)
     deployments = {}
     if args.holdout_version == "v4":
         deployments = v4_deployment(args.run_settings, digest, candidate, variant)
-    elif args.holdout_version == "v5":
-        deployments = v5_deployment(args.run_settings, args.run_settings_sha256, digest, candidate, variant,
-                                    args.deployment)
+    elif args.holdout_version in DEPLOYMENT_BOUND_HOLDOUTS:
+        deployments = bound_run_settings(args.run_settings, args.run_settings_sha256, digest, candidate, variant,
+                                         args.deployment)
     paths = args.candidate_capture
     capture = matching_capture(paths, cases, digest, candidate, "high-assurance", variant, source=fingerprint,
                                deployment=deployments.get("candidate"))
@@ -619,7 +620,9 @@ def holdout_checks(evidence, args, candidate, fingerprint, variant, development)
         if args.run_settings:
             sources.append(args.run_settings)
         # Both process layouts already matched the predeclared settings.
-        comparability = same_deployment(capture, baseline, differing_gateway_architecture=args.holdout_version == "v5")
+        comparability = same_deployment(
+            capture, baseline, differing_gateway_architecture=args.holdout_version in DEPLOYMENT_BOUND_HOLDOUTS,
+        )
         evidence.check("comparable_holdout_baseline",
                        comparability and grade["complete_capture"]
                        and baseline_grade["complete_capture"] and baseline_grade["counts"]["model_evaluable"] > 0,
@@ -709,10 +712,11 @@ def main():
         ("baseline_capture", "baseline_checkout"),
     )):
         parser.error("Supply each evidence source with its corresponding trust, namespace, or capture input.")
-    if bool(args.run_settings) != (args.holdout_version in {"v4", "v5"}):
-        parser.error("V4 and V5 holdout grading require the preregistered run settings.")
-    if bool(args.run_settings_sha256) != (args.holdout_version == "v5"):
-        parser.error("V5 requires a separately pinned run settings SHA-256.")
+    bound = args.holdout_version in DEPLOYMENT_BOUND_HOLDOUTS
+    if bool(args.run_settings) != (args.holdout_version == "v4" or bound):
+        parser.error("This release's holdout grading requires the preregistered run settings.")
+    if bool(args.run_settings_sha256) != bound:
+        parser.error("This release requires a separately pinned run settings SHA-256.")
     if args.independent_review and not (args.holdout and args.grade and args.soak):
         parser.error("A final independent review needs the holdout grade and formal load artifacts.")
     if args.soak_native and not (args.soak and args.runtime_delivery):

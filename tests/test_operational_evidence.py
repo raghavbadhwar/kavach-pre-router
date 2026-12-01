@@ -1,5 +1,6 @@
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -122,6 +123,27 @@ def test_equal_requested_deadlines_do_not_make_effective_settings_comparable():
     assert not ops.same_deployment(primary, {**primary, "runtime_parallel_slots": 2})
     del primary["gateway_processes_per_instance"]
     assert not ops.same_deployment(primary, primary)
+
+
+def test_successor_run_settings_bind_the_exact_deployment_and_effective_deadline(tmp_path):
+    deployment = SimpleNamespace(fingerprint="fixture-deployment", workers=4)
+    plan = write(tmp_path / "run-settings.json", {
+        "holdout_sha256": "fixture-holdout", "candidate_commit": "fixture-release",
+        "historical_commit": ops.BASELINE, "model_variant": "fixture-model",
+        "candidate_deployment_sha256": deployment.fingerprint,
+        "evaluator_lanes": 4, "model_parallel_slots": 4, "model_runtime_threads": 4,
+        "requested_provider_read_deadline_seconds": {"candidate": 15, "historical": 15},
+        "effective_provider_read_deadline_seconds": {"candidate": 15, "historical": 15},
+    })
+    hashes = ("fixture-holdout", "fixture-release", "fixture-model")
+    declaration = ops.bound_run_settings(plan, ops.sha256(plan), *hashes, deployment)
+    assert declaration["candidate"]["gateway_processes_per_instance"] == 4
+    assert declaration["historical"]["gateway_processes_per_instance"] == 1
+    assert declaration["candidate"]["effective_gateway_provider_read_timeout_seconds"] == 15
+    with pytest.raises(ValueError, match="pinned deployment and run settings"):
+        ops.bound_run_settings(plan, "wrong", *hashes, deployment)
+    with pytest.raises(ValueError, match="do not belong"):
+        ops.bound_run_settings(plan, ops.sha256(plan), *hashes, SimpleNamespace(fingerprint="wrong", workers=4))
 
 
 def test_review_digest_binds_pre_operations_grade_and_recomputed_pairs(tmp_path):
