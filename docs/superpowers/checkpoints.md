@@ -83,3 +83,27 @@ cd /workspace/kavach-qualification-v2
 ```
 
 The third independent holdout was sealed before the retired V2 cases were disclosed. It covers 300 fictional documents, 600 tasks and 30 source families across banking, legal and personal records. The custodian holds its decryption key. Its plaintext SHA-256 is `79e4bbcefee1d11830028d5c4362dc0aa4c232862e7e468a7fa1e7c2bdaf2943`. [Third commitment](../../evaluation/qualification/holdout_commitment-v3.json)
+
+### Frozen third candidate
+
+Candidate `8d5bc4f8a2605ca9967421d5a104536b34ea2310` uses the 69-wheel Python 3.12 Linux x86_64 lock. The frozen checkout passed 153 focused policy tests, including exact projection and zero ineligible dispatch on two retired corpora. Eligible projection counts were 425/450 on retired V1 and 450/450 on retired V2. The blind commitment remains distinct from these development results. Use the existing detached checkout shown below, or create it once with `git worktree add --detach ../kavach-qualification-v3 8d5bc4f8a2605ca9967421d5a104536b34ea2310`.
+
+To resume public acceptance after the signed install, use the same output directory so the release runner verifies completed steps. The command checks the workbench, archived prior revision and local model before running the gateway regressions and socket traces.
+
+```sh
+cd /workspace/kavach-qualification-v3
+stage=/workspace/scratch/kavach-qualification-v3.g17PtvCx
+"$stage/venv/bin/python" -m evaluation.qualification.release_replay \
+  --baseline /workspace/kavach-qualification-baseline --workbench /workspace/kavach-workbench \
+  --assets "$stage/extracted/assets" --output /workspace/scratch/kavach-qual-integration/public-v3
+```
+
+If a full load run was interrupted, preserve its raw pairs and run the following in the frozen checkout with a new output directory. Select the clean 69-wheel Python environment. The matched workload uses four gateway processes, one blocking worker per process, 16 concurrent clients and a 1,800-second measured window.
+
+```sh
+run=$(mktemp -d /workspace/scratch/kavach-v3-resumed.XXXXXXXX)
+export KAVACH_LAB_PYTHON=/workspace/scratch/kavach-load-operations/pinned-env/bin/python
+evaluation/disconnected.sh -m evaluation.qualification.load \
+  --profile high-assurance --gateway-workers 4 --blocking-workers 1 --seconds 1800 --output "$run/load"
+"$KAVACH_LAB_PYTHON" -m evaluation.qualification.verify_load "$run/load" --checkout "$PWD"
+```
