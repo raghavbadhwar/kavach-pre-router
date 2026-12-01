@@ -18,3 +18,9 @@ Assign the shared service wiring and dispatch policy to an integrator. After int
 ## Offline privacy lab, 1 December 2026
 
 Gateway release base `7cefd26`, candidate gateway source `30f854d`. The offline wheel install, regression suite, isolated provider captures and fresh-matter benchmark are recorded in [the lab runbook](../../evaluation/LOCAL_LAB.md). Rerun the main evidence gate with `evaluation/disconnected.sh -m evaluation.privacy_replay --output my-capture.json` in the prepared archive. The scored baseline deliberately fails one structural occurrence. Full contextual coverage remains unachieved.
+
+## Offline assurance qualification
+
+The development base is `20cda8f`. Reproduce its fixture baseline with `python -m pytest -q` and `evaluation/disconnected.sh -m evaluation.privacy_replay` in the documented offline environment. The evaluation team froze the 100-point rubric in `d64bab0`; its SHA-256 is `08a660f1140c9942ba3e4fbce9c8a1c8c2231c0a96df439d601324c72ba1cd57`. The independent 300-document holdout plaintext SHA-256 is `8c7d5d6bbcce3f59f55d1860cb7e23a7e85928359c381ca6065a72ecfd544ea9`. Implementers work from six public task specifications and the separate development set.
+
+The first qualification commit chain adds bounded observability and a local review client. Reproduce the pre-integration checks with `python -m pytest -q tests/test_observability.py` and `python -m evaluation.qualification.routing`. These checks use synthetic loopback providers. The complete candidate must also pass the model, holdout, recovery and timed load gates described by the frozen scorecard.
