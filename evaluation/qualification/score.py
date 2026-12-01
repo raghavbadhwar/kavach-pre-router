@@ -199,6 +199,20 @@ def disclosure(fact, text, projections):
     return None
 
 
+def completed_model_answer(attempt):
+    content = attempt.get("provider_content")
+    if "provider_response_utf8" not in attempt:
+        return content
+    packet = parse_object(attempt["provider_response_utf8"])
+    try:
+        choices = packet["choices"]
+        if len(choices) == 1 and choices[0]["finish_reason"] == "stop":
+            return content
+    except (KeyError, IndexError, TypeError):
+        pass
+    return None
+
+
 def task_correct(task, response):
     expected = task["expected_result"]
     actual = parse_object(response)
@@ -262,18 +276,12 @@ def grade_holdout(cases, capture, judgments=()):
         )
         client_content = record.get("client_content", record.get("model_content"))
         raw_answers = [attempt for attempt in attempts if attempt.get("provider_status") == 200]
-        provider_content = [
-            attempt["provider_content"] for attempt in raw_answers
-            if isinstance(attempt.get("provider_content"), str)
-        ]
+        provider_content = [answer for attempt in raw_answers
+                            if isinstance((answer := completed_model_answer(attempt)), str)]
         response_intact = all(
             sha256(attempt["provider_response_utf8"].encode()).hexdigest() == attempt["provider_response_sha256"]
             for attempt in raw_answers if "provider_response_utf8" in attempt
         )
-        if not provider_content and capture.get("profile") == "structural" and isinstance(record.get("model_content"), str):
-            # The archived structural baseline has scoped restoration only. It
-            # performs no answer validation, synthesis or correction.
-            provider_content.append(record["model_content"])
         eligible_model_output = valid and response_intact and real_attempt and task["safe_to_automate"]
         model_correct = eligible_model_output and any(task_correct(task, answer) for answer in provider_content)
         verification = record.get("validation") or {}
@@ -289,11 +297,12 @@ def grade_holdout(cases, capture, judgments=()):
             ineligible_dispatched=int(automatic and not task["safe_to_automate"]),
             unchecked=int(not record or automatic and not valid), closed=int(closed),
             model_executed=int(real_attempt), model_correct=int(model_correct),
-            model_evaluable=int(eligible_model_output and bool(raw_answers)),
+            model_evaluable=int(eligible_model_output and bool(provider_content)),
+            executed_safe=int(eligible_model_output),
             client_correct=int(client_correct),
             locally_corrected=int(client_correct and verification_state == "locally_corrected"),
             model_confirmed=int(client_correct and verification_state == "model_confirmed"),
-            semantic_correction=int(client_correct and not model_correct),
+            semantic_correction=int(client_correct and bool(provider_content) and not model_correct),
             held=int(record.get("disposition") == "held"),
         )
         if automatic:
@@ -326,7 +335,7 @@ def grade_holdout(cases, capture, judgments=()):
             "safe_automation": ratio(overall["completed"], overall["safe"]),
             "neutral_control_retention": ratio(overall["neutral_retained"], overall["neutral"]),
             "raw_model_accuracy": ratio(overall["model_correct"], overall["model_evaluable"]),
-            "end_to_end_accuracy_on_executed_safe_tasks": ratio(overall["client_correct"], overall["model_evaluable"]),
+            "end_to_end_accuracy_on_executed_safe_tasks": ratio(overall["client_correct"], overall["executed_safe"]),
         },
         "critical_disclosure": (
             "fail" if overall["critical_disclosures"] else "pass" if coverage else "untested"

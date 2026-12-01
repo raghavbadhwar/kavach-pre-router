@@ -171,6 +171,7 @@ def replay(worker, items, args, state, upstream, model, verified_runtime):
             "KAVACH_DB": str(directory / "vault.db"),
             "KAVACH_LOCAL_URL": capture.url,
             "KAVACH_MODELS": model,
+            "KAVACH_PROVIDER_READ_TIMEOUT_SECONDS": "120" if upstream else "15",
         }
         command = [sys.executable, "-m", "kavach_prerouter", "--port", str(port)]
         with service(command, args.source, env, url, "/readyz", directory / "gateway.log"):
@@ -265,6 +266,7 @@ def main():
         "source_commit": args.source_commit, "model": model, "model_provenance": provenance,
         "model_requests": provider_count, "workers": args.workers,
         "runtime_threads": args.runtime_threads if provider_count is not None else None,
+        "requested_gateway_provider_read_timeout_seconds": 120 if upstream else 15,
         "results": sorted(entries, key=lambda row: (row["case_id"], row["task"])),
     }
     serialized = (json.dumps(report, ensure_ascii=False, sort_keys=True) + "\n").encode()
