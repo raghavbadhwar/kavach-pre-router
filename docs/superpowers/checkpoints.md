@@ -46,3 +46,22 @@ KAVACH_LAB_PYTHON=/workspace/kavach-release/.venv/bin/python evaluation/disconne
 ```
 
 For an authorized independent holdout rerun, use the sealed scorer's instructions and the checksum in its commitment. The owner must verify the source and corpus hashes before dispatch. Keep hand-labeled answers out of the gateway and its model input.
+
+### Second qualification candidate in development
+
+The first candidate held all 600 blind operations. Its 450 eligible operations therefore had zero automatic completions. A public control through the same authenticated gateway reached its separate provider. The evaluator committed a new independent 300-document holdout before releasing the first one for diagnosis. The second plaintext SHA-256 is `dc15c758db58faf40308f3e1444ffd5c820d78936a125003e2be0fb66d4a0848`. [First candidate report](../../evaluation/qualification/qualification_report-v1.json) · [New commitment](../../evaluation/qualification/holdout_commitment-v2.json)
+
+The evaluation-only source-span and embedding experiments have independent result files. A public attribution test includes affirmative, historical, alternative, copied and private uses of identical scalar facts. The first candidate's signed Linux transfer archive is an engineering preview. [Model and technology measurements](../../evaluation/qualification/decision-models.md)
+
+To resume public replay in this workspace after freezing the next build, create a detached worktree at its recorded Git revision and run:
+
+```sh
+cd /workspace/kavach-local-perf
+git worktree add --detach /workspace/kavach-qualification-v2 "$KAVACH_FROZEN_REVISION"
+cd /workspace/kavach-qualification-v2
+/workspace/kavach-release/.venv/bin/python -m evaluation.qualification.release_replay \
+  --baseline /workspace/kavach-qualification-baseline --workbench /workspace/kavach-workbench \
+  --assets /workspace/scratch/kavach-qual-assets --output /workspace/scratch/kavach-qual-integration/public-v2
+```
+
+Reuse that directory and replay command if it already exists at the recorded revision. The benchmark custodian retains blind labels separately. The load verifier recalculates quantiles and workload conditions from individual timings. [Public replay](../../evaluation/qualification/offline-operator.md#reproduce-the-public-release-checks-together) · [Continuous load](../../evaluation/qualification/load.md)
