@@ -112,10 +112,13 @@ class ReviewQueue:
             raise GatewayError(503, "review_unavailable") from None
 
     def _owner(self, scope):
-        return hmac.digest(self.owner_key, json_bytes([
+        parts = [
             scope.realm, scope.tenant, scope.matter, scope.session, scope.domain, scope.task,
             scope.policy,
-        ]), "sha256")
+        ]
+        if scope.application is not None:
+            parts += ["application", scope.application]
+        return hmac.digest(self.owner_key, json_bytes(parts), "sha256")
 
     def _protect(self, identifier, owner, expires, record):
         nonce = os.urandom(12)

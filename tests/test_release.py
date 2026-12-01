@@ -100,6 +100,18 @@ def test_real_restart_and_concurrent_tenant_isolation(tmp_path):
         assert all(value not in artifact.read_bytes() for value in protected)
 
 
+def test_same_tenant_and_conversation_are_partitioned_by_signed_application(servers):
+    url, key, local, _ = servers
+    owner = Scope(A.tenant, A.matter, A.session, application="claims")
+    outsider = Scope(A.tenant, A.matter, A.session, application="payroll")
+    with sdk(url, issue_token(key, owner)) as api:
+        assert chat(api).choices[0].message.content == TENDER
+    local.forced_text = TOKENS.findall(capture(local))[0].decode()
+    with sdk(url, issue_token(key, outsider)) as api, pytest.raises(openai.APIStatusError) as denied:
+        chat(api, "cross-application fixture")
+    assert denied.value.status_code in (422, 502)
+
+
 def test_expiry_denies_previous_mapping(tmp_path):
     with fixture_provider() as local, gateway(tmp_path, local, ttl=3) as (url, key, _):
         with sdk(url, issue_token(key, A)) as api:

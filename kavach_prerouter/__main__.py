@@ -18,10 +18,14 @@ def main():
                         help="Linux Uvicorn processes sharing one admission limit (default 1).")
     parser.add_argument("--issue-token", nargs=3, metavar=("TENANT", "MATTER", "SESSION"),
                         help="Issue a local on-premises credential to an authorized caller.")
+    parser.add_argument("--application", help="Application namespace for an issued credential.")
     args = parser.parse_args()
     if args.issue_token:
-        print(issue_token(read_key("KAVACH_GATEWAY_SIGNING_KEY_FILE"), Scope(*args.issue_token)))
+        print(issue_token(read_key("KAVACH_GATEWAY_SIGNING_KEY_FILE"),
+                          Scope(*args.issue_token, application=args.application)))
         return
+    if args.application is not None:
+        parser.error("--application requires --issue-token.")
     server = dict(host="127.0.0.1", port=args.port, access_log=False, ws="none", server_header=False)
     if SLOT_DIRECTORY_ENV in os.environ:
         parser.error(f"{SLOT_DIRECTORY_ENV} is reserved for the gateway supervisor.")

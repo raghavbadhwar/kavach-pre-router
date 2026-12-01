@@ -280,6 +280,7 @@ def _parser() -> argparse.ArgumentParser:
     issue = commands.add_parser("issue", help="Write a qualified bearer credential to a private file.")
     for name in ("tenant", "matter", "session", "domain", "task", "actor"):
         issue.add_argument("--" + name, required=True)
+    issue.add_argument("--application", help="Authenticated application namespace.")
     issue.add_argument("--capability", action="append", required=True, choices=sorted(CAPABILITIES))
     issue.add_argument("--ttl", type=int, default=1800)
     for name in ("signing-key", "revocations", "output"):
@@ -318,6 +319,7 @@ def _run(args) -> dict:
         scope = Scope(
             args.tenant, args.matter, args.session, domain=args.domain, task=args.task,
             actor=args.actor, jti=identifier, capabilities=frozenset(args.capability),
+            application=args.application,
         )
         token = issue_token(_key(args.signing_key), scope, ttl=args.ttl, revocations=ledger)
         _write_private(args.output, token.encode("ascii") + b"\n")

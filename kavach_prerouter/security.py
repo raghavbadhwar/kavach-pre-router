@@ -73,6 +73,8 @@ class Scope:
     capabilities: frozenset[str] = frozenset()
     _revocations: Revocations | None = field(default=None, compare=False, repr=False)
 
+    application: str | None = field(default=None, kw_only=True)
+
     @property
     def qualified(self) -> bool:
         return self.domain is not None
@@ -141,6 +143,8 @@ def _valid_scope(scope: Scope) -> bool:
     base_valid = (
         all(isinstance(value, str) and SCOPE_LABEL.fullmatch(value)
             for value in (scope.tenant, scope.matter, scope.session))
+        and (scope.application is None or isinstance(scope.application, str)
+             and SCOPE_LABEL.fullmatch(scope.application))
         and isinstance(scope.policy, str)
         and scope.policy in POLICIES
         and type(scope.adviser) is bool
@@ -243,6 +247,8 @@ def issue_token(key: bytes, scope: Scope, ttl: int = 1800, *, revocations: Revoc
         "adviser": scope.adviser,
         "synthetic": scope.synthetic,
     }
+    if scope.application is not None:
+        claims["application"] = scope.application
     if scope.qualified:
         scope._revocations.assert_active(scope.realm, scope.jti)
         claims.update(domain=scope.domain, task=scope.task, sub=scope.actor,
@@ -270,11 +276,13 @@ def authenticate(key: bytes, authorization: str | None, revocations: Revocations
         claims = json.loads(_unb64(body).decode("utf-8"), object_pairs_hook=_unique_json)
         required = {"aud", "tenant", "matter", "session", "exp", "policy"}
         if (not isinstance(claims, dict) or not required <= claims.keys()
-                or claims.keys() - required - {"adviser", "synthetic"} - QUALIFIED_CLAIMS
+                or claims.keys() - required - {"adviser", "synthetic", "application"} - QUALIFIED_CLAIMS
+                or ("application" in claims and not isinstance(claims["application"], str))
                 or claims["aud"] != "kavach-gateway" or type(claims["exp"]) is not int):
             raise ValueError
         scope = Scope(claims["tenant"], claims["matter"], claims["session"], claims["policy"],
-                      claims.get("adviser", False), claims.get("synthetic", False), claims["exp"])
+                      claims.get("adviser", False), claims.get("synthetic", False), claims["exp"],
+                      application=claims.get("application"))
         if claims.keys() & QUALIFIED_CLAIMS:
             if not QUALIFIED_CLAIMS <= claims.keys():
                 raise ValueError
@@ -404,6 +412,8 @@ class Vault:
                     or self._revocations.path != scope._revocations.path):
                 raise GatewayError(503, "revocations_unavailable")
             parts += [scope.realm, scope.domain, scope.task]
+        if scope.application is not None:
+            parts += ["application", scope.application]
         return _mac(self._lookup_key, _json(parts))
 
     @staticmethod
