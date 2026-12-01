@@ -309,8 +309,11 @@ def create_app() -> FastAPI:
         require_capability(scope, "submit")
         operation, source = await documents.read_qualified_upload(request, admission.offload)
         try:
-            wire = await admission.offload(qualification.review_wire, operation, source["text"],
+            text = await admission.offload(documents.qualification_input, source, scope.domain)
+            wire = await admission.offload(qualification.review_wire, operation, text,
                                            scope, vault, policy, documents.document_wire)
+        except ReviewRequired:
+            return await hold(scope, operation, source)
         except GatewayError as error:
             if error.code == "unsafe_review_edit":
                 return await hold(scope, operation, source)

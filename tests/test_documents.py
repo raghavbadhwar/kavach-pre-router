@@ -227,3 +227,27 @@ def test_rejects_encrypted_pdf_without_provider_call(gateway):
     )
     assert response.status_code == 422
     assert calls == []
+
+
+def test_qualified_facts_across_verified_pdf_pages(tmp_path):
+    from evaluation.qualification.qualified_gateway import qualified_gateway
+    from evaluation.synthetic_provider import fixture_provider
+
+    writer = PdfWriter()
+    for text in ("Currency: INR.", "Proposed payment: 6140."):
+        writer.append(io.BytesIO(text_pdf(text)))
+    buffer = io.BytesIO()
+    writer.write(buffer)
+    source = buffer.getvalue()
+    with fixture_provider() as local, qualified_gateway(tmp_path, local) as (
+        url, credential, _
+    ), httpx.Client(base_url=url, trust_env=False) as api:
+        token = credential("banking", "payment-summary", "owner", {"submit", "reveal"})
+        auth = {"Authorization": "Bearer " + token}
+        upload = api.post("/v1/files", data={"purpose": "user_data"}, headers=auth,
+                          files={"file": ("internal-schedule.pdf", source, "application/pdf")})
+        assert upload.status_code == 200, upload.json()
+        assert b'{"currency":"INR","proposed_payment":6140}' in local.requests[-1]["body"]
+        assert b"internal-schedule" not in local.requests[-1]["body"]
+        file_id = upload.json()["id"]
+        assert api.get(f"/v1/files/{file_id}/content", headers=auth).content == source

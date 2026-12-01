@@ -298,3 +298,30 @@ def test_only_a_signed_reveal_scope_restores_explicit_reference(tmp_path):
             assert contact in rehydrated.json()["choices"][0]["message"]["content"]
             counterfeit = chat(api, submit, f"Proposed payment: INR 1200. Reference: {token}.")
             assert counterfeit.status_code == 422 and len(local.requests) == 2
+
+
+def test_qualified_single_record_table_limits_fields_and_returns_exact_original(tmp_path):
+    ledger = Revocations.initialize(tmp_path / "revocations.sqlite")
+    with fixture_provider() as local, gateway(tmp_path, local, extra_env=config(ledger)) as (
+        url, key, _
+    ), httpx.Client(base_url=url, trust_env=False) as api:
+        auth = headers(key, ledger, "submitter", "submit", "reveal")
+        source = b'currency,monthly_income,existing_payment,proposed_payment\r\n"INR",89761,4144,7429\r\n'
+
+        def upload(content):
+            return api.post("/v1/files", headers=auth, data={"purpose": "user_data"},
+                            files={"file": ("private-ledger.csv", content, "text/csv")})
+
+        sent = upload(source)
+        assert sent.status_code == 200, sent.json()
+        wire = local.requests[-1]["body"]
+        assert b'{"currency":"INR","proposed_payment":7429}' in wire
+        assert all(private not in wire for private in (b"private-ledger", b"89761", b"4144"))
+        assert api.get("/v1/files/" + sent.json()["id"] + "/content", headers=auth).content == source
+        for ambiguous in (source + b"INR,83091,9191,9491\r\n",
+                          source.replace(b"monthly_income", b"private_note"),
+                          source.replace(b"89761", b"=ROW()"),
+                          source.replace(b"monthly_income", b"proposed_payment")):
+            held = upload(ambiguous)
+            assert held.status_code == 202 and held.json()["state"] == "held"
+        assert len(local.requests) == 1

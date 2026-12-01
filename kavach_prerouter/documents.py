@@ -19,6 +19,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 
 from .errors import GatewayError
+from .policy import ReviewRequired, TASKS
 from .review import Wire
 
 
@@ -192,6 +193,42 @@ async def read_qualified_upload(request, offload):
         "text": text, "filename": filename, "content_type": content_type, "bytes": len(raw),
         "original": base64.b64encode(raw).decode("ascii"),
     }
+
+
+def qualification_input(source, domain):
+    """Keep the original file for its owner and prepare evidence for the task policy."""
+    text = source["text"]
+    if source["content_type"] == "application/pdf":
+        # The bounded PDF worker emits a form feed between verified text pages.
+        return text.replace("\f", "\n")
+    if source["content_type"] != "text/csv":
+        return text
+    if len(text) > 65536:
+        raise ReviewRequired
+    # A task operates on one record. Mixed rows or unidentified columns need
+    # an explicit local selection before any fact from the table can be sent.
+    rows = csv.reader(io.StringIO(text, newline=""), strict=True)
+    header, record = next(rows, []), next(rows, [])
+    names = [key.strip() for key in header]
+    available = {field for (kind, _), fields in TASKS.items() if kind == domain for field in fields}
+    if (not names or set(names) - available or len(set(names)) != len(names)
+            or len(record) != len(names) or next(rows, None) is not None):
+        raise ReviewRequired
+    result = []
+    for name, cell in zip(names, record):
+        value = cell.strip()
+        if name == "currency":
+            pattern = r"INR"
+        elif name.endswith("_date"):
+            pattern = r"[0-9]{4}-[0-9]{2}-[0-9]{2}"
+        elif name == "start_time":
+            pattern = r"[0-9]{2}:[0-9]{2}"
+        else:
+            pattern = r"(?:0|[1-9][0-9]{0,11})"
+        if not re.fullmatch(pattern, value):
+            raise ReviewRequired
+        result.append(f"{name}: {value}")
+    return "\n".join(result)
 
 
 def document_wire(operation, projection):
