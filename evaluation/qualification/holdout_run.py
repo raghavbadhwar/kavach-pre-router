@@ -4,6 +4,7 @@ import argparse
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from hashlib import sha256
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -219,6 +220,7 @@ def main():
     parser.add_argument("--runtime-threads", type=int, default=4)
     parser.add_argument("--output", type=Path, default=Path("-"))
     args = parser.parse_args()
+    started_at = datetime.now(timezone.utc).isoformat()
 
     data = sys.stdin.buffer.read() if args.cases == Path("-") else args.cases.read_bytes()
     digest = sha256(data).hexdigest()
@@ -263,6 +265,7 @@ def main():
 
     report = {
         "case_sha256": digest, "case_count": len(cases), "profile": args.profile,
+        "started_at_utc": started_at, "finished_at_utc": datetime.now(timezone.utc).isoformat(),
         "source_commit": args.source_commit, "model": model, "model_provenance": provenance,
         "model_requests": provider_count, "workers": args.workers,
         "runtime_threads": args.runtime_threads if provider_count is not None else None,

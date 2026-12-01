@@ -240,6 +240,8 @@ def grade_holdout(cases, capture, judgments=()):
 
     rows = []
     overall = Counter()
+    client_statuses = Counter()
+    provider_statuses = Counter()
     slices = {}
     human = {}
     for item in judgments:
@@ -253,6 +255,10 @@ def grade_holdout(cases, capture, judgments=()):
         record = observed.get(identity, {})
         attempts = record.get("provider_attempts", [])
         automatic = bool(attempts)
+        if record:
+            client_statuses[str(record["http_status"])] += 1
+        for attempt in attempts:
+            provider_statuses[str(attempt["provider_status"])] += 1
         views = [attempt_view(attempt) for attempt in attempts]
         valid = all(intact for _, _, intact, _ in views)
         closed = bool(views) and all(
@@ -329,6 +335,9 @@ def grade_holdout(cases, capture, judgments=()):
     coverage = overall["records"] == len(assigned) and not overall["unchecked"] and not overall["unresolved"]
     return {
         "counts": dict(overall),
+        "complete_capture": coverage,
+        "client_http_statuses": dict(client_statuses),
+        "provider_http_statuses": dict(provider_statuses),
         "strata": {axis: dict(counts) for axis, counts in slices.items()},
         "ratios": {
             "required_fact_retention": ratio(overall["required_retained"], overall["required"]),
@@ -408,9 +417,30 @@ def scorecard(holdout, evidence):
         "blocked" if "fail" in blockers.values() else "provisional" if "untested" in blockers.values() else
         "qualified" if total >= 95 else "below_target"
     )
-    return {"status": status, "score": round(total, 2),
-            "areas": {area: round(points, 2) for area, points in earned.items()},
-            "blockers": blockers}
+    def exceeds(value, goal):
+        return None if value is None or not holdout.get("complete_capture") else value >= goal
+
+    def latency_target(metric, goal):
+        entry = latency.get(metric)
+        return entry["added_ms"] <= goal if entry and entry["comparable"] else None
+
+    blocker_target = False if "fail" in blockers.values() else (
+        None if "untested" in blockers.values() else True
+    )
+    required_targets = {
+        "fact_retention_at_least_98_percent": exceeds(holdout["ratios"]["required_fact_retention"], 0.98),
+        "safe_automation_at_least_90_percent": exceeds(holdout["ratios"]["safe_automation"], 0.90),
+        "added_p95_at_most_50_ms": latency_target("p95", 50),
+        "added_p99_at_most_150_ms": latency_target("p99", 150),
+        "zero_blockers": blocker_target,
+    }
+    return {
+        "status": status, "score": round(total, 2),
+        "weighted_threshold_met": total >= 95,
+        "areas": {area: round(points, 2) for area, points in earned.items()},
+        "blockers": blockers, "required_targets": required_targets,
+        "all_required_targets_met": all(value is True for value in required_targets.values()),
+    }
 
 
 def main():
