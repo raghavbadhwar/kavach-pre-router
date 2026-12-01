@@ -82,6 +82,8 @@ _EVENT_LENGTH = re.compile(
     rf"|{LENGTH}\s+(?:have\s+been|are|were)\s+(?:allocated|reserved|booked)\s+for\s+{SUBJECT}"
     rf"|(?:the\s+)?(?:office|clinic)\s+allocated\s+(?:an?\s+)?{LENGTH}\s+slot"
     rf"|(?:the\s+)?slot\s+is\s+reserved\s+for\s+{LENGTH}"
+    rf"|{SUBJECT}\s+is\s+{LENGTH}\s+(?:long|in\s+(?:duration|length))"
+    rf"|{SUBJECT}\s+{LENGTH}\s+(?:का|की|के|लंबा|लंबी|लम्बा|लम्बी)\s+(?:है|हैं)"
     rf"|{LENGTH}\s+(?:is|was)\s+(?:the\s+)?(?:duration|length)\s+(?:of|for)\s+{SUBJECT})",
     re.IGNORECASE,
 )
