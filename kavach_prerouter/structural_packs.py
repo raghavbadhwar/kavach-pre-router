@@ -46,7 +46,8 @@ _MONTH_FIELD = re.compile(
     re.IGNORECASE | re.MULTILINE,
 )
 _PRIVATE_CALENDAR = re.compile(
-    r"\b(?:birth|born|dob|name|person|patient|employee|member|identity|private|confidential)\b",
+    r"\b(?:birth|born|dob|name|surname|person|patient|employee|member|identity|private|confidential|"
+    r"owner|client|customer|borrower|claimant|beneficiary|account[ \t]+holder)\b",
     re.IGNORECASE,
 )
 

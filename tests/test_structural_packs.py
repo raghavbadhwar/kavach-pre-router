@@ -107,4 +107,5 @@ def test_named_month_assignments_preserve_dates_without_exempting_private_fields
     masked = vault.mask(scope, source)
     assert masked.startswith(visible)
     assert "November" not in masked and "October Jones" not in masked
+    assert "December" not in vault.mask(scope, "Borrower month: December.")
     assert vault.restore(scope, masked) == source
