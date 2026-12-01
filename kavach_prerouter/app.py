@@ -427,7 +427,7 @@ def create_app() -> FastAPI:
         payload = await review_data(request, {"version", "sha256"})
         operation, source, wire = await admission.offload(
             review.consume, scope, review_id, payload["version"], payload["sha256"],
-            policy.version, sender.destination("local"),
+            policy.version, sender.destination("local"), models,
         )
         try:
             return await qualified_send(scope, operation, source, wire)

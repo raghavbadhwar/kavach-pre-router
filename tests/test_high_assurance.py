@@ -325,3 +325,22 @@ def test_qualified_single_record_table_limits_fields_and_returns_exact_original(
             held = upload(ambiguous)
             assert held.status_code == 202 and held.json()["state"] == "held"
         assert len(local.requests) == 1
+
+
+def test_retiring_an_allowed_model_invalidates_pending_dispatch(tmp_path):
+    ledger = Revocations.initialize(tmp_path / "revocations.sqlite")
+    with fixture_provider() as local:
+        with gateway(tmp_path, local, extra_env=config(ledger)) as (url, key, _), httpx.Client(
+            base_url=url, trust_env=False
+        ) as api:
+            submit = headers(key, ledger, "submitter", "submit")
+            reviewer = headers(key, ledger, "reviewer", "review")
+            path = "/internal/v1/reviews/" + chat(api, submit, UNKNOWN).json()["review_id"]
+            approval, _ = stage_and_approve(api, path, reviewer)
+            assert local.requests == []
+        with gateway(tmp_path, local, extra_env=config(ledger, KAVACH_MODELS="replacement-model")) as (
+            url, _, _
+        ), httpx.Client(base_url=url, trust_env=False) as api:
+            response = api.post(path + "/dispatch", headers=submit, json=approval)
+            assert response.status_code == 409
+            assert local.requests == []
