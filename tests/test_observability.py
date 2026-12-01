@@ -1,12 +1,11 @@
 import json
 import logging
 import sqlite3
-from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from kavach_prerouter.observability import audit_event, register_health, vault_ready
+from kavach_prerouter.observability import audit_event, register_health
 from kavach_prerouter.security import Vault
 
 
@@ -30,13 +29,13 @@ def test_local_readiness_watches_storage_and_policy_without_dispatch(tmp_path):
 
 def test_vault_ready_rejects_corrupt_and_busy_database(tmp_path):
     db = tmp_path / "vault.db"
-    Vault(db, bytes(range(32)))
+    vault = Vault(db, bytes(range(32)))
     with sqlite3.connect(db) as locker:
         locker.execute("BEGIN IMMEDIATE")
-        assert not vault_ready(db)
-    assert vault_ready(db)
+        assert not vault.is_ready()
+    assert vault.is_ready()
     db.write_bytes(b"unreadable")
-    assert not vault_ready(db)
+    assert not vault.is_ready()
 
 
 def test_audit_discards_untrusted_values(caplog):

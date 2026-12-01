@@ -364,9 +364,9 @@ class Vault:
         self._review_key = review_key
 
     @contextmanager
-    def _connection(self, *, write: bool = False, verify_material: bool = True):
+    def _connection(self, *, write: bool = False, verify_material: bool = True, timeout: float = 5):
         try:
-            with closing(sqlite3.connect(self.path.as_uri() + "?mode=rw", uri=True, timeout=5)) as connection, connection:
+            with closing(sqlite3.connect(self.path.as_uri() + "?mode=rw", uri=True, timeout=timeout)) as connection, connection:
                 connection.execute("PRAGMA secure_delete = ON")
                 connection.execute("BEGIN IMMEDIATE" if write else "BEGIN")
                 if verify_material:
@@ -473,6 +473,15 @@ class Vault:
                 self._open_entry(*row)
                 count += 1
         return count
+
+    def is_ready(self) -> bool:
+        """Test a bounded write lock and the loaded key generation on the actual vault."""
+        try:
+            with self._connection(write=True, timeout=0.25) as db:
+                db.execute("SELECT identifier FROM entries LIMIT 0")
+            return True
+        except GatewayError:
+            return False
 
     def review_key(self) -> bytes:
         """Return independently wrapped key material for the local review queue."""

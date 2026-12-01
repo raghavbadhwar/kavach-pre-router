@@ -2,8 +2,6 @@
 
 import json
 import logging
-import sqlite3
-from contextlib import closing
 from datetime import datetime, timezone
 
 from fastapi import Request
@@ -36,20 +34,6 @@ def audit_event(event, outcome, *, route=None):
     logging.getLogger("uvicorn.error").info("kavach.audit %s", json.dumps(entry, separators=(",", ":")))
 
 
-def vault_ready(path):
-    try:
-        uri = path.resolve().as_uri() + "?mode=rw"
-        with closing(sqlite3.connect(uri, uri=True, timeout=0.25)) as db:
-            if not db.execute("SELECT 1 FROM vault_key LIMIT 1").fetchone():
-                return False
-            db.execute("SELECT identifier FROM entries LIMIT 0")
-            db.execute("BEGIN IMMEDIATE")
-            db.rollback()
-            return True
-    except (OSError, sqlite3.Error):
-        return False
-
-
 def register_health(app, vault, policy_ready, authorize_operator, sender, models):
     @app.get("/livez")
     async def live():
@@ -60,7 +44,7 @@ def register_health(app, vault, policy_ready, authorize_operator, sender, models
             policy_ok = await run_in_threadpool(policy_ready)
         except (OSError, ValueError, RuntimeError, GatewayError):
             policy_ok = False
-        return {"vault": await run_in_threadpool(vault_ready, vault.path), "policy": bool(policy_ok)}
+        return {"vault": await run_in_threadpool(vault.is_ready), "policy": bool(policy_ok)}
 
     @app.get("/readyz")
     async def ready():
