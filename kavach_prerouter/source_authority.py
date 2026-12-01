@@ -40,9 +40,14 @@ _PERMISSION = re.compile(
 _AFFIRMED_PERMISSION = re.compile(
     r"(?:(?:the |this )?(?:record |document )?(?:owner|originator|custodian) (?:has )?"
     r"(?:granted|given|confirmed) (?:unconditional )?(?:consent|permission|approval|authorization)"
+    r"(?: to (?:use|process) (?:this|the current) (?:record|document|file|submission))?"
     r"(?: for (?:this|the current) task)?|"
     r"(?:consent|permission|approval|authorization) for (?:this|the current) task (?:is|was) "
-    r"(?:granted|confirmed)|(?:स्वामी|मालिक) ने इस कार्य के लिए (?:अनुमति|सहमति|मंजूरी) दी है)", re.I,
+    r"(?:granted|confirmed)|"
+    r"(?:स्वामी|मालिक|owner|custodian)\s+ने\s+(?:(?:इस|वर्तमान)\s+(?:कार्य|task)\s+के लिए|"
+    r"(?:इस|पूरे|इस पूरे)\s+(?:record|document|form|रिकॉर्ड|अभिलेख|दस्तावेज़?)\s+के\s+"
+    r"(?:उपयोग|इस्तेमाल|use)\s+की)\s+(?:अनुमति|सहमति|मंजूरी|मंज़ूरी|approval|permission)"
+    r"\s+(?:दी|प्रदान की)\s+है)", re.I,
 )
 _NONDECISION = re.compile(
     r"\b(?:demonstration|training|practice|illustration|comparison|teaching|example|"
@@ -68,20 +73,30 @@ _INLINE_LIMIT = re.compile(
     re.I,
 )
 _SPLIT = re.compile(r"[\n;।!]+|\.(?=\s|$)")
-_GLOBAL = re.compile(r"\b(?:this|entire|whole|current)\s+(?:record|file|submission|dossier|form|document|sheet)\b"
-                     r"|इस\s+(?:पूरे\s+)?(?:अभिलेख|दस्तावेज|प्रपत्र|पत्रक)", re.I)
+_GLOBAL = re.compile(
+    r"(?:(?<!\w)(?:this(?: entire| whole)?|the current|current|entire|whole)\s+"
+    r"|(?:इस(?:\s+पूर[ेीा])?|पूर[ेीा]|वर्तमान|संपूर्ण)\s+)"
+    r"(?:record|file|source|dossier|submission|form|document|sheet|अभिलेख|दस्तावेज़?|"
+    r"रिकॉर्ड|रिकार्ड|फ़ाइल|फाइल|प्रपत्र|पत्रक)(?![\w\u0900-\u0963])", re.I,
+)
 _PRIVATE = re.compile(r"^(?:(?:private|internal|confidential|privileged|restricted)\s+(?:note|aside|annex|"
                       r"attachment|context)|(?:निजी|गोपनीय)\s+(?:नोट|टिप्पणी|परिशिष्ट))\s*[:：=]", re.I)
 
 
-def holds_use_limit(text, task, ancillary):
+def names_whole_record(clause):
+    return bool(_GLOBAL.search(clause))
+
+
+def holds_use_limit(text, task, ancillary, *, whole_record_only=False):
+    if whole_record_only and not _GLOBAL.search(text):
+        return False
     for raw in _SPLIT.split(text):
         clause = raw.strip(" \t\r#*_|")
         if not clause:
             continue
         if not clause.isascii():
             clause = unicodedata.normalize("NFC", clause)
-        if (_PRIVATE.match(clause) or ancillary(clause)) and not _GLOBAL.search(clause):
+        if (whole_record_only or _PRIVATE.match(clause) or ancillary(clause)) and not _GLOBAL.search(clause):
             continue
         scope = _SCOPE.match(clause)
         if scope:

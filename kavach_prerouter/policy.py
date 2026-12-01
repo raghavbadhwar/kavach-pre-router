@@ -891,7 +891,12 @@ def _nonoperative_layout_heading(title: str) -> bool:
     ))
 
 
-def _operative_source(text: str, domain: str, required: tuple[str, ...]) -> str:
+def _ancillary_clause(clause):
+    return bool(ANNOTATION.match(clause) or PRIVATE_HEADING.match(clause)
+                or ATTACHMENT.match(clause) or PRIVATE_NARRATIVE.search(clause))
+
+
+def _operative_source(text: str, domain: str, required: tuple[str, ...], task: str) -> str:
     """Keep source offsets while preventing quoted material from grounding facts."""
     if text.isascii() and not any(mark in text for mark in ('"', "'", "`", ">")):
         return text
@@ -915,6 +920,14 @@ def _operative_source(text: str, domain: str, required: tuple[str, ...]) -> str:
                    or ATTACHMENT_HEADING.fullmatch(heading))
         detached = private or NONOPERATIVE_HEADING.fullmatch(heading)
         quoted = _normalize(quote.group())
+        # A reported or offset quotation cannot authorize a transfer. Check an
+        # attributed restriction before replacing the quote with whitespace.
+        body = quoted.strip(">\"" + "'“”‘’«»「」『』＂` \t\r\n")
+        if (not detached or private and source_authority.names_whole_record(body)) and (
+            source_authority.holds_use_limit(body, task, _ancillary_clause)
+            or source_authority.holds_use_limit(f"{heading} {body}", task, _ancillary_clause)
+        ):
+            raise ReviewRequired
         if detached:
             if private and UNCERTAIN.search(quoted) and _private_conflict(quoted, domain, required):
                 raise ReviewRequired
@@ -1047,11 +1060,10 @@ class Policy:
         required = TASKS[domain, task]
         values: dict[str, str | int] = {}
         evidence: dict[str, list[tuple[int, int]]] = {}
-        source = _operative_source(text, domain, required)
+        source = _operative_source(text, domain, required, task)
         if source_authority.holds_use_limit(
             EMAIL.sub("", source) if "@" in source else source, task,
-            lambda clause: bool(ANNOTATION.match(clause) or PRIVATE_HEADING.match(clause)
-                                or ATTACHMENT.match(clause) or PRIVATE_NARRATIVE.search(clause)),
+            _ancillary_clause, whole_record_only=True,
         ):
             raise ReviewRequired
         try:
@@ -1128,7 +1140,8 @@ class Policy:
                 if _private_conflict(segment, domain, required):
                     raise ReviewRequired
                 continue
-            if (_disclaimed_source(segment) or UNATTESTED_SOURCE.search(segment)
+            if (source_authority.holds_use_limit(segment, task, _ancillary_clause)
+                    or _disclaimed_source(segment) or UNATTESTED_SOURCE.search(segment)
                     or _embedded_assertion(segment, domain, required)):
                 raise ReviewRequired
             if domain == "personal" and event_facts.separate_events(segment):

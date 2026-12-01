@@ -54,3 +54,38 @@ def test_unconditional_record_permission_alone_never_increases_allowed_fields():
     assert json.loads(Policy.from_env().project(source, "banking", "payment-summary")) == {
         "currency": "INR", "proposed_payment": 7250,
     }
+
+
+@pytest.mark.parametrize("grant", [
+    "स्वामी ने इस रिकॉर्ड के उपयोग की मंजूरी दी है।",
+    "Owner ने इस record के उपयोग की मंजूरी दी है।",
+])
+def test_explicit_unconditional_mixed_scoped_grant_can_accompany_current_facts(grant):
+    source = f"{grant}\nProposed payment: INR 7250."
+    assert json.loads(Policy.from_env().project(source, "banking", "payment-summary"))["proposed_payment"] == 7250
+
+
+@pytest.mark.parametrize("restriction", [
+    'The record owner wrote: “I have withdrawn approval for use of this record.”',
+    'Private note: “I withdrew authorization for this entire record.”',
+    'Owner consent: “suspended.”',
+])
+def test_document_restrictions_cannot_disappear_with_a_quoted_statement(restriction):
+    with pytest.raises(ReviewRequired):
+        Policy.from_env().project(restriction + "\nProposed payment: INR 7250.", "banking", "payment-summary")
+
+
+@pytest.mark.parametrize("private_global", [
+    "Private note: स्वामी ने पूरे रिकॉर्ड के उपयोग की अनुमति रद्द कर दी है।",
+    "गोपनीय टिप्पणी: पूरे record के उपयोग का approval वापस लिया।",
+    "गोपनीय टिप्पणी: इस पूरी फ़ाइल को इस्तेमाल करने की मंजूरी वापस ली।",
+])
+def test_private_sidebar_can_record_an_entire_file_withdrawal(private_global):
+    with pytest.raises(ReviewRequired):
+        Policy.from_env().project("Proposed payment: INR 7250. " + private_global, "banking", "payment-summary")
+
+
+def test_detached_old_consent_does_not_narrow_a_distinct_current_record():
+    text = ("## Historical record\nThe custodian withdrew approval for the original draft.\n"
+            "## Current terms\nProposed payment: INR 7250.")
+    assert json.loads(Policy.from_env().project(text, "banking", "payment-summary"))["proposed_payment"] == 7250
