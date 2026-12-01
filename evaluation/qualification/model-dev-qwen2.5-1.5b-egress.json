@@ -1,0 +1,60 @@
+{
+  "phase": "development-qwen2.5-1.5b",
+  "isolation": {
+    "separate_network_namespace": true,
+    "interfaces": [
+      "lo"
+    ],
+    "default_routes": 0
+  },
+  "tracer": "strace -ff, all child socket syscalls, payload strings omitted",
+  "child_status": 0,
+  "traced_processes_and_threads": 32,
+  "executables": {
+    "ip": 3,
+    "llama-server": 1,
+    "python": 2
+  },
+  "socket_operations": {
+    "accept4": 63,
+    "bind": 11,
+    "connect": 74,
+    "getpeername": 70,
+    "getsockname": 100,
+    "getsockopt": 72,
+    "listen": 4,
+    "recvfrom": 203,
+    "recvmsg": 16,
+    "sendmsg": 2,
+    "sendto": 152,
+    "setsockopt": 249,
+    "shutdown": 115,
+    "socket": 85,
+    "socketpair": 1
+  },
+  "destinations": [
+    {
+      "operation": "connect",
+      "address": "127.0.0.1",
+      "port": 46023,
+      "loopback": true,
+      "attempts": 6
+    },
+    {
+      "operation": "connect",
+      "address": "127.0.0.1",
+      "port": 46323,
+      "loopback": true,
+      "attempts": 11
+    },
+    {
+      "operation": "connect",
+      "address": "127.0.0.1",
+      "port": 47765,
+      "loopback": true,
+      "attempts": 55
+    }
+  ],
+  "non_loopback_attempts": 0,
+  "unresolved_destinations": 0
+}

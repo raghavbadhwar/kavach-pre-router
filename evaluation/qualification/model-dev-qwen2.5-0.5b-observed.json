@@ -1,0 +1,195 @@
+{
+  "model": {
+    "variant": "qwen2.5-0.5b",
+    "model": {
+      "name": "Qwen2.5-0.5B-Instruct Q4_K_M GGUF",
+      "revision": "9217f5db79a29953eb74d5343926648285ec7e67",
+      "license": "Apache-2.0",
+      "artifact": "qwen2.5-0.5b-instruct-q4_k_m.gguf",
+      "notice": "model-LICENSE"
+    },
+    "runtime": {
+      "name": "llama.cpp Linux x86_64 CPU b12900",
+      "revision": "441d0459869d534e94919e61c2193b4b7e8ef4a4",
+      "license": "MIT",
+      "artifact": "llama-b12900-bin-ubuntu-x64.tar.gz",
+      "notice": "runtime-LICENSE"
+    },
+    "files": {
+      "qwen2.5-0.5b-instruct-q4_k_m.gguf": {
+        "url": "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/9217f5db79a29953eb74d5343926648285ec7e67/qwen2.5-0.5b-instruct-q4_k_m.gguf?download=true",
+        "sha256": "74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db"
+      },
+      "model-LICENSE": {
+        "url": "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/9217f5db79a29953eb74d5343926648285ec7e67/LICENSE",
+        "sha256": "832dd9e00a68dd83b3c3fb9f5588dad7dcf337a0db50f7d9483f310cd292e92e"
+      },
+      "llama-b12900-bin-ubuntu-x64.tar.gz": {
+        "url": "https://github.com/ggml-org/llama.cpp/releases/download/b12900/llama-b12900-bin-ubuntu-x64.tar.gz",
+        "sha256": "a2030e4080284c345ff31209ca4db1221ff31c3e9fa418a326f5740682d73ed2"
+      },
+      "runtime-LICENSE": {
+        "url": "https://raw.githubusercontent.com/ggml-org/llama.cpp/441d0459869d534e94919e61c2193b4b7e8ef4a4/LICENSE",
+        "sha256": "94f29bbed6a22c35b992c5c6ebf0e7c92f13b836b90f36f461c9cf2f0f1d010d"
+      }
+    }
+  },
+  "threads": 2,
+  "model_peak_rss_kib": 617324,
+  "raw_correct": 3,
+  "client_correct": 6,
+  "attempted": 6,
+  "external_provider_calls": 0,
+  "development": [
+    {
+      "domain": "banking",
+      "task": "affordability",
+      "expected": {
+        "currency": "INR",
+        "remaining_income": 70
+      },
+      "http_status": 200,
+      "elapsed_http_ms": 13167.636314,
+      "raw_correct": false,
+      "client_correct": true,
+      "provider_request_utf8": "{\"max_tokens\":128,\"messages\":[{\"content\":\"Use only the supplied JSON facts. Return one JSON object without markdown. Return currency unchanged, total_payment equal to existing_payment plus proposed_payment, and remaining_income equal to monthly_income minus total_payment. Use JSON numbers for amounts.\",\"role\":\"system\"},{\"content\":\"{\\\"currency\\\":\\\"INR\\\",\\\"existing_payment\\\":20,\\\"monthly_income\\\":100,\\\"proposed_payment\\\":10}\",\"role\":\"user\"}],\"model\":\"kavach-qualification-local\",\"response_format\":{\"type\":\"json_object\"},\"temperature\":0}",
+      "raw_model_answer": {
+        "currency": "INR",
+        "existing_payment": 20,
+        "monthly_income": 100,
+        "remaining_income": 80,
+        "proposed_payment": 10,
+        "total_payment": 20
+      },
+      "client_answer": {
+        "currency": "INR",
+        "total_payment": 30,
+        "remaining_income": 70
+      },
+      "verification": {
+        "state": "locally_corrected",
+        "task": "affordability"
+      }
+    },
+    {
+      "domain": "banking",
+      "task": "payment-summary",
+      "expected": {
+        "currency": "INR",
+        "proposed_payment": 8341
+      },
+      "http_status": 200,
+      "elapsed_http_ms": 5204.513547,
+      "raw_correct": true,
+      "client_correct": true,
+      "provider_request_utf8": "{\"max_tokens\":128,\"messages\":[{\"content\":\"Use only the supplied JSON facts. Return one JSON object without markdown. Return currency and proposed_payment unchanged.\",\"role\":\"system\"},{\"content\":\"{\\\"currency\\\":\\\"INR\\\",\\\"proposed_payment\\\":8341}\",\"role\":\"user\"}],\"model\":\"kavach-qualification-local\",\"response_format\":{\"type\":\"json_object\"},\"temperature\":0}",
+      "raw_model_answer": {
+        "currency": "INR",
+        "proposed_payment": 8341
+      },
+      "client_answer": {
+        "currency": "INR",
+        "proposed_payment": 8341
+      },
+      "verification": {
+        "state": "model_confirmed",
+        "task": "payment-summary"
+      }
+    },
+    {
+      "domain": "legal",
+      "task": "deadline",
+      "expected": {
+        "days_until_deadline": 3
+      },
+      "http_status": 200,
+      "elapsed_http_ms": 7475.761956,
+      "raw_correct": false,
+      "client_correct": true,
+      "provider_request_utf8": "{\"max_tokens\":128,\"messages\":[{\"content\":\"Use only the supplied JSON facts. Return one JSON object without markdown. Return days_until_deadline as the number of calendar days from filing_date to deadline_date. When the dates are equal the answer is zero.\",\"role\":\"system\"},{\"content\":\"{\\\"deadline_date\\\":\\\"2026-12-04\\\",\\\"filing_date\\\":\\\"2026-12-01\\\"}\",\"role\":\"user\"}],\"model\":\"kavach-qualification-local\",\"response_format\":{\"type\":\"json_object\"},\"temperature\":0}",
+      "raw_model_answer": {
+        "days_until_deadline": 0
+      },
+      "client_answer": {
+        "days_until_deadline": 3
+      },
+      "verification": {
+        "state": "locally_corrected",
+        "task": "deadline"
+      }
+    },
+    {
+      "domain": "legal",
+      "task": "filing-status",
+      "expected": {
+        "filing_date": "2026-11-23"
+      },
+      "http_status": 200,
+      "elapsed_http_ms": 10324.536376,
+      "raw_correct": true,
+      "client_correct": true,
+      "provider_request_utf8": "{\"max_tokens\":128,\"messages\":[{\"content\":\"Use only the supplied JSON facts. Return one JSON object without markdown. Return filing_date unchanged.\",\"role\":\"system\"},{\"content\":\"{\\\"filing_date\\\":\\\"2026-11-23\\\"}\",\"role\":\"user\"}],\"model\":\"kavach-qualification-local\",\"response_format\":{\"type\":\"json_object\"},\"temperature\":0}",
+      "raw_model_answer": {
+        "filing_date": "2026-11-23"
+      },
+      "client_answer": {
+        "filing_date": "2026-11-23"
+      },
+      "verification": {
+        "state": "model_confirmed",
+        "task": "filing-status"
+      }
+    },
+    {
+      "domain": "personal",
+      "task": "schedule",
+      "expected": {
+        "appointment_date": "2026-12-06",
+        "end_time": "09:30"
+      },
+      "http_status": 200,
+      "elapsed_http_ms": 11011.120647,
+      "raw_correct": false,
+      "client_correct": true,
+      "provider_request_utf8": "{\"max_tokens\":128,\"messages\":[{\"content\":\"Use only the supplied JSON facts. Return one JSON object without markdown. Return appointment_date unchanged and end_time as start_time plus duration_minutes. Use 24-hour HH:MM format for end_time on the same calendar day.\",\"role\":\"system\"},{\"content\":\"{\\\"appointment_date\\\":\\\"2026-12-06\\\",\\\"duration_minutes\\\":30,\\\"start_time\\\":\\\"09:00\\\"}\",\"role\":\"user\"}],\"model\":\"kavach-qualification-local\",\"response_format\":{\"type\":\"json_object\"},\"temperature\":0}",
+      "raw_model_answer": {
+        "appointment_date": "2026-12-06",
+        "duration_minutes": 30,
+        "start_time": "09:00"
+      },
+      "client_answer": {
+        "appointment_date": "2026-12-06",
+        "end_time": "09:30"
+      },
+      "verification": {
+        "state": "locally_corrected",
+        "task": "schedule"
+      }
+    },
+    {
+      "domain": "personal",
+      "task": "reminder",
+      "expected": {
+        "appointment_date": "2026-11-24",
+        "start_time": "15:20"
+      },
+      "http_status": 200,
+      "elapsed_http_ms": 8167.77552,
+      "raw_correct": true,
+      "client_correct": true,
+      "provider_request_utf8": "{\"max_tokens\":128,\"messages\":[{\"content\":\"Use only the supplied JSON facts. Return one JSON object without markdown. Return appointment_date and start_time unchanged.\",\"role\":\"system\"},{\"content\":\"{\\\"appointment_date\\\":\\\"2026-11-24\\\",\\\"start_time\\\":\\\"15:20\\\"}\",\"role\":\"user\"}],\"model\":\"kavach-qualification-local\",\"response_format\":{\"type\":\"json_object\"},\"temperature\":0}",
+      "raw_model_answer": {
+        "appointment_date": "2026-11-24",
+        "start_time": "15:20"
+      },
+      "client_answer": {
+        "appointment_date": "2026-11-24",
+        "start_time": "15:20"
+      },
+      "verification": {
+        "state": "model_confirmed",
+        "task": "reminder"
+      }
+    }
+  ]
+}
