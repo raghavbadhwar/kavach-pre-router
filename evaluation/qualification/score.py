@@ -10,7 +10,7 @@ import re
 import sys
 import unicodedata
 
-from evaluation.capture_environment import source_hash
+from evaluation.capture_environment import capture_fingerprint, source_hash
 from evaluation.qualification.holdout_run import HOLDOUT_HASHES
 
 HINDI_MONTHS = ("जनवरी", "फ़रवरी", "मार्च", "अप्रैल", "मई", "जून",
@@ -620,8 +620,16 @@ def main():
     result = grade_holdout(json.loads(source), capture, judgments, approved)
     if args.metadata_counterfactuals:
         result["metadata_counterfactual_sha256"] = sha256(args.metadata_counterfactuals.read_bytes()).hexdigest()
+    result["scored_inputs"] = {
+        "case_sha256": sha, "source_commit": capture["source_commit"],
+        "capture_fingerprint": capture_fingerprint(capture),
+    }
+    if args.judgments:
+        result["scored_inputs"]["judgments_sha256"] = sha256(args.judgments.read_bytes()).hexdigest()
     if args.operational_evidence:
-        evidence = json.loads(args.operational_evidence.read_bytes())
+        raw_evidence = args.operational_evidence.read_bytes()
+        result["scored_inputs"]["operational_evidence_sha256"] = sha256(raw_evidence).hexdigest()
+        evidence = json.loads(raw_evidence)
         result["scorecard"] = scorecard(result, evidence)
     serial = json.dumps(result, indent=2, ensure_ascii=False, sort_keys=True) + "\n"
     if args.output == Path("-"):

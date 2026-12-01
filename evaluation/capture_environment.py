@@ -21,6 +21,14 @@ def sha256(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
+def capture_fingerprint(capture):
+    """Bind a score to the full capture, independent of JSON formatting or shard row order."""
+    rows = sorted(capture["results"], key=lambda row: (row["case_id"], row["task"]))
+    encoded = json.dumps({**capture, "results": rows}, sort_keys=True, separators=(",", ":"),
+                         ensure_ascii=False, allow_nan=False).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
+
+
 def source_hash(root):
     """Hash each sorted repo-relative path, a NUL, and its binary SHA-256."""
     digest = hashlib.sha256()

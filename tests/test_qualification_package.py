@@ -143,9 +143,6 @@ def test_released_captures_publish_only_with_matching_scope_and_provenance(tmp_p
     pack_delivery.write_json(commitment, {
         "holdout_sha256": holdout_sha, "documents": 1, "paired_task_operations": 2,
     })
-    pack_delivery.write_json(score, {"scorecard": {
-        "status": "failed", "score": 50.0, "all_required_targets_met": False, "blockers": {},
-    }})
     rows = [{"case_id": "synthetic", "task": "one"}, {"case_id": "synthetic", "task": "two"}]
     base = {"case_sha256": holdout_sha, "case_count": 1, "case_task_count": 2, "results": rows}
     pack_delivery.write_json(candidate, {
@@ -156,6 +153,15 @@ def test_released_captures_publish_only_with_matching_scope_and_provenance(tmp_p
         **base, "source_commit": pack.BASELINE_REVISION, "profile": "structural", "model_requests": None,
         "model_provenance": None,
     })
+    scored_inputs = {"source_commit": candidate_sha, "case_sha256": holdout_sha,
+                     "capture_fingerprint": pack_delivery.capture_fingerprint(pack_delivery.read_json(candidate))}
+    report = {"scorecard": {"status": "failed", "score": 50.0, "all_required_targets_met": False,
+                            "blockers": {}}, "scored_inputs": scored_inputs}
+    pack_delivery.write_json(score, {**report, "scored_inputs": {**scored_inputs, "capture_fingerprint": "0" * 64}})
+    with pytest.raises(ValueError, match="delivered candidate capture"):
+        pack_delivery.blind(public, commitment, holdout, candidate, candidate_sha, score)
+    assert not public.exists()
+    pack_delivery.write_json(score, report)
     with pytest.raises(ValueError, match="expected pinned model"):
         pack_delivery.blind(public, commitment, holdout, candidate, candidate_sha, score, baseline_real=fixture)
     assert not public.exists()

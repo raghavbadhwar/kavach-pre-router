@@ -7,6 +7,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from evaluation.capture_environment import capture_fingerprint
 from evaluation.qualification.model import DEFAULT_VARIANT, asset_records, digest
 from evaluation.qualification.pack import BASELINE_REVISION, verify_archive
 from evaluation.qualification.sign import verify_signature
@@ -117,7 +118,13 @@ def blind(destination, commitment_path, holdout, candidate_path, candidate_commi
     commitment = read_json(commitment_path)
     if digest(holdout) != commitment["holdout_sha256"]:
         raise ValueError("Released holdout does not match the pre-tuning commitment")
-    score = read_json(score_path)["scorecard"]
+    report = read_json(score_path)
+    binding = report.get("scored_inputs", {})
+    if (binding.get("case_sha256") != commitment["holdout_sha256"]
+            or binding.get("source_commit") != candidate_commit
+            or binding.get("capture_fingerprint") != capture_fingerprint(read_json(candidate_path))):
+        raise ValueError("Score does not belong to the delivered candidate capture and holdout")
+    score = report["scorecard"]
     captures = {
         "candidate-capture.json": (candidate_path, candidate_commit, "high-assurance", True),
     }
