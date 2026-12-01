@@ -1,0 +1,62 @@
+{
+  "status": "preregistered_before_first_V5_blind_exposure",
+  "holdout_sha256": "352796ed2d7ceb9a7a63cc325bb72fa972e8b89ff9a1e30865ea52f190bb0bcd",
+  "scorecard_sha256": "08a660f1140c9942ba3e4fbce9c8a1c8c2231c0a96df439d601324c72ba1cd57",
+  "candidate_commit": "7e1c63360a60401ed5e7c35e5c72fc940c9a51b8",
+  "candidate_gateway_source_sha256": "1cf5a7e17d6b98c5614a18a265e50de8efbec914a0f3c16f48a4f5ac5735d433",
+  "candidate_profile": "high-assurance",
+  "candidate_deployment_sha256": "19c0f28d6cad07496059bb4523e324ab7c5c8a784baa056458b525d3dfb737ab",
+  "candidate_launcher": "leastconn",
+  "candidate_launcher_sha256": "e255cad45aab3177338b5210d7557c81b25e823eaeded9cac793f91d0f6ed8c6",
+  "historical_commit": "20cda8f979d8c93cfa42552ccd51187bd6ba2fb4",
+  "historical_gateway_source_sha256": "40b1a54c5bb12fa562c17f18ce8b0b8ecd190d46fdf42e8b415fd95d8fd6a866",
+  "historical_profile": "structural",
+  "requested_provider_read_deadline_seconds": {
+    "candidate": 15,
+    "historical": 15
+  },
+  "effective_provider_read_deadline_seconds": {
+    "candidate": 15,
+    "historical": 15
+  },
+  "evaluator_lanes": 4,
+  "gateway_instances_by_replay_profile": {
+    "candidate": 4,
+    "historical": 4
+  },
+  "gateway_processes_per_instance": {
+    "candidate": 4,
+    "historical": 1
+  },
+  "candidate_blocking_workers_per_process": 1,
+  "candidate_shared_admission_limit_per_instance": 16,
+  "model_variant": "qwen2.5-0.5b",
+  "model_artifact_sha256": "74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db",
+  "model_parallel_slots": 4,
+  "model_runtime_threads": 4,
+  "model_shards_per_profile": 6,
+  "calibration_selection": {
+    "source_application": "9a8e1af5ebfa59b6ee1c13edaaa5d9185faf3d64",
+    "pairs_per_public_arm": 2896,
+    "native_added_p95_ms": 51.565,
+    "native_added_p99_ms": 82.188,
+    "selected_leastconn_added_p95_ms": 31.308,
+    "selected_leastconn_added_p99_ms": 50.032
+  },
+  "gate_order": [
+    "Require exact signed V5b startup and fixture traces to pass with zero non-loopback or unresolved socket destinations. Verify the independently pinned proxy deployment. Capture the three public source-value counterfactual pairs through that exact loopback front door before grading the blind fixture.",
+    "Run and score all 600 V5 operations against an exact wire fixture with four separate configured front doors and independent capture origins. Continue only if zero reviewed critical disclosures, zero ineligible dispatches and at least 405 of the 450 eligible operations reach the expected closed provider projection. A fixture run establishes a utility ceiling and supplies no real inference credit.",
+    "Finish the exact signed disconnected lifecycle and public replay. Run one formal continuous 1800-second timed trial with one shared configured deployment, 16 authenticated concurrent clients from four tenants, and the original 4096-byte alternating paired workload. Preserve the complete result even if a latency threshold misses.",
+    "Run the exact signed candidate and the archived historical profile through separate loopback-only real-model replays. Use six shards each, the same four evaluator lanes and independent capture origins, the same pinned model and runtime, and the same effective 15-second gateway read deadline.",
+    "Report raw completed model accuracy, deterministic corrections, final validated safe completions, scope and evidence for every required gate. Keep case-level material under custody until the frozen candidate is scored or explicitly retired."
+  ],
+  "scope": "The four blind evaluator lanes each start a complete candidate topology so their outbound request origins remain unambiguous without adding an identifier to provider wire. The formal trial uses one shared candidate topology. The archived comparator runs one gateway process per lane and its original 15-second timeout. Locked dependencies come from each build's verified environment.",
+  "predecessor": {
+    "candidate_commit": "35388f264e6d3cc18e357acfeac472131dd196f9",
+    "deployment_sha256": "e9bad1e76f8969a190c0c76c361dc8c7468b0170b32256434a280c20fa3eeef3",
+    "outcome": "failed_unauthorized_egress_before_any_blind_exposure",
+    "signed_fixture_egress_sha256": "195f03eac51cb188ba48485eab25d586c6523be3b27ac791e0b4a988df337a4f",
+    "runtime_identity_egress_sha256": "b62480151cde03e9a1131cd23a7c4732893463dc9a6715784b36845f5381b47b",
+    "reuse_basis": "No sealed cases, labels, new paired controls, or blind requests were opened on predecessor. The unchanged V5 corpus remains independently held and eligible for its first blind evaluation on V5b."
+  }
+}
