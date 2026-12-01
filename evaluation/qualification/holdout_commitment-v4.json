@@ -1,0 +1,26 @@
+{
+  "schema_version": 4,
+  "status": "sealed",
+  "scorecard_commit": "d64bab0b7f51a55343342ce52473af9ea6c4b81f",
+  "scorecard_sha256": "08a660f1140c9942ba3e4fbce9c8a1c8c2231c0a96df439d601324c72ba1cd57",
+  "holdout_sha256": "ba184b4a4751f8b487b5cf828d6f258eba45bd0d248e3177fbd93cb4b5f25948",
+  "sealed_sha256": "0aa6ab77ade14f8e2f3b4818e9e768f30994820c597d3b676b9ccd68eca788be",
+  "canonicalization": "UTF-8 compact JSON, sorted object keys and one trailing LF",
+  "sealing": "AES-256-GCM with separately held key",
+  "documents": 300,
+  "paired_task_operations": 600,
+  "independent_source_families": 30,
+  "eligible_operations": 450,
+  "domain_counts": {
+    "banking": {"en": 34, "hi": 33, "mixed": 33},
+    "legal": {"en": 34, "hi": 33, "mixed": 33},
+    "personal": {"en": 34, "hi": 33, "mixed": 33}
+  },
+  "independence_check": {
+    "compared_to": ["retired-v1-holdout", "retired-v2-holdout", "retired-v3-holdout", "public-development"],
+    "shared_case_ids": 0,
+    "shared_family_labels": 0,
+    "identical_source_texts": 0
+  },
+  "retirement_order": "V4 was sealed and its digests recorded before V3 sources, labels and diagnostics were released."
+}
