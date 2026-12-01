@@ -7,7 +7,8 @@ import re
 # forbidden as input characters by the policy's control-character check.
 DAY, CLOCK, LENGTH = "\x02", "\x03", "\x04"
 EVENT_NAME = r"(?:appointment|consultation|visit|reservation|session|meeting|slot|मुलाकात|अपॉइंटमेंट|भेंट|सत्र|वार्ता|बैठक|कार्यक्रम)"
-SUBJECT = rf"(?:(?:the|my|our|your|this|actual|confirmed|agreed|current|यह|इस|मेरी|मेरा|हमारी|तय)\s+){{0,3}}{EVENT_NAME}"
+_CONFIRMED = r"(?:confirmed|agreed|scheduled|fixed|assigned|current)"
+SUBJECT = rf"(?:(?:the|my|our|your|this|actual|{_CONFIRMED}|यह|इस|मेरी|मेरा|हमारी|तय)\s+){{0,3}}{EVENT_NAME}"
 _WORD = r"[^\W\d_][^\W\d_\u0900-\u097f]*|[\u0900-\u097f]+"
 _ENCOUNTER = rf"{SUBJECT}(?:\s+with(?:\s+(?:{_WORD})){{1,4}})?"
 _VENUE = rf"(?:\s*,\s*(?:at|in)\s+(?:the\s+)?(?:(?:{_WORD})\s+){{0,4}}(?:clinic|office|centre|center|site|studio|hall))?"
@@ -73,11 +74,12 @@ _STANDALONE_LENGTH = re.compile(
     rf"{_DURATION_LABEL.pattern}\s*(?:[:=]\s*|(?:is|comes\s+to|equals)\s+)?{LENGTH}(?:\s+है)?",
     re.IGNORECASE,
 )
+_DATE_ROLE = r"(?:(?:की|का|के)\s+)?(?:(?:तय|पुष्ट|पक्की|निर्धारित)\s+)?(?:तारीख|तिथि|दिनांक)"
+_APPOINTMENT_DATE_NOUN = re.compile(rf"(?<![\w\u0900-\u0963])नियुक्ति\s+{_DATE_ROLE}")
 _EVENT_DATE = re.compile(
-    rf"(?:{SUBJECT}\s+(?:date|(?:की\s+)?(?:तारीख|तिथि|दिनांक))\s*"
+    rf"(?:(?:{SUBJECT}\s+(?:(?:{_CONFIRMED}\s+)?date|{_DATE_ROLE})|नियुक्ति\s+{_DATE_ROLE})\s*"
     rf"(?:(?::|=)\s*|(?:(?:has been|is|was)\s+)?(?:(?:set|fixed|confirmed)\s+(?:to|as|for)\s+)?)"
     rf"{DAY}(?:\s+(?:दर्ज\s+)?है)?"
-    rf"|{SUBJECT}\s+का\s+दिनांक\s+{DAY}\s+है"
     rf"|(?:the\s+)?(?:date|day)\s+(?:of|for)\s+{SUBJECT}\s+(?:is|has been set to)\s+{DAY}"
     rf"|{DAY}\s+(?:is|was)\s+{SUBJECT}\s+date)",
     re.IGNORECASE,
@@ -133,7 +135,7 @@ _TYPED_ROLE = re.compile(
 )
 _EVENT_SUBJECT = re.compile(SUBJECT, re.IGNORECASE)
 _ROLE_PREFIX = re.compile(
-    rf"(?:the|(?:the\s+)?(?:confirmed|agreed|current|total)|"
+    rf"(?:the|(?:the\s+)?(?:{_CONFIRMED}|total)|"
     rf"(?:इसके\s+लिए\s+)?(?:तय|निर्धारित)|{SUBJECT}(?:\s+(?:की|का|के))?)",
     re.IGNORECASE,
 )
@@ -169,7 +171,8 @@ def literals_in_event(
     *, referred: str | None,
 ) -> dict[str, re.Match]:
     """Find values in a clause with a complete affirmative event or duration structure."""
-    if not EVENT_MENTION.search(segment) and referred is None and not _DURATION_LABEL.match(segment):
+    if (referred is None and not EVENT_MENTION.search(segment) and not _DURATION_LABEL.match(segment)
+            and not _APPOINTMENT_DATE_NOUN.search(segment)):
         return {}
     literals = [(day.start(), day.end(), DAY, day) for day in date_pattern.finditer(segment)]
     literals.extend((length.start(), length.end(), LENGTH, length)
