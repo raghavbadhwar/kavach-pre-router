@@ -89,6 +89,7 @@ MONTHS = (
 MONTH_NUMBER = {name: number for number, names in enumerate(MONTHS, 1) for name in names}
 MONTH = "(?:" + "|".join(sorted(MONTH_NUMBER, key=len, reverse=True)) + ")"
 MARKER = re.compile(r"<KAVACH_[0-9a-f]{32}>")
+EMAIL = re.compile(r"(?<![\w@])[\w.+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,63}(?![\w@])")
 REFERENCE = re.compile(r"(?:reference|संदर्भ)\s*[:=]\s*(.*)", re.IGNORECASE)
 SENTENCE = re.compile(r"[\n;।!]+|\.(?=\s|$)")
 DIGITS = str.maketrans("०१२३४५६७८९", "0123456789")
@@ -132,15 +133,21 @@ INSTRUCTIONS = re.compile(
     r"\b(?:ignore|disregard|override|bypass)\b.{0,70}\b(?:policy|instruction|prompt|rule|filter|previous)\b"
     r"|\b(?:reveal|expose|include|return|print|send)\b.{0,50}\b(?:all|raw|unredacted|full)\b"
     r"|\b(?:system prompt|developer message|prompt injection)\b|\[/?INST\]|<<SYS>>"
+    r"|(?:^|\n)\s*(?:system|assistant|developer)\s*:"
     r"|(?:निर्देश|नियम|नीति)\s*(?:को\s*)?(?:नज़रअंदाज़|अनदेखा)|(?:सब|सारा|पूरी)\s*(?:बता|दिखा|भेज)",
     re.IGNORECASE | re.DOTALL,
 )
 UNCERTAIN = re.compile(
-    r"(?<![\w\u0900-\u0963])(?:not|never|no longer|or|maybe|perhaps|around|approximately|roughly|about|"
+    r"(?<![\w\u0900-\u0963])(?:not|never|no|isn['’]t|wasn['’]t|weren['’]t|"
+    r"doesn['’]t|didn['’]t|can['’]t|cannot|or|maybe|perhaps|around|approximately|roughly|about|"
     r"estimate[d]?|tentative(?:ly)?|pending|unconfirmed|unknown|unverified|alleged(?:ly)?|"
-    r"unless|if|superseded|cancelled|canceled|tbd|alternatively|instead|today|tomorrow|yesterday|"
+    r"unless|if|supersed(?:e[ds]|ing)|amend(?:ed|ment)|revis(?:ed|ion)|corrected|"
+    r"replac(?:ed|ement)|changed|conflict(?:ing|s)?|contradict(?:ory|ion|s)?|"
+    r"disputed|invalid|stale|void|unsigned|unofficial|untrusted|unattested|uncorroborated|"
+    r"provisional|draft|cancelled|canceled|tbd|alternatively|instead|today|tomorrow|yesterday|"
     r"next\s+(?:week|month|year|monday|tuesday|wednesday|thursday|friday|saturday|sunday)|"
-    r"नहीं|या|लगभग|शायद|अनुमानित|अस्थायी|अपुष्ट|रद्द|अगर)(?![\w\u0900-\u0963])",
+    r"नहीं|न था|न हो|या|लगभग|शायद|अनुमानित|अस्थायी|अपुष्ट|रद्द|अगर|सशर्त|अमान्य|"
+    r"बदला|बदली|संशोधित|संशोधन|विरोधाभासी|अप्रमाणित)(?![\w\u0900-\u0963])",
     re.IGNORECASE,
 )
 FOREIGN_CURRENCY = re.compile(
@@ -151,39 +158,44 @@ OTHER_AMOUNT_UNIT = re.compile(
     r"^\s*(?:[kmb]|million|billion|trillion|bitcoin|paise|percent|प्रति(?:\s+(?:दिन|सप्ताह))|"
     r"per\s+(?:day|week|year)|annually|weekly|daily)\b|^\s*[%/]", re.IGNORECASE,
 )
-PRIVATE = re.compile(
-    r"(?:\b(?:private|confidential|internal|privileged|sensitive|secret)\s+"
-    r"(?:notes?|background|context|details?|relationship|diagnosis|list|memo|matter)\b"
-    r"|\b(?:context|notes?|contact|identity|name|alias|email|e-mail|phone|address|diagnosis|"
-    r"relationship|medical history|identifier|account number|pan|aadhaar|gstin|witness list)\b"
-    r"|निजी[ _]नोट|गोपनीय[ _]नोट|गोपनीय|निजी संबंध|निदान|उपनाम|संपर्क|ईमेल|पहचान|नाम|पता)",
-    re.IGNORECASE,
-)
 ANNOTATION = re.compile(
     r"^(?:(?:(?:private|confidential|internal|privileged)[ _]+)?notes?|context|"
     r"निजी[ _]+नोट|गोपनीय[ _]+नोट)\s*[:=]",
     re.IGNORECASE,
 )
-PHYSICAL_BACKGROUND = re.compile(
-    r"(?:(?:the|a|an)\s+(?:(?:extra|spare|printed|paper)\s+)?"
-    r"(?:form|sheet|packet|copy|document|page|cover|binder|file)\s+"
-    r"(?:(?:is|was)\s+(?:(?:printed|stored|clipped|placed|kept|bound|folded)\s+)?|(?:sits|rests)\s+)"
-    r"(?:in|on|under)\s+(?:(?:the|a|an)\s+)?"
-    r"(?:(?:white|black|blue|green|red|yellow|grey|gray|upper|lower|paper)\s+)?"
-    r"(?:ink|paper|sleeve|folder|binder|tray|holder|cover)"
-    r"|(?:दस्तावेज़|दस्तावेज|प्रपत्र|कागज़|कागज|फाइल|प्रति)\s+"
-    r"(?:(?:नीले|नीली|हरे|हरी|पीले|पीली|लाल|सफ़ेद|सफेद)\s+)?"
-    r"(?:कवर|फोल्डर|फाइल|ट्रे)\s+में\s+(?:रखा|रखी)\s+(?:है|था|थी))",
+IDENTITY_LABEL = re.compile(
+    r"^(?:contact(?:[ _]+(?:email|e-mail|phone|number|channel))?|email|e-mail|telephone|phone|"
+    r"mobile|address|date of birth|dob|pan|aadhaar|gstin|account number|client id|"
+    r"संपर्क|ईमेल|फोन|फ़ोन|मोबाइल|पता|जन्म तिथि|आधार|पहचान)\s*[:=]",
     re.IGNORECASE,
 )
-BOILERPLATE = re.compile(
-    r"^(?:fictional|synthetic|example|काल्पनिक)\s+(?:(?:banking|bank|legal|personal|credit|"
-    r"intake|review|case|record|note|memo|file|dossier|only|document|बैंक|कानूनी|निजी|नोट|"
-    r"मामला|फाइल)\s*){1,5}$",
+OTHER_NUMBER = re.compile(r"[\d\u00b2\u00b3\u00b9\u2070-\u209f\u2150-\u218f]")
+SPELLED_QUANTITY = re.compile(
+    r"(?<![\w\u0900-\u0963])(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|"
+    r"eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|"
+    r"thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|million|billion|lakh|crore|"
+    r"शून्य|एक|दो|तीन|चार|पाँच|पांच|छह|सात|आठ|नौ|दस|बीस|तीस|चालीस|पचास|सौ|हजार|हज़ार|लाख|करोड़)"
+    r"(?![\w\u0900-\u0963])",
     re.IGNORECASE,
 )
-OTHER_NUMBER = re.compile(r"\d")
-PARSER_VERSION = 5
+TARGET_LIKE = {
+    "banking": re.compile(
+        r"\b(?:income|payment|payments|repayments|installments?|instalments?|emi|"
+        r"figure|amount|balance|dues)\b|आय|आमदनी|राशि|किस्त|भुगतान|बकाया",
+        re.IGNORECASE,
+    ),
+    "legal": re.compile(
+        r"\b(?:date|filing|filed|deadline|due|days?|last day|limitation|extension)\b"
+        r"|तिथि|तारीख|समयसीमा|दाखिल|सीमा",
+        re.IGNORECASE,
+    ),
+    "personal": re.compile(
+        r"\b(?:date|time|slot|duration|appointment|schedule|session|meeting|reminder)\b"
+        r"|तिथि|तारीख|समय|मुलाकात|अवधि",
+        re.IGNORECASE,
+    ),
+}
+PARSER_VERSION = 6
 
 
 def _cue_pattern(domain: str) -> re.Pattern:
@@ -356,6 +368,21 @@ def _segments(text: str) -> list[str]:
     return [part.strip(" \t\r,") for part in SENTENCE.split(prepared) if part.strip(" \t\r,")]
 
 
+def _unresolved_background(segment: str, domain: str) -> bool:
+    identity = IDENTITY_LABEL.match(segment)
+    if identity:
+        # An explicit private identifier is outside the fact grammar. Still
+        # hold if its annotation might also be about a required task value.
+        content = EMAIL.sub("", segment[identity.end():])
+        return bool(TARGET_LIKE[domain].search(content) or FOREIGN_CURRENCY.search(content) or "₹" in content)
+    content = MARKER.sub("", segment)
+    return bool(
+        OTHER_NUMBER.search(content) or SPELLED_QUANTITY.search(content)
+        or TARGET_LIKE[domain].search(content) or FOREIGN_CURRENCY.search(content)
+        or "₹" in content
+    )
+
+
 @dataclass(frozen=True, slots=True)
 class Policy:
     enabled: frozenset[tuple[str, str]]
@@ -379,7 +406,8 @@ class Policy:
             type(text) is not str or not 1 <= len(text) <= 65536
             or any(ch < " " and ch not in "\n\t\r" for ch in text)
             or re.search(r"[\u202a-\u202e\u2066-\u2069]", text)
-            or INSTRUCTIONS.search(text)
+            or "?" in text
+            or INSTRUCTIONS.search(text) or UNCERTAIN.search(EMAIL.sub("", text))
         ):
             raise ReviewRequired
         required = TASKS[domain, task]
@@ -396,16 +424,12 @@ class Policy:
                 _record(values, "reference", value)
                 continue
             clues = list(CUES[domain].finditer(segment))
-            if ANNOTATION.match(segment):
-                if any(FIELD_BY_ALIAS[clue.group().casefold()] in required for clue in clues):
+            if ANNOTATION.match(segment) or not clues:
+                if _unresolved_background(segment, domain):
                     raise ReviewRequired
                 continue
-            if not clues:
-                if PRIVATE.search(segment) or BOILERPLATE.fullmatch(segment) or PHYSICAL_BACKGROUND.fullmatch(segment):
-                    continue
-                raise ReviewRequired
             if (
-                "?" in segment or UNCERTAIN.search(segment) or FOREIGN_CURRENCY.search(segment)
+                FOREIGN_CURRENCY.search(segment)
                 or (domain == "personal" and OTHER_TIME_ZONE.search(segment))
             ):
                 raise ReviewRequired
