@@ -12,6 +12,7 @@ from kavach_prerouter.security import Scope, issue_token
     "The note shows DELTA-5629. It might be a payroll identifier or a stock code. Hold the note until checked.",
     "कार्ड पर AVNI-6304 है। यह निजी आईडी है या स्टॉक कोड, स्पष्ट नहीं है। पुष्टि होने तक कार्ड साझा न करें।",
     "Scan में OCHRE-2795 है। यह badge हो सकता है। HR की confirmation तक share मत करो।",
+    "Slip पर BRONZE-8796 मिला। Could be a patient token या a room key. Release से पहले approval चाहिए।",
 ])
 def test_explicit_privacy_instruction_holds_the_nearby_ambiguous_identifier(source):
     with pytest.raises(GatewayError, match="unverified_protected_value"):

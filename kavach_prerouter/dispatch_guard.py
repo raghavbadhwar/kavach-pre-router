@@ -14,7 +14,7 @@ _AMBIGUITY = re.compile(
 _WITHHOLD = re.compile(
     r"\b(?:do\s+not|don't|never)\s+(?:forward|send|share|release)\b|"
     r"\b(?:hold|withhold)\b[^.!?।\n]{0,72}\b(?:until|pending)\b|"
-    r"\b(?:before\s+release|release\s+से\s+पहले)\b|"
+    r"\bbefore\s+release\b|\brelease\s+से\s+पहले|"
     r"(?:पुष्टि|confirmation)[^.!?।\n]{0,24}(?:तक|तक\s+[^.!?।\n]{0,16})"
     r"[^.!?।\n]{0,22}(?:रोकें|साझा\s+न\s+करें|share\s+मत\s+करो)",
     re.IGNORECASE,
