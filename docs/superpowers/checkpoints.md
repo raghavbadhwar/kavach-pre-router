@@ -362,4 +362,33 @@ KAVACH_LAB_PYTHON=/workspace/scratch/kavach-gap-review/gateway/.venv/bin/python 
   --node "$(command -v node)" --npm "$(command -v npm)"
 ```
 
+### Typed identifiers and structural accuracy candidate
+
+The verified runtime is `bf0a1cf03f8c2d33f1cbc0271b83adda902a61c7` on `feat/structural-accuracy-repair`. It adds typed PAN, bank, IFSC and record checks, original-offset binding for supported alternative identifier formats, bounded contextual name and alias relationships, and an authenticated caller hold. It also corrects a pre-existing file reference failure where a random local handle looked like a credit card to the text detector. The scoped resolver authorizes the handle and sends the provider's file ID. A real socket test exercised the matching tenant and an unauthorized tenant.
+
+All three CI test shards exited zero with 955 passed, 70 subtests passed, and one optional HAProxy check skipped. The MaskFlow smoke, tender demo, high-assurance review and routing checks passed. The offline acceptance runs used isolated loopback and recorded zero non-loopback attempts and unresolved destinations.
+
+The interim runtime `f649a3ff77efc288b2e10db95467f355ae7b4407` and starting runtime `6e92e0cf696d6303a1e1419ceaf7cd6dc5965746` each passed 10/32 cases in the first sealed text run. The interim change blocked a valid grouped PAN. After opening the data for repairs, `e48e725c69f3234d7da24237e9d3ca7e89715631` passed all 32 cases and the earlier opened 24-case set. All 45 intended dispatches restored exactly, all 11 holds stayed local, and the two sets retained all scored facts and neutral controls. The supplemental native Chat replay passed four cases with three exact restorations, one hold, and one neutral false mask. All 23 public cases passed with their existing three neutral false masks.
+
+An independently authored second holdout was sealed under SHA-256 `77017503ffbfcb286acb30f968e1f99ec1694d75b45dda238663e48db7b28111`. The starting runtime passed 7/32 and the repair passed 14/32. Five additional explicit holds and two correctly masked grouped IDs accounted for the gains. The repair verified 6/6 holds. Both revisions passed zero of 12 contextual name and alias cases and blocked two legitimate requests. On the 22 legitimate requests dispatched by both, both revisions had 22 full and four fragment disclosures, retained 40/45 facts and 46/52 neutral values. The file handle patch reproduced all per-case scores, with report SHA-256 `5142913078130a3a00b6d9ff6d59ffc0989767b645f1fa38d6fd5990c6068d5f`. Disconnected socket traces recorded zero non-loopback attempts, unresolved destinations and simulated external requests. The broad structural privacy gate remains open.
+
+On this sealed corpus, the fixed offline GLiNER2 Privacy FP32 person detector at threshold 0.5 fully located 19/25 identity occurrences, covered all identities in 8/12 cases, and overlapped 3/60 neutral annotations and 0/54 task facts. Four English cases, three Hindi cases and one mixed case had complete coverage. The prior two-thread run measured 230 ms warm p95 and 2,915 MiB peak RSS. BF16 preserved aggregate recall in the earlier probe with slower p95. Dynamic INT8 removed most of the recall. GLiNER stays in offline evaluation. [Model provenance](../../REUSE.md)
+
+The synthetic A/B ran 1,792 measured HTTP requests. On a contextual payee fixture the candidate protected both name occurrences and kept p95 near 7 ms. Eight-client p95 increased in both candidate arms. The isolated 128 KiB mixed-language analysis increased from 116.73–119.80 ms to 135.65–136.02 ms. The gateway Python runtime grew from 7,861 to 8,232 physical lines. Receipts and reproduction commands are under `/workspace/scratch/kavach-structural-accuracy/performance`. Intended-site latency, signed release installation, and operator recovery remain qualification gates for this runtime.
+
+Repeat the sealed wire check from the frozen checkout. Expect gate exit status 1 while the remaining contextual privacy failures are present. The egress receipt separately records the network outcome.
+
+```sh
+cd /workspace/kavach-95/accuracy-repair
+kavach_stage=/workspace/scratch/kavach-structural-accuracy
+kavach_out=$(mktemp -d "$kavach_stage/sealed-repeat.XXXXXXXX")
+KAVACH_LAB_PYTHON=/workspace/scratch/kavach-gap-review/gateway/.venv/bin/python \
+  bash evaluation/disconnected.sh -m evaluation.qualification.egress \
+  --phase structural-accuracy-sealed --output "$kavach_out/egress.json" -- \
+  -m evaluation.industry_capture --cases "$kavach_stage/second-blind/holdout.json" \
+  --cases-sha256 77017503ffbfcb286acb30f968e1f99ec1694d75b45dda238663e48db7b28111 \
+  --source-commit bf0a1cf03f8c2d33f1cbc0271b83adda902a61c7 \
+  --output "$kavach_out/report.json" --captures "$kavach_out/wire.json"
+```
+
 The current product assessment is 88/100 on the original rubric. Privacy and vault score 24/25, air-gapped deployment 18/20, industry coverage 16/20, workbench 18/20 and performance 12/15. The 95+ gate remains open for file lifecycle and backup deletion, named operator handoff, independent multilingual holdouts, and the intended topology's timed deployment and recovery. [Readiness plan and acceptance checks](../readiness-95.md)
