@@ -266,3 +266,34 @@ The exact signed V11 candidate qualified at **99.00/100**. All five production g
 The 1,800-second comparison verified 28,816 request pairs with zero unexpected outcomes. Added p95 was 21.701 ms and p99 36.398 ms. On the same paired workload, V4 added p95 was 55.628 ms. The matched actual local model replay returned 448/450 correct eligible results and zero critical exposures, versus 0/450 and 1,010 protected occurrences for the historical gateway. Two new affordability calls were rejected after the model reached its token limit. The separate industry holdout recorded 12 incidental neutral masks. Active runtime Python grew from 6,434 to 6,635 lines from V8b to V11. These observations establish the measured workload progress.
 
 The signed fresh Linux installation guide and verification receipts are under `/workspace/shared/kavach-qualification/v11-b2900e8`. The one-page release handoff is `/workspace/shared/kavach-qualification/HANDOFF.md`.
+
+### Product readiness candidate
+
+The selected gateway is `3757a9457679ad64e7f8de9f9654316d55105d76` on `feat/air-gapped-release-95`. The paired workbench is `c72aacadf15326b846d3d06171fb2687f989705c` on `feat/air-gapped-workbench-95`. The lab-signed gateway archive SHA-256 is `0ff5df0726b17b29965864cc5d11749d8f048ef6983ad81dba2e1b5ef042c70b`. The paired manifest SHA-256 is `bae1d97fe970915c8f8f6fd079fee5d707eb690b883ad8f80aa3047d615a68a3`. The paired transfer, public verification key and lab receipts are under `/workspace/scratch/kavach-95`. The workbench introduces named local approval keys and revocation through roster replacement. Its approval records persist under the existing browser-session boundary. The gateway's workbench credential permits closed advice only.
+
+The gateway passed 758 tests and 70 subtests. The optional pinned HAProxy test was skipped. The production-built workbench passed 38 tests. The signed clean install verified 344 gateway artifacts and 69 wheels, installed the workbench from its bundled npm cache, and recorded zero non-loopback attempts and unresolved destinations across 311 traced processes and threads. The fixture preserved the ₹94.2 crore cap and ₹17.8 crore excess during adviser outage. It also verified named role order, revocation, restart persistence, repeat approval and isolation from another browser session. The paired receipt SHA-256 is `668e424982e142257cae4380b1d969ed2190471bdb55e6b4f74bc67c0154572b`. A separate disconnected run of the exact signed gateway passed reviewed CPU inference, all 11 recovery tests, migration and rollback. The lifecycle traces contained zero non-loopback attempts or unresolved destinations.
+
+The 16 public industry checks verified 13 exact responses, three justified holds, all 15 required facts, and zero full-value or fragment disclosures. Seven of 13 neutral controls were masked. The new 10-case subset found five full-value misses, three fragment misses and two unsafe dispatches of ambiguous synthetic records on the starting gateway `e192b2c`. The candidate removed those findings on the same subset. The remaining false masks keep the industry release gate open. These fixtures are visible to developers.
+
+The earlier `91d0869` writer-batch experiment was rejected after eight-writer p95 `BEGIN IMMEDIATE` waits reached 329–631 ms versus 184–431 ms on `e192b2c`, even though the medians fell. The selected gateway restores the original write path and retains bounded batched lookups on scope-checked reads. No language migration is needed to repeat either benchmark.
+
+In the alternating gateway-revision comparison, isolated restore p95 for 1,024 protected values moved from 10.92 to 9.26 ms. At 256 values it moved from 3.58 to 3.01 ms and at 64 values from 1.10 to 1.18 ms. The seven-scenario HTTP test reproduced 378 exact responses on each revision, with zero seeded disclosures. Its p95 changes varied by scenario. Eight-writer p95 lock waits on the selected release ranged from 332 to 434 ms across four rounds.
+
+Two native four-worker 20-second socket checks per revision verified 336 matching pairs each with zero unexpected outcomes and external attempts. Added p95/p99 in milliseconds was 40.18/50.59 and 36.62/108.66 on the starting gateway, and 34.99/137.84 and 40.44/56.98 on the selected gateway. Nine gateway observations above 100 ms occurred in one wave of the first selected run. The verifier accepted the repeated diagnostic records. The sustained and matched deployment performance gate stays open.
+
+Get the pinned public-key fingerprint through an independent channel when copying the bundle to the second operator's host. Repeat the paired replay in a new directory before site qualification. The workspace can repeat the lab-signed run as follows.
+
+```sh
+cd /workspace/kavach-95/gateway
+kavach_stage=/workspace/scratch/kavach-95
+kavach_out=$(mktemp -d "$kavach_stage/paired-repeat.XXXXXXXX")
+KAVACH_LAB_PYTHON=/workspace/scratch/kavach-gap-review/gateway/.venv/bin/python \
+  bash evaluation/disconnected.sh -m evaluation.qualification.egress \
+  --phase paired-offline-replay --output "$kavach_out/egress.json" -- \
+  -m evaluation.qualification.paired_release replay \
+  --release "$kavach_stage/paired-selected" --public-key "$kavach_stage/lab-public.pem" \
+  --public-key-sha256 "$(cat "$kavach_stage/lab-public.sha256")" --output "$kavach_out/install" \
+  --node "$(command -v node)" --npm "$(command -v npm)"
+```
+
+The current product assessment is 88/100 on the original rubric. Privacy and vault score 24/25, air-gapped deployment 18/20, industry coverage 16/20, workbench 18/20 and performance 12/15. The 95+ gate remains open for file lifecycle and backup deletion, named operator handoff, independent multilingual holdouts, and the intended topology's timed deployment and recovery. [Readiness plan and acceptance checks](../readiness-95.md)
