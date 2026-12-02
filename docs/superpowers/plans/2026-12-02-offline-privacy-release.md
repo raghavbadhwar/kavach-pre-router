@@ -48,3 +48,9 @@ Python 3.12, native AES-GCM, SQLite, OpenAI-compatible HTTP, Node 24 and Next.js
 - [ ] Replay the full gateway and workbench suites, provider-byte inspections, named handoff and complete signed offline lifecycle on the exact frozen pair. Store commands, source and package hashes, and egress outcomes.
 - [ ] Compare latency with the same scope counts, offered load, worker topology and model settings. Repeat short load measures, then the continuous 1,800-second release gate with 16 clients. Compare p95 and p99, writer waits, restore times, provider calls and correctness. Remove an optimization that trades an unresolved tail-latency regression for a median improvement.
 - [ ] Record actual results against the five readiness dimensions, track each open gate and its dependency, and leave a runnable second-host verification command. Do not apply site or independent qualification credit until separately reproduced.
+
+## Execution record
+
+The selected commits implemented and tested file lifecycle and restore scrubbing, cross-session named assignment and local signed identity assertions, scoped operator policy, verified file answers, English scan OCR and text-only DOCX, local key wrapping, audit export, a Node adapter and the offline comparison dashboard. Parallel CI and the lean document and compact reference changes have separate measured results.
+
+The reopened privacy gate produced bounded grammar and ambiguity-hold improvements on the opened 48-case diagnostic. A separate fresh 24-case structural holdout failed. Keep that result with the signed candidate. Independent site verification, broad multilingual protection, physical backup media expiry, hardware custody and the sustained target-host latency gate remain open. The lab completed the matched 60-second diagnostic and the exact signed workflow and recovery checks. [Exact commits, results and replay](../checkpoints.md#offline-operations-and-performance-candidate)

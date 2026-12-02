@@ -297,3 +297,39 @@ KAVACH_LAB_PYTHON=/workspace/scratch/kavach-gap-review/gateway/.venv/bin/python 
 ```
 
 The current product assessment is 88/100 on the original rubric. Privacy and vault score 24/25, air-gapped deployment 18/20, industry coverage 16/20, workbench 18/20 and performance 12/15. The 95+ gate remains open for file lifecycle and backup deletion, named operator handoff, independent multilingual holdouts, and the intended topology's timed deployment and recovery. [Readiness plan and acceptance checks](../readiness-95.md)
+
+### Offline operations and performance candidate
+
+The selected gateway is `df992ee488458cee2328dc13ab06e5460a15cbc1`. The selected workbench is `4692906f319bdec3ea971ba838e75f865f411764`. The lab-signed gateway archive SHA-256 is `cd361c96f8f35074f817ab2b6e7898e1112e69e552825fc65821741d796d66cd`. The native four-worker deployment descriptor SHA-256 is `cdc91211e371856bfd1babcdb2ec51148d3e767fbb7f866bda9d29dc73290f07`. The paired manifest SHA-256 is `aefad8ef53b01752f03bd31f33b6334eef2b0ef9828cb35186d564fa507f7ebd`. Signed artifacts and run receipts are under `/workspace/scratch/kavach-95-next/repair-release`.
+
+The exact gateway passed 837 tests and 70 subtests with one optional pinned HAProxy test skipped. All three actual test shards independently exited zero and jointly selected the same suite. The local concurrent run completed in 109 seconds alongside other verification work. A 72-test focused development lane completed in 6.7 seconds elapsed. Hosted CI wall time remains unmeasured. The workbench passed 38 tests. The actual browser run separately verified named assignment, a fresh manager session, and approved audit JSON download.
+
+The signed paired replay verified 365 gateway artifacts, 69 locked wheels and the offline workbench build. It exercised both named personal keys and a pinned local Ed25519 issuer. It recorded zero non-loopback attempts and unresolved destinations across 349 traced processes and threads. The pairing receipt SHA-256 is `15459ab89e2716a8bcc56d572904f4b2d821223aed606fe622471707cb3d4f0d`. The exact gateway passed disconnected reviewed CPU inference, 11 recovery checks, upgrade and isolated rollback. The current v3 authority must accompany content recovery. A v2-only gateway rejects that current authority to preserve tombstones.
+
+File deletion, retention holds, provider retries, duplicate attempts and restoration from older content were tested through actual routes. Staged restore scrubs the original row, encrypted file reference and linked review. Provider reconciliation and physical backup expiry remain separately reported. Qualified single-file answers now use deterministic verification. Document evidence covers text-only DOCX, local English scanned-PDF OCR, hidden or conflicting layers, and exact authorized recovery. The customer-managed key envelope, structural operator policy and Node 24 adapter passed focused replay. [Operating instructions](../offline-privacy-operations.md)
+
+For the 128 KiB file reference benchmark, four A/B arms per condition produced 1,920 exact successful HTTP observations and identical provider reference bytes. The full original ciphertext was 175,230 bytes. The small reference ciphertext was 303 bytes. With a synthetic SQLite writer, p95 moved from 108.55–123.51 ms to 27.48–46.66 ms, while median moved from 14.47–15.68 ms to 17.81–20.52 ms. Idle latency ranges overlapped. Moving the identical document logic to a lean worker reduced median DOCX extraction from 638.53 to 54.04 ms and median scanned-PDF OCR from 1,195.09 to 623.50 ms across seven alternating comparisons per format. Extracted bytes and exit status matched. Retain the reference and document benchmarks separately from whole-gateway latency.
+
+The 23 matched public cases retained all 21 required facts and yielded zero full or fragment disclosures. False masks fell from 8/19 to 3/19. Two separate authors froze corpora before running the supported SDK and inspecting loopback provider bytes. The initial 48-case structural holdout showed 33 full misses, 12 fragment misses and zero of six intended holds in both the earlier baseline and the first new candidate. After reviewing that corpus, the revised gateway diagnostic showed 10 full misses, six fragment misses and six of six holds. A separate fresh 24-case holdout for the revised gateway still produced 22 full-value misses, five fragment misses and zero of five intended holds, matching the baseline. The broad structural accuracy gate stays open.
+
+An offline GLiNER privacy-model span probe on the opened set found 29/30 annotated name and alias spans, with one residual Hindi given-name fragment. One-CPU warm p95 was 389 ms and peak RSS was 2,915 MiB. This proof did not use the SDK or exercise the gateway's timeout and sender path. Model integration remains outside the synchronous gateway pending accuracy and latency qualification.
+
+The 60-second matched high-assurance diagnostic used 16 clients and four native gateway workers per arm. The verifier independently accepted 976 matched pairs per revision with zero unexpected outcomes. Added p95 and p99 moved from 68.31 and 86.38 ms to 29.43 and 51.25 ms on this host. This was one ordered comparison. Use the saved workload and raw timing hashes to repeat it on the target. The required 30-minute target-host qualification remains open.
+
+The product assessment is 90/100 on the preceding rubric. Privacy and vault score 24/25, air-gapped deployment 18/20, industry coverage 16/20, workbench 19/20 and performance 13/15. Promotion remains blocked by the fresh structural privacy misses and the target-site acceptance. Second-operator recovery, site identity and custody integration, backup media expiry, and sustained matched timings require site evidence.
+
+To repeat the recorded clean replay with a new output directory on the lab host:
+
+```sh
+cd /workspace/kavach-95/gateway
+kavach_stage=/workspace/scratch/kavach-95-next/repair-release
+kavach_trust=/workspace/scratch/kavach-95
+kavach_out=$(mktemp -d "$kavach_stage/repeat.XXXXXXXX")
+KAVACH_LAB_PYTHON=/workspace/scratch/kavach-gap-review/gateway/.venv/bin/python \
+  bash evaluation/disconnected.sh -m evaluation.qualification.egress \
+  --phase paired-offline-replay --output "$kavach_out/egress.json" -- \
+  -m evaluation.qualification.paired_release replay \
+  --release "$kavach_stage/paired" --public-key "$kavach_trust/lab-public.pem" \
+  --public-key-sha256 "$(cat "$kavach_trust/lab-public.sha256")" --output "$kavach_out/install" \
+  --node "$(command -v node)" --npm "$(command -v npm)"
+```
