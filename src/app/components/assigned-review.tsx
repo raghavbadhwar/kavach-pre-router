@@ -53,7 +53,7 @@ export function AssignedReview({ send, create }: {
   return <Task className="task">
     <TaskTrigger>Assigned reviews</TaskTrigger>
     <TaskContent>
-      <label className="approval-key">Role<select value={role} disabled={busy} onChange={event => {
+      <label className="approval-key">Role<select aria-label="Review role" value={role} disabled={busy} onChange={event => {
         setRole(event.target.value as Approval["role"]); setKey(""); clear();
       }}><option value="analyst">Analyst</option><option value="manager">Manager</option></select></label>
       <label className="approval-key">Personal key or site assertion<input type="password" autoComplete="off" value={key} disabled={busy}
