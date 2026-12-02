@@ -15,14 +15,16 @@ _WITHHOLD = re.compile(
     r"\b(?:do\s+not|don't|never)\s+(?:forward|send|share|release)\b|"
     r"\b(?:hold|withhold)\b[^.!?।\n]{0,72}\b(?:until|pending)\b|"
     r"\bbefore\s+release\b|\brelease\s+से\s+पहले|"
-    r"(?:पुष्टि|confirmation)[^.!?।\n]{0,24}(?:तक|तक\s+[^.!?।\n]{0,16})"
-    r"[^.!?।\n]{0,22}(?:रोकें|साझा\s+न\s+करें|share\s+मत\s+करो)",
+    r"(?:पुष्टि|confirmation)[^.!?।\n]{0,24}तक"
+    r"[^.!?।\n]{0,40}(?:रोकें|साझा\s+न\s+करें|share\s+मत\s+करो)",
     re.IGNORECASE,
 )
 
 
 def check_declared_hold(text: str) -> None:
     """Honor a hold on an uncertain identifier without trusting general directives."""
+    if "-" not in text:
+        return
     for identifier in _OPAQUE.finditer(text):
         context = text[max(0, identifier.start() - 120):identifier.end() + 240]
         if _AMBIGUITY.search(context) and _WITHHOLD.search(context):
