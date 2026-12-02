@@ -5,7 +5,7 @@ import pytest
 
 from evaluation.harness import gateway
 from evaluation.synthetic_provider import fixture_provider
-from kavach_prerouter.person_context import discover, spans
+from kavach_prerouter.person_context import discover, public_spans, spans
 from kavach_prerouter.security import Scope, issue_token
 
 
@@ -16,6 +16,9 @@ from kavach_prerouter.security import Scope, issue_token
     ("भुगतान मेरुवी शैलुम के खाते में जमा किया जाएगा।", "मेरुवी शैलुम"),
     ("जिस व्यक्ति की जाँच की गई, वह वेमुकी त्रोवल हैं।", "वेमुकी त्रोवल"),
     ("उपस्थिति पर निर्वाशी सोरिल ने हस्ताक्षर किए।", "निर्वाशी सोरिल"),
+    ("Ivara Leth asked about the benefit payment. The fax service is available.", "Ivara Leth"),
+    ("नेवाक्षी शेरविल checked in at the clinic for her scheduled visit.", "नेवाक्षी शेरविल"),
+    ("सिरुजा देवारिल ने कल की जाँच रिपोर्ट माँगी।", "सिरुजा देवारिल"),
 ])
 def test_contextual_evidence_selects_person_spans(text, expected):
     assert {text[start:end] for start, end in spans(text, discover(text))} == {expected}
@@ -29,6 +32,23 @@ def test_contextual_evidence_selects_person_spans(text, expected):
 ])
 def test_context_excludes_institutions_and_operational_labels(text):
     assert not spans(text, discover(text))
+
+
+@pytest.mark.parametrize(("text", "expected"), [
+    ("Veldra Merrin goes by Ravennu on the roster. Ravennu called again.", {"Veldra Merrin", "Ravennu"}),
+    ("नुराली सेनविक ने फ़ाइल में उपनाम Melodra दर्ज किया है।", {"नुराली सेनविक", "Melodra"}),
+])
+def test_context_selects_both_people_and_aliases(text, expected):
+    assert {text[start:end] for start, end in spans(text, discover(text))} == expected
+
+
+@pytest.mark.parametrize(("text", "expected"), [
+    ("The help counter will be closed Monday.", {"Monday"}),
+    ('{"public_routing":"MORA-427","public_notice":"ATM शाम को खुलेगा"}', {"MORA", "ATM"}),
+    ("Employee name: Monday. The visitor code was MORA-427.", set()),
+])
+def test_person_exceptions_require_operational_context(text, expected):
+    assert {text[start:end] for start, end in public_spans(text)} == expected
 
 
 def test_contextual_name_and_alias_bind_across_messages_and_restore_exactly(tmp_path):

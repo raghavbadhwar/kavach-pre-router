@@ -27,6 +27,16 @@ _ADDITIONAL_WITHHOLD = re.compile(
     r"(?:बाहर\s+)?(?:न|मत)\s+भेजें|भेजने\s+से\s+रोकें",
     re.IGNORECASE,
 )
+_CONFIRMATION_HOLD = re.compile(
+    r"(?:^|(?<=[.!?।;\r\n]))[ \t]*(?:please[ \t]+)?(?:"
+    r"wait[ \t]+until[ \t]+[^.!?।;\r\n]{0,48}?\b(?:confirms?|verifies|determines?)[ \t]+"
+    r"(?:(?:which|what)(?=[ \t]*(?:[.!?।;\r\n]|$))|"
+    r"(?:which|what|the|its)[ \t]+(?:identity|type|label|classification)\b)|"
+    r"keep[ \t]+(?:it|(?:this|the)[ \t]+(?:record|entry|note|document|file))[ \t]+local[ \t]+"
+    r"(?:until[ \t]+[^.!?।;\r\n]{0,48}?\b(?:confirms?|verif(?:y|ies|ied))\b|"
+    r"pending[ \t]+(?:confirmation|verification)\b))",
+    re.IGNORECASE,
+)
 _IDENTITY_AMBIGUITY = re.compile(
     _AMBIGUITY.pattern
     + r"|\b(?:could|might|may)\s+(?:identify|refer\s+to|belong\s+to|represent)\b"
@@ -35,7 +45,7 @@ _IDENTITY_AMBIGUITY = re.compile(
 )
 _PRIVATE_IDENTITY = re.compile(
     r"\b(?:identifier|identification|id|badge|account\s+(?:holder|reference|number)|"
-    r"private\s+(?:reference|key|code)|"
+    r"private(?:[ \t]+[a-z][a-z-]{0,23}){0,2}[ \t]+(?:reference|key|code)|"
     r"(?:patient|payroll|beneficiary|customer|employee|member|applicant|cardholder)(?:['’]s)?"
     r"(?:[ \t]+[\w\u0900-\u097f]+){0,3}[ \t]+(?:token|key|reference|code|number)|"
     r"(?:identify|belong\s+to)\s+(?:(?:a|an|the)\s+)?"
@@ -61,13 +71,15 @@ def check_declared_hold(text: str) -> None:
     if "-" not in text:
         return
     for identifier in _OPAQUE.finditer(text):
-        context = text[max(0, identifier.start() - 120):identifier.end() + 240]
+        start, end = max(0, identifier.start() - 120), identifier.end() + 240
+        context = text[start:end]
         withholding = _WITHHOLD.search(context)
         if withholding and identifier[0][-1].isdigit() and _AMBIGUITY.search(context):
             raise GatewayError(422, "unverified_protected_value")
         # The wider grammar needs a private-identity clue in the ambiguity
         # clause. Ordinary shipment or process holds may use similar language.
-        if (withholding or _ADDITIONAL_WITHHOLD.search(context)) and any(
+        directive = withholding or _ADDITIONAL_WITHHOLD.search(context) or _CONFIRMATION_HOLD.search(text, start, end)
+        if directive and any(
             _IDENTITY_AMBIGUITY.search(clause) and _PRIVATE_IDENTITY.search(clause)
             for clause in _CLAUSE_END.split(context)
         ):

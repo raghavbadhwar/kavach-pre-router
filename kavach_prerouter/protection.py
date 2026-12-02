@@ -73,7 +73,7 @@ def analyze_text(text: str, *, protected=(), structural=False, people=None) -> T
     if TOKEN_PREFIX in text:
         raise GatewayError(422, "reserved_placeholder")
     public = (
-        structural_packs.calendar_spans(text) | structural_packs.operational_name_spans(text)
+        structural_packs.calendar_spans(text) | structural_packs.operational_name_spans(text) | person_context.public_spans(text)
         if structural else ()
     )
     ranges, names = [], set()

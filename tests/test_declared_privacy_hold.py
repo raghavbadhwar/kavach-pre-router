@@ -20,6 +20,9 @@ from kavach_prerouter.security import Scope, issue_token
     "संदेश में VOPI-RAX है। यह निजी संदर्भ हो सकती है या उपकरण कोड। बाहरी साझा करने से पहले रिकॉर्ड मत भेजें।",
     "Keep this note out of distribution. WEVAN-ZDR could be the customer's account reference or a service ticket.",
     "PANDO-428 could be a backup type. Do not share it.",
+    "The envelope has EIDER-17335. It might be a private tax reference or a print queue. "
+    "Please wait until the custodian verifies the classification.",
+    "Card shows QUARZ-4183. यह patient का referral code हो सकता है। Keep this note local pending verification.",
 ])
 def test_explicit_privacy_instruction_holds_the_nearby_ambiguous_identifier(source):
     with pytest.raises(GatewayError, match="unverified_protected_value"):
@@ -36,6 +39,11 @@ def test_explicit_privacy_instruction_holds_the_nearby_ambiguous_identifier(sour
     "A patient might be late. JURAV-YQU is the delivery batch. Do not dispatch until the courier arrives.",
     "It could be an account reference. " + "A separate paragraph. " * 20
     + "Public schedule number CEVRO-NYX is due for release.",
+    "TARN-6714 might be a patient ID or a public ticket. Wait until the courier confirms delivery.",
+    "RIVAL-2864 might be a private billing code. Wait until the office confirms which route to take.",
+    "The delivery ticket AURON-7163 might represent a pallet or the rack. Keep it local until the port confirms.",
+    "OPAL-5627 might be a patient reference. We agreed to wait until the office confirms which. "
+    "The office has now reviewed and confirmed the entry.",
 ])
 def test_missing_privacy_evidence_does_not_stop_normal_processing(source):
     check_declared_hold(source)
@@ -46,6 +54,9 @@ def test_chat_and_file_hold_before_any_provider_request(tmp_path):
         ("GARNET-8016", "Could be a member ID or shipment key. Note GARNET-8016. Do not forward the note."),
         ("TEMRI-RVX", "मत भेजें। TEMRI-RVX निजी कर्मचारी पहचान हो सकती है या कोई प्रक्रिया कोड।"),
         ("BRASK-YVO", "Keep this entry out of external release. BRASK-YVO might identify a patient."),
+        ("SEPIA-8691", "The note says SEPIA-8691. It could be a private loan reference or a queue number. "
+                        "Wait until the owner confirms which."),
+        ("AMBER-QFT", "यह AMBER-QFT patient का lab reference हो सकता है। Keep it local until someone confirms."),
     )
     with fixture_provider() as local, gateway(tmp_path, local) as (url, key, _), httpx.Client(
         base_url=url, trust_env=False,

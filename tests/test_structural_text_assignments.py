@@ -26,6 +26,12 @@ from kavach_prerouter.structural_packs import calendar_spans, protected_field, r
     ("Bank account number 06783-219653 must be compared locally.", {"06783-219653"}),
     ("PAN: FQVPD8357N. Hold the paper copy.", {"FQVPD8357N"}),
     ("स्थायी खाता संख्या fqvpd8357n दर्ज है।", {"fqvpd8357n"}),
+    ("PAN on the revised control sheet: FQVPD 8357 N. The review is complete.", {"FQVPD 8357 N"}),
+    ("पर्ची में PAN FQVPD-8357-N लिखा है। नया फ़ॉर्म आएगा।", {"FQVPD-8357-N"}),
+    ("खाता संख्या 0003 2796 1309 है।", {"0003 2796 1309"}),
+    ("नये फ़ॉर्म में lab record code LAB-725 395 लिखा है।", {"LAB-725 395"}),
+    ("Payroll ID is PAY 842 651. Review after lunch.", {"PAY 842 651"}),
+    ("Member ID: HPM 548 649 720.", {"HPM 548 649 720"}),
     ("IFSC: QZXY0481637; verify the printed scan.", {"QZXY0481637"}),
     ("कर्मचारी आईडी : ID-20365।", {"ID-20365"}),
     ('On the transfer, the beneficiary was entered as "Avenne Dirrow". Leave the rate unchanged.', {"Avenne Dirrow"}),
@@ -59,6 +65,10 @@ def test_explicit_assignments_capture_complete_raw_values(text, values):
     "PAN: FQVP?8357N. It could not be read.",
     "Permanent account number: FQVXD8357N.",
     "PAN: FQVPD8357N?\nThe scan has a stray mark.",
+    "सूची में PAN FQ?PD-8357-N लिखा है।",
+    "लैब रिकॉर्ड कोड LAB-4Q?? है।",
+    "फ़ॉर्म पर कर्मचारी आईडी EMP-4Z?5 लिखी है।",
+    "Employee ID: EMP-741?0.",
     "IFSC: QZRY1481637.",
     "Employee ID: EMP-2963\nPayroll ID: PAY-95?\nSee the original receipt.",
     "Taxpayer ID is TIN-SYN 31234.",
@@ -130,6 +140,22 @@ def test_grouped_account_masks_all_digits_and_restores_exact_separators(tmp_path
     masked = vault.mask(scope, source)
     assert masked.count("<KAVACH_") == 3 and masked.endswith("Queue reference: WZ-321.")
     assert account not in masked and "630984" not in masked and "QZXY0481637" not in masked
+    assert vault.restore(scope, masked) == source
+
+
+@pytest.mark.parametrize(("declaration", "alternate", "public"), [
+    ("PAN: FQVPD 8357 N", "fqvpd-8357-n", "RFQVPD-8357-N7"),
+    ("Account number: 000327961309", "0003-2796-1309", "90003-2796-13093"),
+    ("Payroll ID: PAY-842651", "PAY 842 651", "PAY 842 652"),
+    ("Member ID: HPM 548 649 720", "HPM-548649720", "AHPM-548649720-Z"),
+])
+def test_alternate_id_presentations_preserve_boundaries_and_exact_restore(tmp_path, declaration, alternate, public):
+    vault = Vault(tmp_path / "alternates.sqlite", b"A" * 32)
+    scope = Scope("fictional", "format", "session")
+    source = f"{declaration}. Printed as {alternate}. Public batch {public}."
+    masked = vault.mask(scope, source)
+    assert masked.count("<KAVACH_") == 2 and f"Printed as {alternate}" not in masked
+    assert masked.endswith(f"Public batch {public}.")
     assert vault.restore(scope, masked) == source
 
 
