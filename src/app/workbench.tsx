@@ -160,7 +160,7 @@ export default function Workbench() {
     <main className="shell">
       <header className="masthead">
         <div className="mast-inner">
-          <div className="identity"><ShieldCheck size={25} aria-hidden="true" /><span className="wordmark">Kavach</span><span className="mast-caption">Verification workspace</span></div>
+          <div className="identity"><ShieldCheck size={25} aria-hidden="true" /><span className="wordmark">ClearVault</span><span className="mast-caption">Verification workspace</span></div>
           <div className="local"><span /> Local workspace</div>
         </div>
       </header>
@@ -169,8 +169,8 @@ export default function Workbench() {
         <ChoiceBar label="Comparison mode" name="comparison" value={rawComparison ? "without" : "with"}
           onChange={value => setComparison(value === "without")}
           choices={[
-            { value: "with", label: "With Kavach" },
-            { value: "without", label: "Without Kavach", disabled: !canCompare || busy },
+            { value: "with", label: "With ClearVault" },
+            { value: "without", label: "Without ClearVault", disabled: !canCompare || busy },
           ]} />
       </div>
       <form className="toolbar" onSubmit={event => {
@@ -364,7 +364,7 @@ export default function Workbench() {
         <span className="flow-state">{rawComparison ? "Simulation" : certificate ? "✓ Released" : result ? "Draft verified" : "Awaiting dossier"}</span></footer>
 
       {result && certificate && !rawComparison && <article className="print-dossier">
-        <h1>Kavach · Decision dossier</h1><h2>{result.title}</h2><p>{result.restoredNames.map(item => item.name).join(" · ")}</p><p>{result.decision.disposition} · As of {result.asOf}</p>
+        <h1>ClearVault · Decision dossier</h1><h2>{result.title}</h2><p>{result.restoredNames.map(item => item.name).join(" · ")}</p><p>{result.decision.disposition} · As of {result.asOf}</p>
         <table><thead><tr><th>Finding</th><th>Computed</th><th>Status</th><th>Evidence</th></tr></thead>
           <tbody>{result.checks.map((check, i) => <tr key={i}><td>{check.label}</td><td>{format(check.computed, check.unit)}</td><td>{check.status}</td>
             <td>{check.citations.map(c => c.doc + " p" + c.page + " l" + c.line).join("; ")}</td></tr>)}</tbody></table>
