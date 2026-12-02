@@ -84,7 +84,7 @@ def build(repo, revision, assets, wheelhouse, private_key, public_key, target, *
         work = Path(temporary)
         source = work / "source"
         baseline = work / "baseline"
-        candidate = archive_source(repo, revision, source)
+        candidate = archive_source(repo, revision, source, (".", ":(exclude)workbench", ":(exclude)training"))
         previous = archive_source(repo, baseline_revision, baseline, BASELINE_PATHS) if baseline_revision else None
         deployment, deployment_files = deployment_inputs(source, candidate, deployment_file, deployment_sha256,
                                                          proxy_kit, proxy_root)

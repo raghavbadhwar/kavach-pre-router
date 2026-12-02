@@ -4,6 +4,10 @@ Kavach is a local privacy gateway for banking, legal and personal records. The d
 
 The qualification lab includes a real CPU model, separate fictional development and evaluation data, an operator recovery drill and an independent release scorecard. [Frozen release and first-request commands](evaluation/qualification/RELEASE_V4.md) · [Qualification criteria](evaluation/qualification/scorecard.md) · [Signed offline installation](evaluation/qualification/offline-operator.md)
 
+## Repository layout
+
+The Python gateway lives at the repository root. The ClearVault dossier review app lives under [workbench/](workbench/README.md). The audited GLiNER2 training kit and notebook are in [training/colab-v2/](training/colab-v2/).
+
 ## Install and run the fictional demo
 
 Use Python 3.12. Install the pinned dependencies once, then run the checks and the demo with local fixture providers.
@@ -16,11 +20,11 @@ python3.12 -m venv .venv
 .venv/bin/python -m evaluation.demo
 ```
 
-To replay File #8,412 in a built checkout of the linked workbench feature branch, run the following from this repository. The demo starts both services on temporary loopback ports and exits after the checks.
+To replay File #8,412 with the bundled ClearVault workbench, run the following from the repository root using Node.js 24. The demo starts both services on temporary loopback ports and exits after the checks.
 
 ```sh
-(cd ../kavach && npm ci && npm test && npm run typecheck && NEXT_TELEMETRY_DISABLED=1 npm run build)
-.venv/bin/python -m evaluation.demo --workbench ../kavach
+(cd workbench && npm ci && npm test && npm run typecheck && NEXT_TELEMETRY_DISABLED=1 npm run build)
+.venv/bin/python -m evaluation.demo --workbench workbench
 ```
 
 The demo uses invented identifiers and records exactly what the synthetic provider received. The workbench replay checks the ₹94.2 crore cap, ₹17.8 crore excess, cited evidence, and two-role approval. The demo and tests use no live provider account. [Gateway capture](evaluation/first-roundtrip.json) · [Verification record](evaluation/verification.md)

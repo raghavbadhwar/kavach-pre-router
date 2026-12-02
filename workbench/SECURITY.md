@@ -23,7 +23,7 @@ ClearVault is a loopback-only research prototype for synthetic document review. 
 | External transport | Independently configure egress, runtime isolation and applicable provider data-retention agreements. |
 | Local access | Local processes, browser sessions, logs, exports and host compromise are outside a complete production threat model. |
 | Audit integrity | The JSON fingerprint detects modification relative to a trusted original digest, but is unsigned and cannot establish authenticity or non-repudiation alone. |
-| Availability and retention | Matter storage is in-memory; restart can lose it. Durable audit, backups and governed retention are not implemented. |
+| Availability and retention | The standalone demo uses in-memory matter storage. The air-gapped profile stores scoped matters locally in encrypted SQLite. Site backup and governed retention require operator configuration and verification. |
 | Identity and approvals | Demo keys and local role separation are not an enterprise identity or access-management system. |
 | Review reliability | Supported structured rules and exact quotations do not establish correctness of arbitrary document interpretation or legal conclusions. |
 | Dependencies | A dependency review and independent security testing are required before deployment. |

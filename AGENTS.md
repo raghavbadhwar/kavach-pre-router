@@ -1,6 +1,6 @@
 # Kavach Pre-Router
 
-Read `CLOUD_CODEX_GOAL.md` for the independent release gates, `BUILD_PROMPT.md` for the track instructions, and `REUSE.md` for upstream provenance. Use a feature branch and preserve concurrent edits. Keep the workbench integration in its own repository and scope it to the adapter, tender fixture, and relevant tests.
+Read `CLOUD_CODEX_GOAL.md` for the independent release gates, `BUILD_PROMPT.md` for the track instructions, and `REUSE.md` for upstream provenance. Use a feature branch and preserve concurrent edits. The workbench lives in `workbench/`. Run its Node.js 24 checks from that directory and the Python gateway checks from the repository root.
 
 - Use the digest-pinned AgentCloak release only for the authorized reference check. Record its results separately from the independent gateway checks.
 - Keep provider and capture fixtures fictional. Exercise API contracts through loopback processes with synthetic credentials.
