@@ -91,12 +91,19 @@ def replay(release, public_key, trusted, output, node, npm):
                           ["run", "typecheck"], ["run", "build"]):
             subprocess.run([str(node), str(npm), *arguments], cwd=workbench, env=env,
                            check=True, stdout=log, stderr=subprocess.STDOUT)
+    fixture_env = dict(os.environ)
+    deployment = bundle / "assets" / "deployment.json"
+    if deployment.is_file():
+        fixture_env["KAVACH_EVALUATION_DEPLOYMENT"] = str(deployment)
+        fixture_env["KAVACH_EVALUATION_DEPLOYMENT_SHA256"] = digest(deployment)
     observed = subprocess.check_output([
         str(venv / "bin/python"), "-m", "evaluation.qualification.paired_workbench",
         "--workbench", str(workbench), "--node", str(node),
-    ], cwd=bundle / "source")
+    ], cwd=bundle / "source", env=fixture_env)
     report = {"pair": manifest, "gateway_install": install_evidence,
               "workbench_build": "passed", "workbench_fixture": json.loads(observed)}
+    if deployment.is_file():
+        report["deployment_sha256"] = fixture_env["KAVACH_EVALUATION_DEPLOYMENT_SHA256"]
     (output / "paired-replay.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     return report
 
