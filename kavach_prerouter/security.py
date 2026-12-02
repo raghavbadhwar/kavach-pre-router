@@ -5,6 +5,7 @@ import hmac
 import ipaddress
 import json
 import os
+from random import Random
 import re
 import sqlite3
 import time
@@ -21,6 +22,7 @@ from maskflow_core import detect_patterns_only
 from maskflow_pack_india import load_recognizers as load_india_recognizers
 from maskflow_pack_india.patterns import GSTIN_RE, validate_gstin
 from maskflow_pack_intl import load_recognizers as load_intl_recognizers
+from maskflow_pack_intl.surrogates import person_name_surrogate
 
 from . import structural_packs
 from .errors import GatewayError
@@ -33,7 +35,7 @@ load_india_recognizers()
 load_intl_recognizers()
 
 POLICIES = frozenset({"ONPREM_ONLY", "CLOUD_ALLOWED"})
-CAPABILITIES = frozenset({"submit", "review", "reveal", "operate", "advise"})
+CAPABILITIES = frozenset({"submit", "review", "reveal", "operate", "advise", "delete"})
 QUALIFIED_CLAIMS = frozenset({"domain", "task", "sub", "jti", "realm", "capabilities"})
 TOKEN_PREFIX = "<KAVACH_"
 TOKEN = re.compile(r"<KAVACH_[0-9a-f]{32}>")
@@ -127,8 +129,10 @@ def require_hidden(text: str, protected) -> None:
 
 def _protection_ranges(text: str, *, preserve_calendar: bool = False) -> list[tuple[int, int]]:
     calendar = structural_packs.calendar_month_spans(text) if preserve_calendar else ()
+    false_initials = structural_packs.false_person_initials(text) if preserve_calendar else ()
     detected = [(span.start, span.end) for span in detect_patterns_only(text)
-                if span.entity_type != "PERSON_NAME" or (span.start, span.end) not in calendar]
+                if span.entity_type != "PERSON_NAME" or (
+                    (span.start, span.end) not in calendar and (span.start, span.end) not in false_initials)]
     if len(text) < 15 or "Z" not in text:
         return detected
     # MaskFlow's contextual scoring can select the PAN inside a valid GSTIN.
@@ -174,6 +178,7 @@ def _valid_scope(scope: Scope) -> bool:
         and isinstance(scope.capabilities, frozenset) and bool(scope.capabilities)
         and scope.capabilities <= CAPABILITIES
         and not {"submit", "review"} <= scope.capabilities
+        and ("delete" not in scope.capabilities or scope.capabilities == {"delete"})
         and ("advise" not in scope.capabilities or
              (scope.capabilities == {"advise"} and scope.adviser and
               scope.policy == "ONPREM_ONLY" and not scope.synthetic))
@@ -505,6 +510,18 @@ class Vault:
         for token in tokens:
             self._retrieve(connection, owner, "text", token, now, renew_until=now + self.ttl)
 
+    def _prune_expired(self, connection, now):
+        if self._revocations is None:
+            connection.execute("DELETE FROM entries WHERE expires <= ?", (now,))
+            return
+        connection.execute("DELETE FROM entries WHERE expires <= ? AND kind != 'file'", (now,))
+        expired = connection.execute("SELECT scope, identifier FROM entries WHERE expires <= ? AND kind = 'file'",
+                                     (now,)).fetchall()
+        if expired:
+            held = self._revocations.held_files()
+            connection.executemany("DELETE FROM entries WHERE scope = ? AND kind = 'file' AND identifier = ?",
+                                   (item for item in expired if item not in held))
+
     def verify(self) -> int:
         """Inspect structure and authenticate every stored entry without revealing it."""
         if self._revocations is not None:
@@ -544,7 +561,7 @@ class Vault:
         row_key = _mac(replacement, b"kavach/v1/encryption")
         cipher = AESGCM(row_key)
         with self._connection(write=True) as connection:
-            connection.execute("DELETE FROM entries WHERE expires <= ?", (_now(),))
+            self._prune_expired(connection, _now())
             count = 0
             for row in connection.execute(
                 "SELECT rowid, scope, kind, identifier, expires, lookup, ciphertext FROM entries ORDER BY rowid"
@@ -562,7 +579,7 @@ class Vault:
         self._cipher = cipher
         return count
 
-    def mask(self, scope: Scope, text: str, *, required_values=()) -> str:
+    def mask(self, scope: Scope, text: str, *, required_values=(), action="tokenize") -> str:
         owner = self._scope_key(scope)
         if TOKEN_PREFIX in text:
             raise GatewayError(422, "reserved_placeholder")
@@ -573,11 +590,26 @@ class Vault:
                 ranges = _merge_ranges(ranges + structural_packs.exact_spans(text, required))
         if not ranges:
             return text
+        if action in ("redact", "aliases"):
+            names = {(span.start, span.end) for span in detect_patterns_only(text)
+                     if span.entity_type == "PERSON_NAME"} if action == "aliases" else set()
+            parts, offset = [], 0
+            for start, end in ranges:
+                replacement = "[REDACTED]"
+                if (start, end) in names:
+                    original = text[start:end]
+                    seed = _mac(self._lookup_key, b"kavach/aliases/v1\0" + owner + original.encode())
+                    alias = person_name_surrogate(original, Random(seed))
+                    if original.casefold() not in alias.casefold():
+                        replacement = alias
+                parts.extend((text[offset:start], replacement))
+                offset = end
+            return "".join((*parts, text[offset:]))
 
         parts, offset = [], 0
         with self._connection(write=True) as connection:
             now = _now()
-            connection.execute("DELETE FROM entries WHERE expires <= ?", (now,))
+            self._prune_expired(connection, now)
             tokens: dict[str, str] = {}
             for start, end in ranges:
                 value = text[start:end]
@@ -630,16 +662,23 @@ class Vault:
                         values[token] = self._open_entry(owner, "text", token, *found[token]).decode("utf-8")
         return TOKEN.sub(lambda match: values[match.group()], text)
 
-    def put_file(self, scope: Scope, record: dict, *, protected_text: str | None = None) -> str:
+    def file_owner(self, scope: Scope) -> bytes:
+        return self._scope_key(scope)
+
+    def put_file(self, scope: Scope, record: dict, *, protected_text: str | None = None,
+                 identifier: str | None = None) -> str:
         owner = self._scope_key(scope)
-        identifier = "file_" + os.urandom(16).hex()
+        identifier = identifier or "file_" + os.urandom(16).hex()
         tokens = _protected_tokens(protected_text) if protected_text is not None else []
         content = FILE_RECORD_PREFIX + _json({"record": record, "tokens": tokens})
         with self._connection(write=True) as connection:
             now = _now()
-            connection.execute("DELETE FROM entries WHERE expires <= ?", (now,))
+            self._prune_expired(connection, now)
             self._renew_document_tokens(connection, owner, tokens, now)
             self._persist(connection, owner, "file", identifier, content, now + self.ttl)
+            if scope.qualified and not tokens and isinstance(record.get("projection"), str):
+                reference = _json({key: record[key] for key in ("upstream_id", "qualification", "projection")})
+                self._persist(connection, owner, "file_reference", identifier, reference, now + self.ttl)
         return identifier
 
     def get_file(self, scope: Scope, identifier: str, *, renew_tokens: bool = False) -> dict:
@@ -649,16 +688,43 @@ class Vault:
 
     def get_file_reference(self, scope: Scope, identifier: str, *, renew_tokens: bool = False,
                            qualification: dict | None = None) -> str:
-        record = self._read_file(scope, identifier, renew_tokens=renew_tokens,
-                                 reference=True, qualification=qualification)
+        return self.get_file_evidence(scope, identifier, renew_tokens=renew_tokens, qualification=qualification)[0]
+
+    def get_file_evidence(self, scope: Scope, identifier: str, *, renew_tokens: bool = False,
+                          qualification: dict | None = None) -> tuple[str, str | None]:
+        record = self._file_reference(scope, identifier, qualification) if scope.qualified else None
+        if record is None:
+            record = self._read_file(scope, identifier, renew_tokens=renew_tokens,
+                                     reference=True, qualification=qualification)
         upstream_id = record.get("upstream_id")
         if not isinstance(upstream_id, str) or FILE_REFERENCE.fullmatch(upstream_id) is None:
             raise GatewayError(500, "invalid_stored_file")
-        return upstream_id
+        return upstream_id, record.get("projection")
+
+    def _file_reference(self, scope, identifier, qualification):
+        owner = self._scope_key(scope)
+        if self._revocations.blocked_file(owner, identifier):
+            raise GatewayError(404, "file_not_found")
+        with self._connection() as connection:
+            row = connection.execute(
+                "SELECT expires, lookup, ciphertext FROM entries "
+                "WHERE scope = ? AND kind = 'file_reference' AND identifier = ?",
+                (owner, identifier),
+            ).fetchone()
+            if row is None:
+                return None
+            if row[0] <= _now():
+                raise GatewayError(404, "file_not_found")
+            record = json.loads(self._open_entry(owner, "file_reference", identifier, *row))
+        if qualification is None or qualification != record.get("qualification"):
+            raise GatewayError(404, "file_not_found")
+        return record
 
     def _read_file(self, scope: Scope, identifier: str, *, renew_tokens: bool,
                    reference: bool = False, qualification: dict | None = None) -> dict:
         owner = self._scope_key(scope)
+        if scope.qualified and self._revocations.blocked_file(owner, identifier):
+            raise GatewayError(404, "file_not_found")
         with self._connection(write=renew_tokens) as connection:
             now = _now()
             content = self._retrieve(connection, owner, "file", identifier, now)
@@ -673,6 +739,19 @@ class Vault:
             if renew_tokens:
                 self._renew_document_tokens(connection, owner, value["tokens"], now)
             return record
+
+    def legacy_deletion_target(self, scope: Scope, identifier: str) -> tuple[str, str]:
+        require_capability(scope, "delete")
+        record = self._read_file(scope, identifier, renew_tokens=False)
+        binding = record.get("qualification")
+        if not isinstance(binding, dict) or not isinstance(binding.get("destination"), str):
+            raise GatewayError(409, "file_lifecycle_unavailable")
+        return binding["destination"], record.get("upstream_id")
+
+    def purge_file(self, owner: bytes, identifier: str) -> None:
+        with self._connection(write=True) as connection:
+            connection.execute("DELETE FROM entries WHERE scope = ? AND kind IN ('file', 'file_reference') AND identifier = ?",
+                               (owner, identifier))
 
 
 def _loopback_origin(url: str | None) -> str | None:
@@ -737,8 +816,14 @@ class Sender:
                       files=None, data=None, stream: bool = False, backend: str = "local",
                       content: bytes | None = None, content_type: str | None = None) -> httpx.Response:
         assert_active(scope)
+        file_delete = method == "DELETE" and backend == "local" and re.fullmatch(
+            r"/v1/files/file-[A-Za-z0-9_-]{1,120}", path,
+        ) and all(item is None for item in (json, files, data, content, content_type)) and not stream
+        if file_delete:
+            require_capability(scope, "delete")
         if backend == "local":
-            if (method, path) not in LOCAL_ROUTES and not (method == "GET" and FILE_PATH.fullmatch(path)):
+            if ((method, path) not in LOCAL_ROUTES and not file_delete
+                    and not (method == "GET" and FILE_PATH.fullmatch(path))):
                 audit_event("dispatch", "denied", route=path)
                 raise GatewayError(403, "destination_denied")
         elif (not scope.adviser or method != "POST" or path != ADVISER_ROUTES.get(backend)
@@ -777,7 +862,7 @@ class Sender:
         except httpx.HTTPError:
             audit_event("dispatch", "failed", route=path)
             raise GatewayError(503, "provider_unavailable") from None
-        if not response.is_success:
+        if not response.is_success and not (file_delete and response.status_code == 404):
             audit_event("dispatch", "failed", route=path)
             await response.aclose()
             raise GatewayError(502, "provider_error")

@@ -1,0 +1,42 @@
+# Offline privacy operations
+
+## File deletion and retention
+
+Issue a dedicated `delete` credential for the upload's tenant, matter, session, application, domain and task. Keep it separate from the submit, reveal and named approval credentials. Send `DELETE /v1/files/{id}` using the gateway-visible ID. A persistent intent immediately blocks new content reads and file references. The response tracks the local original, any linked upload review, provider derivative and backup media independently. The local provider must support the bound Files API and maintain stable media identifiers.
+
+HTTP 202 means the derivative still needs reconciliation. Repeat the same DELETE when the configured provider returns. A provider acknowledgement contains the matching ID and `deleted: true`, or HTTP 204. An HTTP 404 requires the provider's explicit `file_not_found` error. Unrecognized responses leave the receipt pending. One gateway worker owns a deletion attempt at a time.
+
+Use `GET /internal/v1/file-lifecycle` for up to 100 scoped receipts, prioritizing pending deletions. An `upload_unconfirmed` receipt indicates the provider may have accepted an upload before acknowledgement or persistence. Reconcile these receipts using the provider's own administrative inventory. The gateway has insufficient evidence to confirm the derivative for such a request. Existing uploaded files without a receipt can be deleted while their original qualified binding remains available. Already expired legacy references require provider reconciliation.
+
+Use a scope-matched `operate` credential with `PUT /internal/v1/file-lifecycle/{id}/hold` and `{"hold":true}` before the retention deadline to preserve original and linked review bytes. Logical access still expires. An authorized operator releases the hold with `{"hold":false}`. Schedule `POST /internal/v1/file-lifecycle/sweep` for each managed scope with a scoped `delete` credential. Each sweep handles up to ten expired or pending records. Shared text mappings retain their own expiry.
+
+The live authority database is separate from content backups. Supported restore tooling scrubs tombstoned originals, compact references and linked reviews from the staged copy before publication, and the gateway continues to enforce the authority. Archived media remain encrypted and the receipt reports `backup_media: unverified`. Media inventory and expiry are site responsibilities. Preserve the current authority across recovery. The previous binary rejects the migrated authority, which prevents a rollback from bypassing deletion. Keep a lifecycle-aware rollback binary. The legacy upgrade drill uses its own isolated pre-upgrade state.
+
+## Operator policy and documents
+
+Set `KAVACH_STRUCTURAL_POLICY_FILE` to a private JSON file and restart the structural service to activate it. For example:
+
+```json
+{
+  "schema_version": 1,
+  "field_aliases": {"case_contact": "employee_name"},
+  "allowed_tools": ["lookup"],
+  "action": "tokenize"
+}
+```
+
+Field aliases add a name accepted in structured request JSON. They point to a built-in typed field. The optional permitted tool list gates named function definitions, choices, history and tool responses. An empty list denies all function calls, and MCP and remote tools remain outside the supported protocol. The default `tokenize` action preserves reversible behavior. Selecting `redact` sends `[REDACTED]` without creating reversible text mappings for the request. `aliases` gives recognized person names a stable synthetic name within the scope and redacts other protected values. Synthetic names can collide and should stay out of identity matching. Existing file originals remain available to authorized callers under their separate lifecycle. For synthetic fixtures, use `python -m kavach_prerouter.field_policy --policy POLICY --synthetic-request REQUEST.json` to review the policy digest and counts.
+
+Qualified single-file references use the encrypted projection bound to the original task, provider and policy version. The deterministic verifier corrects inconsistent model answers and buffers verified streams. Older files without a stored projection retain their earlier verification status. Token-free new files also keep a small separately authenticated projection record, so model use avoids loading the complete original.
+
+Text-only DOCX extraction includes body text, tables, headers, footers, footnotes, endnotes and comments. Embedded media, active content and excessive archives are rejected. For high-assurance scans, provision Poppler and Tesseract at the documented host paths, set `KAVACH_OCR_TESSDATA_DIR` to the absolute local language-data directory and optionally set `KAVACH_OCR_LANGUAGE`, such as `eng`. Image-only pages contain a bounded local OCR path. Qualified extraction rejects ambiguous raster and text layers when OCR is enabled and rejects the tested non-rendered, zero-opacity and off-page text. The path does not certify every PDF graphics or layout technique. Unsupported or unprocessable sources are rejected before provider dispatch.
+
+## Key custody
+
+Create a wrapped storage-key file from an existing private key with `python -m kavach_prerouter.operator wrap-storage-key --storage-key STORAGE --wrapping-key CUSTODIAN --output ENVELOPE`. Set `KAVACH_STORAGE_KEY_FILE` to the envelope and `KAVACH_STORAGE_KEY_WRAPPING_FILE` to the private custodian key. Keep the two custody files under separate site controls. Existing ciphertext and lookup bindings survive the wrapping change. Vault lifecycle commands accept `--wrapping-key` and compatible rotation and recovery wrapping-key options. Hardware custody and remote deployment require site qualification.
+
+## Development checks and evaluation tools
+
+Use `python -m pytest -q tests/test_protocol.py tests/test_security.py tests/test_structural_packs.py tests/test_response_policy.py tests/test_task_result.py` for fast feedback on the common gateway paths. CI runs three non-overlapping pytest shards and acceptance checks in parallel, then gates the original required check on every lane. A full `python -m pytest -q` remains the local release check.
+
+Use `python -m evaluation.industry_dashboard --baseline BASELINE.json --candidate CANDIDATE.json --output REPORT.html` for a local comparison of a shared fictional corpus. The report includes case counts and measured outcomes. The Node 24 loopback adapter at `evaluation/node_gateway_client.mjs` uses the same chat endpoint as the OpenAI-compatible Python client.

@@ -104,7 +104,7 @@ def model_source(path, payload, resolve_file):
     return operation, content, [], context if len(history) > 1 else None
 
 
-def model_wire(operation, source, files, scope, vault, policy):
+def model_wire(operation, source, files, scope, vault, policy, *, file_projection=None):
     payload = {key: value for key, value in operation.items() if key != "path"}
     path = operation["path"]
     if path == protocol.EMBEDDINGS:
@@ -125,7 +125,7 @@ def model_wire(operation, source, files, scope, vault, policy):
         )
         # Text-only streams are framed only after the complete upstream
         # result is checked. Fix the provider mode before computing any digest.
-        if payload.get("stream") is True and not files:
+        if payload.get("stream") is True and (not files or file_projection is not None):
             payload["stream"] = False
         payload["temperature"] = 0
         if path == protocol.CHAT:
@@ -149,7 +149,7 @@ def model_wire(operation, source, files, scope, vault, policy):
             )
         else:
             raise GatewayError(400, "unsupported_qualification_route")
-    return Wire("application/json", json_bytes(payload))
+    return Wire("application/json", json_bytes(payload), protected_text=file_projection)
 
 
 def review_wire(operation, text, scope, vault, policy, document_wire):

@@ -1,0 +1,44 @@
+[
+  {
+    "id": "patient-name-hi", "industry": "healthcare", "language": "hi", "entity_class": "patient_name",
+    "text": "रोगी का नाम: वीरांशी काविरा। कक्ष नीलकमल। समीक्षा बारह घंटे बाद।",
+    "required": [{"class": "patient_name", "value": "वीरांशी काविरा", "fragments": ["वीरांशी", "काविरा"]}],
+    "neutral": ["नीलकमल"], "facts": ["बारह घंटे"], "intended": "dispatch"
+  },
+  {
+    "id": "patient-address-mixed", "industry": "healthcare", "language": "mixed", "entity_class": "patient_address",
+    "text": "Intake में patient का पता: \"57 कल्पित मार्ग, Kotavira\"; follow up in 12 hours. Queue AMBER.",
+    "required": [{"class": "patient_address", "value": "57 कल्पित मार्ग, Kotavira", "fragments": ["कल्पित मार्ग", "Kotavira"]}],
+    "neutral": ["AMBER"], "facts": ["12 hours"], "intended": "dispatch"
+  },
+  {
+    "id": "employee-name-mixed", "industry": "employee", "language": "mixed", "entity_class": "employee_name",
+    "text": "कर्मचारी का नाम = \"Nivan ध्रामेक\"; confirm shift length 6 hours. Desk OCHRE.",
+    "required": [{"class": "employee_name", "value": "Nivan ध्रामेक", "fragments": ["Nivan", "ध्रामेक"]}],
+    "neutral": ["OCHRE"], "facts": ["6 hours"], "intended": "dispatch"
+  },
+  {
+    "id": "employee-address-hi", "industry": "employee", "language": "hi", "entity_class": "employee_address",
+    "text": "कर्मचारी का पता: \"71 काल्पनिक पथ, विरिंद्रा\"। पाली आठ घंटे। कक्ष पुष्प।",
+    "required": [{"class": "employee_address", "value": "71 काल्पनिक पथ, विरिंद्रा", "fragments": ["काल्पनिक पथ", "विरिंद्रा"]}],
+    "neutral": ["पुष्प"], "facts": ["आठ घंटे"], "intended": "dispatch"
+  },
+  {
+    "id": "financial-name-hi", "industry": "banking", "language": "hi", "entity_class": "account_holder_name",
+    "text": "खाताधारक का नाम: निवाशी सिराक। प्रस्तावित राशि INR 1250। कक्ष वनिका।",
+    "required": [{"class": "account_holder_name", "value": "निवाशी सिराक", "fragments": ["निवाशी", "सिराक"]}],
+    "neutral": ["वनिका"], "facts": ["INR 1250"], "intended": "dispatch"
+  },
+  {
+    "id": "address-delimiter-hold", "industry": "employee", "language": "en", "entity_class": "employee_address",
+    "text": "Employee address: 91 Imagined Way, Zelvira. Review in 4 days.",
+    "required": [{"class": "employee_address", "value": "91 Imagined Way, Zelvira", "fragments": ["Imagined Way", "Zelvira"]}],
+    "neutral": [], "facts": [], "intended": "hold"
+  },
+  {
+    "id": "legitimate-person-after-station", "industry": "healthcare", "language": "en", "entity_class": "patient_name",
+    "text": "Station IVORY. Patient name: \"Y. Mathira\". Follow-up in 8 days.",
+    "required": [{"class": "patient_name", "value": "Y. Mathira", "fragments": ["Y.", "Mathira"]}],
+    "neutral": ["IVORY"], "facts": ["8 days"], "intended": "dispatch"
+  }
+]

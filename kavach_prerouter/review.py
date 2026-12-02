@@ -69,11 +69,12 @@ class Wire:
 class ReviewQueue:
     """Encrypt source, staged bytes, version and approvals under a dedicated key."""
 
-    def __init__(self, path: Path, key: bytes, ttl: int = 900, *, initialize: bool = True):
+    def __init__(self, path: Path, key: bytes, ttl: int = 900, *, initialize: bool = True, ledger=None):
         if len(key) != 32 or not 1 <= ttl <= 86400:
             raise GatewayError(500, "invalid_review_configuration")
         self.path = Path(path).absolute()
         self.ttl = ttl
+        self.ledger = ledger
         self.cipher = AESGCM(hmac.digest(key, b"kavach/review/v1/encryption", "sha256"))
         self.owner_key = hmac.digest(key, b"kavach/review/v1/owner", "sha256")
         fingerprint = hmac.digest(key, b"kavach/review/v1/key-verifier", "sha256")
@@ -128,6 +129,8 @@ class ReviewQueue:
     def _record(self, db, identifier, owner):
         if not _REVIEW_ID.fullmatch(identifier):
             raise GatewayError(404, "review_not_found")
+        if self.ledger is not None and self.ledger.erased_review(identifier):
+            raise GatewayError(404, "review_not_found")
         row = db.execute(
             "SELECT expires, encrypted FROM reviews WHERE identifier=? AND owner=? AND expires>?",
             (identifier, owner, int(time.time())),
@@ -136,6 +139,11 @@ class ReviewQueue:
             raise GatewayError(404, "review_not_found")
         expires, encrypted = row
         return expires, self._decode(identifier, owner, expires, encrypted)
+
+    def erase_upload(self, scope, identifier):
+        require_capability(scope, "delete")
+        with self.connect() as db:
+            db.execute("DELETE FROM reviews WHERE identifier = ?", (identifier,))
 
     def _decode(self, identifier, owner, expires, encrypted):
         try:
@@ -197,7 +205,14 @@ class ReviewQueue:
         }
         with self.connect() as db:
             db.execute("BEGIN IMMEDIATE")
-            db.execute("DELETE FROM reviews WHERE expires<=?", (now,))
+            if self.ledger is None:
+                db.execute("DELETE FROM reviews WHERE expires<=?", (now,))
+            else:
+                expired = db.execute("SELECT identifier FROM reviews WHERE expires<=?", (now,)).fetchall()
+                if expired:
+                    held = self.ledger.held_reviews()
+                    db.executemany("DELETE FROM reviews WHERE identifier=?",
+                                   ((identifier,) for identifier, in expired if identifier not in held))
             db.execute("INSERT INTO reviews VALUES (?, ?, ?, ?)",
                        (identifier, owner, expires, self._protect(identifier, owner, expires, record)))
         audit_event("review", "held", route=operation["path"])

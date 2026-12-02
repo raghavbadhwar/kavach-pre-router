@@ -60,7 +60,7 @@ def test_clean_restored_state_does_not_reveal_to_another_tenant(tmp_path):
                 )
                 identities.add(identity.jti)
                 auth[tenant] = {"Authorization": authorization}
-                originals[tenant] = (PAYMENT + f"\nPrivate note: {tenant} fictional original.\n").encode()
+                originals[tenant] = (PAYMENT + f" Reference: {contact}.\nPrivate note: {tenant} fictional original.\n").encode()
                 uploaded = client.post("/v1/files", headers=auth[tenant], data={"purpose": "user_data"},
                                        files={"file": (tenant + ".txt", originals[tenant], "text/plain")})
                 assert uploaded.status_code == 200, uploaded.json()
@@ -116,7 +116,9 @@ def test_clean_restored_state_does_not_reveal_to_another_tenant(tmp_path):
                 local.forced_text = markers[owner]
                 revealed_marker = doc_request(client, auth[owner], files[owner])
                 assert revealed_marker.status_code == 200, revealed_marker.json()
-                assert revealed_marker.json()["output"][0]["content"][0]["text"] == CONTACTS[owner]
+                result = revealed_marker.json()
+                assert json.loads(result["output"][0]["content"][0]["text"])["reference"] == CONTACTS[owner]
+                assert result["kavach_verification"]["state"] == "locally_corrected"
                 assert len(local.requests) == count + 1
 
                 # The outsider may use their own file, but their response cannot

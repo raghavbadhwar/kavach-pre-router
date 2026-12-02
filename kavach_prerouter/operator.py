@@ -14,6 +14,7 @@ from tempfile import TemporaryDirectory
 import time
 
 from .errors import GatewayError
+from .keywrap import open_storage_key, seal_storage_key
 from .security import CAPABILITIES, Revocations, Scope, Vault, issue_token
 
 
@@ -226,6 +227,8 @@ def _paired_snapshot(source: Path, source_reviews: Path, destination: Path, dest
                 connection.execute("DROP TABLE IF EXISTS kavach_snapshot_pair")
         if not hmac.compare_digest(key, source_key):
             vault.rotate_key(key)
+        if not backup:
+            ledger.scrub_restored_files(staged_vault, staged_reviews)
         receipt = {"vault_rows": vault.verify(), "review_rows": _verify_reviews(staged_reviews, vault)}
         if backup:
             _write_pair_manifest(staged_vault, staged_reviews, vault.review_key())
@@ -246,7 +249,11 @@ def _snapshot_command(args, ledger: Revocations, key: bytes) -> dict:
     source, destination = (args.db, args.backup) if backup else (args.backup, args.db)
     reviews_source, reviews_dest = ((args.reviews, args.review_backup) if backup
                                   else (args.review_backup, args.reviews))
-    source_key = key if backup or backup_key is None else _key(backup_key)
+    backup_wrapper = getattr(args, "backup_wrapping_key", None)
+    if backup_wrapper is not None and backup_key is None:
+        raise GatewayError(400, "backup_key_required")
+    source_key = key if backup or backup_key is None else (
+        _key(backup_key) if backup_wrapper is None else open_storage_key(backup_key, backup_wrapper))
     if reviews_source is not None:
         if replace:
             raise GatewayError(400, "pair_directory_required")
@@ -264,6 +271,8 @@ def _snapshot_command(args, ledger: Revocations, key: bytes) -> dict:
         vault = _operator_vault(staged, source_key, ledger)
         if not hmac.compare_digest(key, source_key):
             vault.rotate_key(key)
+        if not backup:
+            ledger.scrub_restored_files(staged)
         receipt = {"vault_rows": vault.verify()}
         ledger.assert_current()
         _publish([(staged, destination)], replace=replace)
@@ -275,6 +284,9 @@ def _parser() -> argparse.ArgumentParser:
     commands = parser.add_subparsers(dest="command", required=True)
     keygen = commands.add_parser("keygen", help="Write a private 32-byte key as hex.")
     keygen.add_argument("--output", type=Path, required=True)
+    wrap = commands.add_parser("wrap-storage-key", help="Wrap an existing storage key for offline custody.")
+    for option in ("storage-key", "wrapping-key", "output"):
+        wrap.add_argument("--" + option, type=Path, required=True)
     initialize = commands.add_parser("init-ledger", help="Initialize a new live revocation ledger.")
     initialize.add_argument("--revocations", type=Path, required=True)
     issue = commands.add_parser("issue", help="Write a qualified bearer credential to a private file.")
@@ -292,8 +304,10 @@ def _parser() -> argparse.ArgumentParser:
         command = commands.add_parser(name)
         for option in ("db", "storage-key", "revocations"):
             command.add_argument("--" + option, type=Path, required=True)
+        command.add_argument("--wrapping-key", type=Path)
         if name == "vault-rotate":
             command.add_argument("--new-key", type=Path, required=True)
+            command.add_argument("--new-wrapping-key", type=Path)
         if name != "vault-rotate":
             command.add_argument("--reviews", type=Path)
         if name in ("vault-backup", "vault-restore"):
@@ -301,6 +315,7 @@ def _parser() -> argparse.ArgumentParser:
             command.add_argument("--review-backup", type=Path)
         if name == "vault-restore":
             command.add_argument("--backup-key", type=Path)
+            command.add_argument("--backup-wrapping-key", type=Path)
             command.add_argument("--replace", action="store_true",
                                  help="Replace already verified destinations while the gateway is stopped.")
     return parser
@@ -309,6 +324,10 @@ def _parser() -> argparse.ArgumentParser:
 def _run(args) -> dict:
     if args.command == "keygen":
         _write_private(args.output, os.urandom(32).hex().encode("ascii") + b"\n")
+        return {}
+    if args.command == "wrap-storage-key":
+        _distinct(args.storage_key, args.wrapping_key, args.output)
+        _write_private(args.output, seal_storage_key(args.storage_key, args.wrapping_key))
         return {}
     if args.command == "init-ledger":
         Revocations.initialize(args.revocations)
@@ -328,13 +347,16 @@ def _run(args) -> dict:
     if args.command == "revoke":
         ledger.revoke(args.credential_id)
         return {}
-    key = _key(args.storage_key)
+    key = (_key(args.storage_key) if args.wrapping_key is None else
+           open_storage_key(args.storage_key, args.wrapping_key))
     if args.command in ("vault-backup", "vault-restore"):
         return _snapshot_command(args, ledger, key)
     if args.command == "vault-rotate":
         _distinct(args.db, args.revocations, args.storage_key, args.new_key)
         vault = _operator_vault(args.db, key, ledger)
-        return {"rotated_rows": vault.rotate_key(_key(args.new_key))}
+        replacement = (_key(args.new_key) if args.new_wrapping_key is None else
+                       open_storage_key(args.new_key, args.new_wrapping_key))
+        return {"rotated_rows": vault.rotate_key(replacement)}
     _distinct(args.db, args.reviews, args.revocations, args.storage_key)
     vault = _operator_vault(args.db, key, ledger)
     if _snapshot_requires_pair(args.db):

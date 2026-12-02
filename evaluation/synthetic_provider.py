@@ -84,11 +84,19 @@ def fixture_provider():
                 upload = BytesParser(policy=policy.default).parsebytes(
                     b"Content-Type: " + content_type.encode() + b"\r\nMIME-Version: 1.0\r\n\r\n" + raw)
                 file = next(part for part in upload.iter_parts() if part.get_filename())
-                identifier = f"file-provider-{len(fixture.files) + 1}"
+                uploads = sum(call["method"] == "POST" and call["path"] == "/v1/files" for call in fixture.requests)
+                identifier = f"file-provider-{uploads}"
                 fixture.files[identifier] = file.get_payload(decode=True)
                 self.json_response({"id": identifier, "object": "file", "purpose": "user_data",
                                     "filename": file.get_filename(), "bytes": len(fixture.files[identifier]),
                                     "created_at": 1700000000, "status": "processed"})
+                return
+            if self.path.startswith("/v1/files/") and self.command == "DELETE":
+                identifier = self.path.removeprefix("/v1/files/")
+                if fixture.files.pop(identifier, None) is None:
+                    self.json_response({"error": {"code": "file_not_found"}}, 404)
+                else:
+                    self.json_response({"id": identifier, "object": "file", "deleted": True})
                 return
             if self.path == "/v1/models" and self.command == "GET":
                 self.json_response({"object": "list", "data": [
@@ -208,7 +216,7 @@ def fixture_provider():
                 return
             self.json_response({"error": "unknown fixture route"}, 404)
 
-        do_GET = do_POST = dispatch
+        do_GET = do_POST = do_DELETE = dispatch
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     fixture.url = f"http://127.0.0.1:{server.server_port}"

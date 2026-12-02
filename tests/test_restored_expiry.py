@@ -28,7 +28,7 @@ def test_clean_restored_files_expire(tmp_path):
             "--revocations", str(ledger.path), "--backup", str(archive / "vault.db"),
             "--reviews", str(reviews), "--review-backup", str(archive / "review.db"),
         ], check=True, capture_output=True, text=True, timeout=30)
-        assert json.loads(result.stdout)["vault_rows"] == 1
+        assert json.loads(result.stdout)["vault_rows"] == 2  # Original and compact qualified reference.
 
     with fixture_provider() as local, fixture_provider() as external:
         with gateway(live, local, external, ttl=ttl, extra_env=active) as (origin, key, old_pid), httpx.Client(

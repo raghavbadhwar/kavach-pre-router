@@ -8,12 +8,14 @@ from .errors import GatewayError
 
 
 def projected_answer(task, wire, path):
-    """Return a checkable answer for one text projection. Files can have several sources."""
+    """Return a checkable answer for a single text or file projection."""
     if path not in (protocol.CHAT, protocol.RESPONSES):
         return None
     request = json.loads(wire.content)
     text = request["messages"][-1]["content"] if path == protocol.CHAT else request["input"]
     if not isinstance(text, str):
+        text = wire.protected_text
+    if text is None:
         return None
     facts = json.loads(text)
     if task == "affordability":

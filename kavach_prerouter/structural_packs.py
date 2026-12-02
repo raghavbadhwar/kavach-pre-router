@@ -6,7 +6,7 @@ import unicodedata
 from .errors import GatewayError
 
 
-PACK_VERSIONS = {"common": 1, "india-financial": 1, "healthcare": 2, "employee": 2}
+PACK_VERSIONS = {"common": 2, "india-financial": 2, "healthcare": 3, "employee": 3}
 MAX_PROTECTED_VALUES = 256
 MAX_PROTECTED_SPANS = 32_768
 
@@ -24,16 +24,22 @@ _LABELS = {
     "payroll_id": ("payroll id", "payroll identification number", "वेतन आईडी", "पेरोल आईडी", "payroll आईडी"),
     "employee_pension_id": ("universal account number", "uan", "यूनिवर्सल अकाउंट नंबर", "uan नंबर"),
     "employee_insurance_id": ("esic insurance number", "ईएसआईसी बीमा संख्या", "esic बीमा नंबर"),
+    "patient_name": ("patient name", "रोगी का नाम", "patient का नाम"),
+    "employee_name": ("employee name", "कर्मचारी का नाम", "employee का नाम"),
+    "account_holder_name": ("account holder name", "खाताधारक का नाम", "account holder का नाम"),
+    "patient_address": ("patient address", "रोगी का पता", "patient का पता"),
+    "employee_address": ("employee address", "कर्मचारी का पता", "employee का पता"),
+    "account_holder_address": ("account holder address", "खाताधारक का पता"),
 }
 _FIELDS = {label: field for field, labels in _LABELS.items() for label in labels}
 _SEPARATORS = re.compile(r"[ \t_-]+")
-_LABEL = "(?:" + "|".join(
+_LABEL = "(?P<label>" + "|".join(
     r"[ \t_-]+".join(map(re.escape, name.split())) for name in sorted(_FIELDS, key=len, reverse=True)
 ) + ")"
 _MARKUP = r"(?:\*\*|__|[\"'`”’»])?"
 _DECLARATION = re.compile(
-    rf"(?:^[ \t]*\|[ \t]*(?:\*\*|__)?{_LABEL}{_MARKUP}[ \t]*\|"
-    rf"|(?<![\w\u0900-\u097f-]){_LABEL}{_MARKUP}[ \t]*[:=：][ \t]*(?:\*\*|__)?)"
+    rf"(?:(?P<table>^[ \t]*\|[ \t]*(?:\*\*|__)?)|(?<![\w\u0900-\u097f-]))"
+    rf"{_LABEL}{_MARKUP}[ \t]*(?(table)\||[:=：][ \t]*(?:\*\*|__)?)"
     r"[ \t]*",
     re.IGNORECASE | re.MULTILINE,
 )
@@ -42,6 +48,11 @@ _RAW_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/-]*")
 _END = re.compile(r"[ \t]*(?:[.,;!?।|]|[)\]}](?=[\s.,;!?।|)\]}]|$)|(?=[\r\n]|$))")
 _QUOTED_END = re.compile(r"(?=[\s.,;!?।|)\]}]|$)")
 _QUOTES = {'"': '"', "'": "'", "`": "`", "“": "”", "‘": "’", "«": "»", "「": "」", "『": "』"}
+_UNTYPED_NAME = re.compile(r"[^.,;!?।|\r\n]+")
+_QUEUE_LABEL = re.compile(r"(?<![\w-])(?:[Ss]tation|[Ww]orksheet|[Qq]ueue|[Cc]laim queue code|[Ss]hift code)"
+                          r"[ \t]*:?[ \t]+(?P<code>[A-Z0-9][A-Z0-9-]{3,31})"
+                          r"\.[ \t]+(?:Follow|Reconcile|Due|Contents|Review)\b")
+_OPERATIONAL_INITIAL = re.compile(r"[A-Z]\.[ \t]+(?:Follow|Reconcile|Due|Contents|Review)")
 
 
 _MONTH_FIELD = re.compile(
@@ -69,25 +80,58 @@ def protected_field(label: str) -> str | None:
     return _FIELDS.get(_SEPARATORS.sub(" ", unicodedata.normalize("NFC", label.strip()).casefold()))
 
 
-def validated_value(value: object) -> str:
+def false_person_initials(text: str) -> set[tuple[int, int]]:
+    """Recognize a sentence boundary after a labeled uppercase operations code."""
+    return {(label.end("code") - 1, label.end()) for label in _QUEUE_LABEL.finditer(text)
+            if _OPERATIONAL_INITIAL.fullmatch(text[label.end("code") - 1:label.end()])}
+
+
+def _named_text(value: str, *, address: bool) -> bool:
+    punctuation = "-’' .,/()#" if address else "-’' ."
+    return (value.strip() == value and 2 <= len(value) <= (160 if address else 80)
+            and any(char.isalpha() for char in value)
+            and all(char in punctuation or char.isalpha() or unicodedata.category(char).startswith("M")
+                    or address and char.isdecimal() for char in value))
+
+
+def validated_value(value: object, kind: str = "identifier") -> str:
     """Reject ambiguous declarations rather than masking a possible fragment."""
-    if not isinstance(value, str) or not _ID.fullmatch(value):
+    if not isinstance(value, str):
+        raise GatewayError(422, "unverified_protected_value")
+    if kind.endswith(("_name", "_address")):
+        if not _named_text(value, address=kind.endswith("_address")):
+            raise GatewayError(422, "unverified_protected_value")
+    elif not _ID.fullmatch(value):
         raise GatewayError(422, "unverified_protected_value")
     return value
 
 
 def required_values(text: str) -> frozenset[str]:
     """Discover whole values in explicit prose and two-column Markdown labels."""
-    source = text if text.isascii() else unicodedata.normalize("NFC", text)
+    source = text
     values = set()
     for label in _DECLARATION.finditer(source):
+        kind = protected_field(label["label"])
+        if kind is None:
+            raise GatewayError(422, "unverified_protected_value")
         start = label.end()
         closer = _QUOTES.get(source[start:start + 1])
         if closer:
             end = source.find(closer, start + 1)
             if end < 0 or not _QUOTED_END.match(source, end + 1):
                 raise GatewayError(422, "unverified_protected_value")
-            values.add(validated_value(source[start + 1:end]))
+            values.add(validated_value(source[start + 1:end], kind))
+        elif kind.endswith("_address"):
+            raise GatewayError(422, "unverified_protected_value")
+        elif kind.endswith("_name"):
+            match = _UNTYPED_NAME.match(source, start)
+            if not match:
+                raise GatewayError(422, "unverified_protected_value")
+            name = match[0].rstrip()
+            words = name.split()
+            if not words or source[match.end():match.end() + 1] == "." and len(words[-1]) == 1:
+                raise GatewayError(422, "unverified_protected_value")
+            values.add(validated_value(name, kind))
         else:
             match = _RAW_ID.match(source, start)
             if not match:
@@ -106,8 +150,9 @@ def exact_spans(text: str, values) -> list[tuple[int, int]]:
     if len(values) > MAX_PROTECTED_VALUES:
         raise GatewayError(422, "too_many_protected_values")
     spans = []
-    for raw in values:
-        value = validated_value(raw)
+    for value in values:
+        if not isinstance(value, str) or not (_ID.fullmatch(value) or _named_text(value, address=True)):
+            raise GatewayError(422, "unverified_protected_value")
         start = text.find(value)
         while start >= 0:
             if len(spans) >= MAX_PROTECTED_SPANS:

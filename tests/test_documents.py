@@ -2,6 +2,7 @@ import io
 import json
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from threading import Thread
+from zipfile import ZipFile
 
 import httpx
 import pytest
@@ -11,12 +12,25 @@ from starlette.responses import JSONResponse
 from starlette.routing import Route
 from starlette.testclient import TestClient
 
-from kavach_prerouter.documents import resolve_file, retrieve, upload
+from kavach_prerouter.documents import DOCX_TYPE, resolve_file, retrieve, upload
 from kavach_prerouter.errors import GatewayError
 
 
 IDENTIFIER = "ABCPD1234A"
 TOKEN = "<KAVACH_00000000000000000000000000000000>"
+
+
+def docx(*, image=False):
+    buffer = io.BytesIO()
+    with ZipFile(buffer, "w") as archive:
+        ns = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
+        archive.writestr("word/document.xml", f"<w:document {ns}><w:body><w:p><w:r><w:t>Meeting notes</w:t>"
+                         "</w:r></w:p></w:body></w:document>")
+        archive.writestr("word/header1.xml", f"<w:hdr {ns}><w:tbl><w:tr><w:tc><w:p><w:r><w:rPr><w:vanish/></w:rPr>"
+                         f"<w:t>Header PAN {IDENTIFIER}</w:t></w:r></w:p></w:tc></w:tr></w:tbl></w:hdr>")
+        if image:
+            archive.writestr("word/media/unknown.png", b"unsupported media")
+    return buffer.getvalue()
 
 
 def text_pdf(text):
@@ -128,6 +142,7 @@ def gateway(provider):
     ("md", "text/markdown", f"# Bid\n{IDENTIFIER}\n".encode()),
     ("csv", "text/csv", f'column,pan\r\n"comma, sample",{IDENTIFIER}\r\n'.encode()),
     ("pdf", "application/pdf", text_pdf(f"Bid PAN: {IDENTIFIER}")),
+    ("docx", DOCX_TYPE, docx()),
 ])
 def test_files_round_trip_without_forwarding_source_bytes(gateway, suffix, mime, raw):
     client, calls, _, vault = gateway
@@ -163,7 +178,8 @@ def test_files_round_trip_without_forwarding_source_bytes(gateway, suffix, mime,
 
 
 @pytest.mark.parametrize(("filename", "raw", "mime", "status"), [
-    ("bad.docx", b"hello", "application/octet-stream", 415),
+    ("bad.docx", b"hello", "application/octet-stream", 422),
+    ("embedded-media.docx", docx(image=True), DOCX_TYPE, 422),
     ("bad.pdf", b"%PDF-1.4\nbroken", "application/pdf", 422),
     ("blank.pdf", text_pdf(""), "application/pdf", 422),
     ("binary.txt", b"included\xffbinary", "text/plain", 422),

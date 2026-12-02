@@ -80,15 +80,16 @@ The operator can set `--application` when issuing a credential. A mapping, file,
 | `POST /v1/responses` | Stateless text and message input, function calls and outputs, owned input files, streaming and non-streaming |
 | `POST /v1/embeddings` | One string or a batch of strings and validated provider vectors |
 | `GET /v1/models` | High assurance lists the configured model IDs locally. Structural mode filters the provider’s model list to those IDs. |
-| `POST /v1/files` | Multipart UTF-8 text, Markdown, CSV, and text-based PDF up to 2 MiB. The provider gets task-specific facts in high assurance or masked text in structural mode under `document.txt` |
+| `POST /v1/files` | Multipart UTF-8 text, Markdown, CSV, text-based PDF, and text-only DOCX up to 2 MiB. Opt-in local OCR supports image-only PDF pages in high assurance. The provider gets task-specific facts or masked text under `document.txt`. |
 | `GET /v1/files/{id}` and `/content` | Scoped metadata and exact original bytes from encrypted local storage, including during provider outage |
+| `DELETE /v1/files/{id}` | High-assurance deletion with a separate scope-matched `delete` credential and a durable reconciliation receipt |
 | `POST /internal/v1/advice` | Workbench-authorized, closed verifier projection for a configured optional adviser |
 
 Automatic high-assurance Chat and Responses requests take one task source. Use one user message with a single text item or an owned file reference, or submit a string directly to Responses. System, developer, assistant and tool history stays local. Multiple user messages or multiple parts in the user message require local review to select the operative record.
 
 In high assurance, a CSV upload can carry one record with canonical domain field headers, integer rupees or minutes, an ISO date, or a 24-hour clock time. The header `currency,proposed_payment` followed by `INR,7429` supports a payment summary. Additional records or unknown columns require local review. A multipage text PDF is assessed across its extracted pages. Authorized original-file retrieval preserves the uploaded bytes.
 
-Unknown fields, remote media or URLs, provider-native conversation state, unsupported tools, and scanned or encrypted PDFs produce explicit errors. Text and structured JSON fields are examined before dispatch. Send identifiers as strings. JSON number literals that match a recognizer are rejected so the tool's numeric schema stays intact. Provider selection and authorization are server-side settings. The public model routes always use the configured local provider.
+Unknown fields, remote media or URLs, provider-native conversation state, unsupported tools, and encrypted or unprocessable PDFs produce explicit errors. Text and structured JSON fields are examined before dispatch. Send identifiers as strings. JSON number literals that match a recognizer are rejected so the tool's numeric schema stays intact. Provider selection and authorization are server-side settings. The public model routes always use the configured local provider. [File lifecycle, OCR and operator policies](docs/offline-privacy-operations.md)
 
 The gateway uses one policy-checked HTTP sender with no redirects, environment proxies, or automatic fallback. Optional adviser modes use local structured Ollama output or the typed Decisions API from a configured loopback runtime. Set `KAVACH_OLLAMA_URL` or `KAVACH_DECIDER_URL` only for an installed local runtime. The simulated external test listener receives explicitly authorized synthetic projections only. The workbench verifier and approval sequence run with advisers off.
 

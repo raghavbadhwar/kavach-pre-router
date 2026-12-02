@@ -15,6 +15,9 @@ from . import documents, protocol, qualification, structural_packs, verified_str
 from .admission import Admission, AdmissionMiddleware, SLOT_DIRECTORY_ENV
 from .adviser import advise
 from .errors import GatewayError
+from .file_lifecycle import FileLifecycle, delete_derivative
+from .field_policy import FieldPolicy
+from .keywrap import open_storage_key
 from .task_result import projected_answer, verified_reply
 from .observability import audit_event, register_health
 from .policy import Policy, ReviewRequired
@@ -72,7 +75,7 @@ async def read_json(request: Request) -> dict:
         raise GatewayError(400, "invalid_json") from None
 
 
-def required_request_values(data):
+def required_request_values(data, field_for=structural_packs.protected_field):
     """Collect explicit industry IDs across data before any provider field is built."""
     values = set()
 
@@ -81,8 +84,8 @@ def required_request_values(data):
             raise GatewayError(400, "invalid_request")
         if isinstance(node, dict):
             for label, value in node.items():
-                if structural_packs.protected_field(label):
-                    values.add(structural_packs.validated_value(value))
+                if kind := field_for(label):
+                    values.add(structural_packs.validated_value(value, kind))
                 else:
                     visit(value, depth + 1)
         elif isinstance(node, list):
@@ -159,8 +162,11 @@ def create_app() -> FastAPI:
     if profile not in {"high-assurance", "structural"}:
         raise RuntimeError("Use KAVACH_PROFILE=high-assurance or structural.")
     qualified = profile == "high-assurance"
+    field_policy = FieldPolicy.load(None if qualified else os.getenv("KAVACH_STRUCTURAL_POLICY_FILE"))
     signing_key = read_key("KAVACH_GATEWAY_SIGNING_KEY_FILE")
-    storage_key = read_key("KAVACH_STORAGE_KEY_FILE")
+    wrapper = os.getenv("KAVACH_STORAGE_KEY_WRAPPING_FILE")
+    storage_key = (read_key("KAVACH_STORAGE_KEY_FILE") if wrapper is None else
+                   open_storage_key(Path(os.environ["KAVACH_STORAGE_KEY_FILE"]), Path(wrapper)))
     if signing_key == storage_key:
         raise RuntimeError("Use separate signing and storage key files.")
     models = frozenset(os.getenv("KAVACH_MODELS", "kavach-echo").split(","))
@@ -178,8 +184,9 @@ def create_app() -> FastAPI:
     if qualified:
         review = ReviewQueue(
             Path(os.getenv("KAVACH_REVIEW_DB", str(vault.path.with_suffix(".reviews.sqlite")))),
-            vault.review_key(), int(os.getenv("KAVACH_REVIEW_TTL_SECONDS", "900")),
+            vault.review_key(), int(os.getenv("KAVACH_REVIEW_TTL_SECONDS", "900")), ledger=revocations,
         )
+        files = FileLifecycle(vault, revocations, review)
     slot_directory = os.getenv(SLOT_DIRECTORY_ENV)
     admission = Admission(
         max_in_flight=int(os.getenv("KAVACH_MAX_IN_FLIGHT", "16")),
@@ -252,6 +259,7 @@ def create_app() -> FastAPI:
                 if qualified:
                     assert_active(scope)
                 result = protocol.restore_response(path, safe_json(response), restore)
+                field_policy.check_response(result)
                 if qualified and path in {protocol.CHAT, protocol.RESPONSES}:
                     return verified_reply(result, path, scope.task, expected, restore)
                 return result
@@ -266,7 +274,8 @@ def create_app() -> FastAPI:
 
         async def events():
             try:
-                async for block in protocol.stream_response(path, response.aiter_lines(), restore):
+                validate = field_policy.check_response if field_policy.tools is not None else None
+                async for block in protocol.stream_response(path, response.aiter_lines(), restore, validate=validate):
                     if qualified:
                         await admission.offload(assert_active, scope)
                     yield block
@@ -285,11 +294,14 @@ def create_app() -> FastAPI:
         )
         return JSONResponse(item, status_code=202, headers={"Cache-Control": "no-store"})
 
-    async def qualified_send(scope, operation, source, wire):
+    async def qualified_send(scope, operation, source, wire, review_id=None):
         path = operation["path"]
         if path == "/v1/files":
+            binding = file_binding(scope)
+            identifier = await admission.offload(files.reserve_upload, scope, review_id)
             return await documents.deliver_qualified_upload(
-                scope, vault, sender, operation, source, wire, file_binding(scope),
+                scope, vault, sender, operation, source, wire, binding, identifier,
+                lambda identifier, upstream: files.register(scope, identifier, binding["destination"], upstream),
             )
         requested_stream = operation.get("stream") is True
         expected = projected_answer(scope.task, wire, path)
@@ -328,12 +340,23 @@ def create_app() -> FastAPI:
     def prepare_qualified_request(scope, path, payload):
         require_capability(scope, "submit")
         binding = file_binding(scope)
+        projection = None
+
+        def file_evidence(file_id):
+            nonlocal projection
+            upstream, projection = vault.get_file_evidence(scope, file_id, renew_tokens=True, qualification=binding)
+            if not documents.FILE_ID.fullmatch(upstream):
+                raise GatewayError(500, "invalid_stored_file")
+            return upstream
+
         operation, source, files, context = qualification.model_source(
-            path, payload, lambda file_id: documents.resolve_file(scope, file_id, vault, qualification=binding),
+            path, payload, file_evidence,
         )
         if source is not None:
             try:
-                return operation, source, qualification.model_wire(operation, source, files, scope, vault, policy)
+                return operation, source, qualification.model_wire(
+                    operation, source, files, scope, vault, policy, file_projection=projection,
+                )
             except ReviewRequired:
                 pass
         if context is not None:
@@ -341,9 +364,10 @@ def create_app() -> FastAPI:
         return operation, source, None
 
     def prepare_structural_request(scope, path, payload):
-        protected = required_request_values(payload)
+        field_policy.check_request(payload)
+        protected = required_request_values(payload, field_policy.field)
         outbound = protocol.prepare(
-            path, payload, lambda text: vault.mask(scope, text, required_values=protected),
+            path, payload, lambda text: vault.mask(scope, text, required_values=protected, action=field_policy.action),
             lambda file_id: documents.resolve_file(scope, file_id, vault),
         )
         if protected:
@@ -411,6 +435,61 @@ def create_app() -> FastAPI:
     async def file_content(request: Request, file_id: str):
         return await documents.retrieve(scope_for(request), file_id, content=True, vault=vault, sender=sender)
 
+    @app.delete("/v1/files/{file_id}")
+    async def delete_file(request: Request, file_id: str):
+        if not qualified:
+            raise GatewayError(404, "file_lifecycle_unavailable")
+        receipt = await remove_file(scope_for(request), file_id)
+        return JSONResponse(receipt, status_code=200 if receipt["deleted"] else 202)
+
+    async def remove_file(scope, file_id):
+        await admission.offload(files.check_delete_owner, scope, file_id)
+        with files.deletion_slot(scope, file_id):
+            receipt, target = await admission.offload(files.begin, scope, file_id)
+            if target is None:
+                return receipt
+            if await delete_derivative(scope, sender, *target):
+                return await admission.offload(files.acknowledge, scope, file_id)
+            return receipt
+
+    @app.get("/internal/v1/file-lifecycle/{file_id}")
+    async def file_lifecycle(request: Request, file_id: str):
+        if not qualified:
+            raise GatewayError(404, "file_lifecycle_unavailable")
+        return await admission.offload(files.status, scope_for(request), file_id)
+
+    @app.get("/internal/v1/file-lifecycle")
+    async def file_lifecycle_receipts(request: Request):
+        if not qualified:
+            raise GatewayError(404, "file_lifecycle_unavailable")
+        return await admission.offload(files.receipts, scope_for(request))
+
+    @app.post("/internal/v1/file-lifecycle/sweep")
+    async def sweep_file_lifecycle(request: Request):
+        if not qualified:
+            raise GatewayError(404, "file_lifecycle_unavailable")
+        scope = scope_for(request)
+        identifiers = await admission.offload(files.due, scope)
+        receipts = []
+        for identifier in identifiers:
+            try:
+                receipts.append(await remove_file(scope, identifier))
+            except GatewayError as error:
+                if error.code not in {"file_held", "file_deletion_in_progress"}:
+                    raise
+        return {"receipts": receipts}
+
+    @app.put("/internal/v1/file-lifecycle/{file_id}/hold")
+    async def hold_file_deletion(request: Request, file_id: str):
+        if not qualified:
+            raise GatewayError(404, "file_lifecycle_unavailable")
+        scope = scope_for(request)
+        require_capability(scope, "operate")
+        payload = await read_json(request)
+        if payload.keys() != {"hold"} or type(payload["hold"]) is not bool:
+            raise GatewayError(400, "invalid_file_hold")
+        return await admission.offload(files.set_hold, scope, file_id, payload["hold"])
+
     @app.post("/internal/v1/advice")
     async def advice(request: Request):
         scope = scope_for(request)
@@ -472,7 +551,7 @@ def create_app() -> FastAPI:
             policy.version, sender.destination("local"), models,
         )
         try:
-            return await qualified_send(scope, operation, source, wire)
+            return await qualified_send(scope, operation, source, wire, review_id)
         except GatewayError:
             audit_event("review", "failed", route=operation["path"])
             raise

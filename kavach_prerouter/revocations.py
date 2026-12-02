@@ -16,6 +16,14 @@ REALM = re.compile(r"[0-9a-f]{32}")
 CREDENTIAL_ID = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}")
 MAX_REVIEW_VERSION = 2**63 - 2
 MAX_IDLE_READS = 4
+FILE_LIFECYCLE_SCHEMA = """CREATE TABLE IF NOT EXISTS file_lifecycle (
+    owner BLOB NOT NULL, identifier TEXT NOT NULL, target BLOB,
+    review TEXT UNIQUE, held INTEGER NOT NULL DEFAULT 0,
+    state TEXT NOT NULL DEFAULT 'active',
+    retain_until INTEGER,
+    local_purged INTEGER NOT NULL DEFAULT 0, review_purged INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (owner, identifier)
+) WITHOUT ROWID"""
 
 
 class Revocations:
@@ -35,6 +43,20 @@ class Revocations:
                 if connection.execute("PRAGMA quick_check").fetchall() != [("ok",)]:
                     raise GatewayError(503, "revocations_unavailable")
                 self._verify_schema(connection)
+                version, = connection.execute("PRAGMA user_version").fetchone()
+            if version < 3:
+                with self._database(write=True) as connection:
+                    version, = connection.execute("PRAGMA user_version").fetchone()
+                    if version < 3:
+                        self._upgrade_approval_schema(connection)
+                        connection.execute(FILE_LIFECYCLE_SCHEMA)
+                        connection.execute("CREATE INDEX IF NOT EXISTS file_holds ON file_lifecycle "
+                                           "(owner, identifier, review) WHERE held = 1")
+                        connection.execute("CREATE INDEX IF NOT EXISTS file_retention_due ON file_lifecycle "
+                                           "(owner, retain_until, identifier) "
+                                           "WHERE held = 0 AND state IN ('active', 'deleting')")
+                        connection.execute("PRAGMA user_version = 3")
+                    self._verify_schema(connection)
         except GatewayError:
             self.close()
             raise
@@ -145,16 +167,67 @@ class Revocations:
                 raise GatewayError(503, "revocations_unavailable")
             self._verify_schema(connection)
 
+    @contextmanager
+    def file_authority(self, *, write: bool = False):
+        with self._database(write=write) as connection:
+            self._check_realm(connection, self.realm)
+            if write:
+                connection.execute("PRAGMA secure_delete = ON")
+            yield connection
+
+    def blocked_file(self, owner: bytes, identifier: str) -> bool:
+        with self.file_authority() as connection:
+            return connection.execute(
+                "SELECT 1 FROM file_lifecycle WHERE owner = ? AND identifier = ? AND state != 'active'",
+                (owner, identifier),
+            ).fetchone() is not None
+
+    def erased_review(self, identifier: str) -> bool:
+        with self.file_authority() as connection:
+            return connection.execute(
+                "SELECT 1 FROM file_lifecycle WHERE review = ? AND state IN ('deleting', 'deleted')", (identifier,),
+            ).fetchone() is not None
+
+    def held_files(self):
+        with self.file_authority() as db:
+            return set(db.execute("SELECT owner, identifier FROM file_lifecycle WHERE held = 1"))
+
+    def held_reviews(self):
+        with self.file_authority() as db:
+            return {identifier for identifier, in db.execute(
+                "SELECT review FROM file_lifecycle WHERE held = 1 AND review IS NOT NULL",
+            )}
+
+    def scrub_restored_files(self, vault_path: Path, reviews_path: Path | None = None):
+        """Remove tombstoned records from unpublished content snapshots."""
+        with self.file_authority() as authority:
+            rows = authority.execute("SELECT owner, identifier, review FROM file_lifecycle WHERE state IN ('deleting', 'deleted')")
+            with closing(sqlite3.connect(vault_path)) as vault, vault:
+                vault.execute("PRAGMA secure_delete = ON")
+                if reviews_path is None:
+                    vault.executemany("DELETE FROM entries WHERE scope = ? AND kind IN ('file', 'file_reference') AND identifier = ?",
+                                      ((owner, identifier) for owner, identifier, _ in rows))
+                else:
+                    with closing(sqlite3.connect(reviews_path)) as review_db, review_db:
+                        review_db.execute("PRAGMA secure_delete = ON")
+                        for owner, identifier, review in rows:
+                            vault.execute("DELETE FROM entries WHERE scope = ? AND kind IN ('file', 'file_reference') AND identifier = ?",
+                                          (owner, identifier))
+                            if review is not None:
+                                review_db.execute("DELETE FROM reviews WHERE identifier = ?", (review,))
+
     @staticmethod
     def _verify_schema(connection) -> None:
         connection.execute("SELECT credential FROM revoked LIMIT 1")
         version, = connection.execute("PRAGMA user_version").fetchone()
-        if version in (1, 2):
+        if version in (1, 2, 3):
             connection.execute("SELECT identifier FROM spent_approvals LIMIT 1")
-        if version == 2:
+        if version in (2, 3):
             connection.execute("SELECT identifier FROM review_versions LIMIT 1")
         elif version not in (0, 1):
             raise GatewayError(503, "revocations_unavailable")
+        if version == 3:
+            connection.execute("SELECT owner, identifier, retain_until FROM file_lifecycle LIMIT 1")
 
     def assert_active(self, realm: str, credential: str) -> None:
         with self._database() as connection:
@@ -180,7 +253,7 @@ class Revocations:
     @staticmethod
     def _upgrade_approval_schema(connection) -> None:
         schema, = connection.execute("PRAGMA user_version").fetchone()
-        if schema not in (0, 1, 2):
+        if schema not in (0, 1, 2, 3):
             raise GatewayError(503, "revocations_unavailable")
         if schema == 0:
             connection.execute("CREATE TABLE spent_approvals (identifier TEXT PRIMARY KEY NOT NULL)")
@@ -195,7 +268,7 @@ class Revocations:
         schema, = connection.execute("PRAGMA user_version").fetchone()
         if schema in (0, 1):
             return None
-        if schema != 2:
+        if schema not in (2, 3):
             raise GatewayError(503, "revocations_unavailable")
         row = connection.execute("SELECT version FROM review_versions WHERE identifier = ?", (identifier,)).fetchone()
         return row[0] if row is not None else None

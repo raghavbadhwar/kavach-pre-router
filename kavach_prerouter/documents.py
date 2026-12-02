@@ -5,12 +5,15 @@ import binascii
 import csv
 import hashlib
 import io
+import os
 import re
 import subprocess
 import sys
 import time
 from pathlib import PurePath
 from urllib.parse import quote
+from xml.etree import ElementTree
+from zipfile import BadZipFile
 
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import UploadFile
@@ -19,23 +22,23 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 
 from . import structural_packs
+from .document_worker import MAX_UPLOAD_BYTES, main as document_worker_main, validate_text
 from .errors import GatewayError
 from .policy import ReviewRequired, TASKS
 from .review import Wire
 from .security import require_hidden
 
 
-MAX_UPLOAD_BYTES = 2 * 1024 * 1024
 MAX_REQUEST_BYTES = MAX_UPLOAD_BYTES + 32 * 1024
-MAX_EXTRACTED_BYTES = 2 * 1024 * 1024
 MAX_MASKED_BYTES = 4 * 1024 * 1024
-MAX_PDF_PAGES = 50
+DOCX_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 PURPOSES = {"user_data", "assistants"}
 FORMATS = {
     ".txt": ("text/plain",),
     ".md": ("text/markdown", "text/x-markdown", "text/plain"),
     ".csv": ("text/csv", "text/plain"),
     ".pdf": ("application/pdf",),
+    ".docx": (DOCX_TYPE,),
 }
 FILE_ID = re.compile(r"file-[A-Za-z0-9_-]{1,120}")
 CACHE_HEADERS = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"}
@@ -115,73 +118,45 @@ async def _read_upload(request: Request):
         await form.close()
 
 
-def _validate_text(text: str, *, pdf: bool = False) -> str:
-    allowed_controls = "\t\r\n\f" if pdf else "\t\r\n"
-    if not text.strip() or any(
-        character not in allowed_controls and (ord(character) < 32 or 127 <= ord(character) <= 159)
-        for character in text
-    ):
-        raise ValueError("Expected non-empty text")
-    return text
-
-
-def _parse_document(suffix: str, raw: bytes) -> str:
+def _parse_document(suffix: str, raw: bytes, *, allow_ocr: bool = False) -> str:
     try:
-        if suffix == ".pdf":
-            if not raw.startswith(b"%PDF-"):
+        if suffix in (".pdf", ".docx"):
+            if suffix == ".pdf" and not raw.startswith(b"%PDF-"):
                 raise ValueError("Missing PDF header")
             # A small compressed PDF can expand substantially. Bound the child
             # before loading the parser and kill it if processing stalls.
+            ocr = suffix == ".pdf" and allow_ocr and os.getenv("KAVACH_OCR_TESSDATA_DIR")
+            flags = ["--docx"] if suffix == ".docx" else ["--qualified"] if allow_ocr else []
+            if ocr:
+                flags.append("--ocr")
             parsed = subprocess.run(
-                [sys.executable, "-m", "kavach_prerouter.documents"], input=raw,
-                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=True, timeout=8,
+                [sys.executable, "-m", "kavach_prerouter.document_worker", *flags], input=raw,
+                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=True,
+                timeout=25 if ocr else 8,
             )
             return parsed.stdout.decode("utf-8")
-        text = _validate_text(raw.decode("utf-8-sig"))
+        text = validate_text(raw.decode("utf-8-sig"))
         if suffix == ".csv":
             for _ in csv.reader(io.StringIO(text, newline=""), strict=True):
                 pass
         return text
-    except (ValueError, csv.Error, OSError, subprocess.SubprocessError):
+    except (ValueError, csv.Error, OSError, subprocess.SubprocessError, BadZipFile,
+            ElementTree.ParseError, RuntimeError, KeyError):
         raise GatewayError(422, "unreadable_document") from None
-
-
-def _pdf_worker():
-    import resource
-
-    memory_limit, cpu_limit = 512 * 1024 * 1024, 4
-    for kind, limit in ((resource.RLIMIT_AS, memory_limit), (resource.RLIMIT_CPU, cpu_limit)):
-        _, hard = resource.getrlimit(kind)
-        resource.setrlimit(kind, (limit if hard == resource.RLIM_INFINITY else min(limit, hard), hard))
-
-    from pypdf import PdfReader
-
-    raw = sys.stdin.buffer.read(MAX_UPLOAD_BYTES + 1)
-    reader = PdfReader(io.BytesIO(raw), strict=True)
-    if len(raw) > MAX_UPLOAD_BYTES or reader.is_encrypted or not 1 <= len(reader.pages) <= MAX_PDF_PAGES:
-        raise ValueError("Unsupported PDF")
-    pages = []
-    extracted_size = 0
-    for page in reader.pages:
-        text = _validate_text(page.extract_text(), pdf=True).encode("utf-8")
-        extracted_size += len(text) + 3
-        if extracted_size > MAX_EXTRACTED_BYTES:
-            raise ValueError("Extracted text exceeds limit")
-        pages.append(text)
-    sys.stdout.buffer.write(b"\n\f\n".join(pages))
 
 
 def _protect_document(suffix, text, vault, scope):
     required = set(structural_packs.required_values(text))
     if suffix == ".csv":
         rows = csv.reader(io.StringIO(text, newline=""), strict=True)
-        columns = [index for index, label in enumerate(next(rows, ())) if structural_packs.protected_field(label)]
+        columns = [(index, kind) for index, label in enumerate(next(rows, ()))
+                   if (kind := structural_packs.protected_field(label))]
         if columns:
             for row in rows:
-                if len(row) <= columns[-1]:
+                if len(row) <= columns[-1][0]:
                     raise GatewayError(422, "unverified_protected_value")
-                for index in columns:
-                    required.add(structural_packs.validated_value(row[index]))
+                for index, kind in columns:
+                    required.add(structural_packs.validated_value(row[index], kind))
     protected = vault.mask(scope, text, required_values=required)
     require_hidden(protected, required)
     return protected
@@ -206,7 +181,7 @@ async def upload(request: Request, scope, vault, sender) -> dict:
 
 async def read_qualified_upload(request, offload):
     filename, suffix, content_type, purpose, raw = await _read_upload(request)
-    text = await offload(_parse_document, suffix, raw)
+    text = await offload(lambda: _parse_document(suffix, raw, allow_ocr=True))
     return {"path": "/v1/files", "purpose": purpose}, {
         "text": text, "filename": filename, "content_type": content_type, "bytes": len(raw),
         "original": base64.b64encode(raw).decode("ascii"),
@@ -268,14 +243,15 @@ def document_wire(operation, projection):
     return Wire(f"multipart/form-data; boundary={boundary}", content, projection)
 
 
-async def deliver_qualified_upload(scope, vault, sender, operation, source, wire, qualification):
+async def deliver_qualified_upload(scope, vault, sender, operation, source, wire, qualification, file_id, register):
     response = await sender.request(scope, "POST", "/v1/files",
                                     content=wire.content, content_type=wire.content_type)
     return await _store_upload(scope, vault, response, source, purpose=operation["purpose"],
-                               protected=wire.protected_text, qualification=qualification)
+                               protected=wire.protected_text, qualification=qualification, file_id=file_id, register=register)
 
 
-async def _store_upload(scope, vault, response, source, *, purpose, protected, qualification=None):
+async def _store_upload(scope, vault, response, source, *, purpose, protected, qualification=None,
+                        file_id=None, register=None):
     try:
         upstream = response.json() if response.is_success else None
     except ValueError:
@@ -295,7 +271,12 @@ async def _store_upload(scope, vault, response, source, *, purpose, protected, q
     }
     if qualification is not None:
         record["qualification"] = qualification
-    file_id = await run_in_threadpool(vault.put_file, scope, record, protected_text=protected)
+        record["projection"] = protected
+    if register is None:
+        file_id = await run_in_threadpool(vault.put_file, scope, record, protected_text=protected)
+    else:
+        await run_in_threadpool(vault.put_file, scope, record, protected_text=protected, identifier=file_id)
+        await run_in_threadpool(register, file_id, upstream_id)
     if qualification is not None and "reveal" not in scope.capabilities:
         metadata = {**metadata, "filename": "document.txt"}
     return {"id": file_id, **metadata}
@@ -329,4 +310,4 @@ async def retrieve(scope, file_id: str, *, content: bool, vault, sender) -> Resp
 
 
 if __name__ == "__main__":
-    _pdf_worker()
+    document_worker_main()

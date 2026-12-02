@@ -804,7 +804,7 @@ def _sse(payload, *, event=None):
     return f"{prefix}data: {data}\n\n".encode()
 
 
-async def stream_response(path: str, lines: AsyncIterator[str], restore: TextTransform) -> AsyncIterator[bytes]:
+async def stream_response(path: str, lines: AsyncIterator[str], restore: TextTransform, *, validate=None) -> AsyncIterator[bytes]:
     """Restore SSE without releasing partial placeholders or function-argument JSON."""
     if path not in (CHAT, RESPONSES):
         raise _upstream()
@@ -828,11 +828,15 @@ async def stream_response(path: str, lines: AsyncIterator[str], restore: TextTra
             if name not in (None, "message"):
                 raise _upstream()
             for restored in chat.transform(frame):
+                if validate is not None:
+                    validate(restored)
                 yield _sse(restored)
         else:
             if name not in (None, "message", frame.get("type")):
                 raise _upstream()
             for restored in responses.transform(frame):
+                if validate is not None:
+                    validate(restored)
                 restored["sequence_number"] = responses.sequence
                 responses.sequence += 1
                 yield _sse(restored, event=restored["type"])
