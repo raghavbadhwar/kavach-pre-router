@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { canonical, digest, issueCertificate } from "./audit";
 import { assess, codexFrontierDecision, frontierDecision, localDecision, perplexityDecision } from "./decision";
 import { fixtures } from "./fixtures";
-import { gatewayAdvice, gatewayConfig, gatewayConfigured, sendLocalDossier } from "./gateway";
+import { airGapped, gatewayAdvice, gatewayConfig, gatewayConfigured, sendLocalDossier } from "./gateway";
 import { executeLocalRoutes, planRoutes } from "./router";
 import { dossier, type Dossier, type Residency } from "./schema";
 import { createVault } from "./vault";
@@ -44,7 +44,8 @@ async function legacyAdvice(mode: Residency, synthetic: boolean, assessment: Ret
 export async function runPipeline(input: Dossier, mode: Residency, tenantId: string, sessionId: string) {
   const matterId = randomUUID();
   const synthetic = Object.values(fixtures).includes(input);
-  const residencyMode = synthetic ? mode : "ONPREM_ONLY";
+  const isolated = airGapped();
+  const residencyMode = synthetic && !isolated ? mode : "ONPREM_ONLY";
   const scope = { tenantId, matterId, sessionId, ttlSeconds };
   const vault = createVault(scope, Date.now(), input.entities);
   const raw = input.documents.map(doc => ({
@@ -62,13 +63,13 @@ export async function runPipeline(input: Dossier, mode: Residency, tenantId: str
   const routing = planRoutes(residencyMode, Buffer.byteLength(canonical(maskedPayload)));
   const { checks } = verify(input);
   const assessment = assess(checks);
-  const integrated = gatewayConfigured();
+  const integrated = isolated || gatewayConfigured();
   const config = integrated ? await gatewayConfig() : null;
   const gatewayScope = { tenant: tenantId, matter: matterId, session: sessionId };
-  const gatewayContent = input === fixtures["tender-8412"] ? canonical(input) :
-    canonical(maskedPayload.map(({ title, pages }) => ({ title, pages })));
-  const gateway = integrated ? await sendLocalDossier(config, gatewayScope, gatewayContent, synthetic) : null;
-  const adviser = gateway && gateway.state !== "unavailable"
+  const gateway = integrated && !isolated ? await sendLocalDossier(config, gatewayScope,
+    input === fixtures["tender-8412"] ? canonical(input) :
+      canonical(maskedPayload.map(({ title, pages }) => ({ title, pages }))), synthetic) : null;
+  const adviser = isolated || (gateway && gateway.state !== "unavailable")
     ? await gatewayAdvice(config, gatewayScope, residencyMode, synthetic, assessment)
     : { state: "disabled" as const, projectedBytes: 0 };
   const localRoutes = integrated

@@ -34,6 +34,12 @@ Leave `KAVACH_ADVISER_MODE` unset for the local demo. Set `local-structured` or 
 
 A CPU-only adviser may need more than the default 12 seconds for a decision. Set `KAVACH_LOCAL_ADVISER_TIMEOUT_SECONDS=45` in the workbench and `KAVACH_PROVIDER_READ_TIMEOUT_SECONDS=45` in the gateway to allow that time. The workbench accepts whole seconds from 1 through 60 for its local adviser. The upper bound matches the lifetime of its signed request credential. The default applies to an absent or invalid setting and to the synthetic hosted adviser.
 
+### Air-gapped workbench profile
+
+Run with the pinned Node 24 toolchain. Set `KAVACH_WORKBENCH_PROFILE=air-gapped`, `KAVACH_WORKBENCH_STATE_DIR` to a private absolute state directory, and `KAVACH_WORKBENCH_STATE_KEY_FILE` to a private file containing a separately generated 32-byte hex key. Preserve the directory and key across restarts. Supply distinct private analyst and manager keys through the server environment. Keep the SQLite store and key on protected local storage and include them in site retention and backup procedures. A matter and its browser session expire after the workbench TTL.
+
+For optional local advice, point `KAVACH_GATEWAY_URL` at the loopback high-assurance gateway and set `KAVACH_GATEWAY_ADVISER_TOKEN_FILE` to the private credential file issued by the gateway operator with `--capability advise`. Use `KAVACH_ADVISER_MODE=local-structured` or `local-decider` with an installed local backend. The air-gapped workbench sends the closed evidence projection. The deterministic verdict and approval sequence remain available during gateway or model outages.
+
 ## Perplexity Decider
 
 Kavach uses Decider as a typed adviser after deterministic verification. Its request contains opaque evidence handles, statuses, unit categories, and counts. It contains no raw document text, original identifiers, source quotes, or exact financial amounts. Decisions below an illustrative 0.75 top-probability threshold abstain. The application binds citations to local evidence and keeps model advice separate from its deterministic hold and human release controls.

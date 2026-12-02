@@ -1,12 +1,13 @@
 import { createHmac } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { constants } from "node:fs";
+import { open, readFile } from "node:fs/promises";
 import { z } from "zod";
 import { projection, type assess } from "./decision";
 import type { Residency } from "./schema";
 
 type GatewayScope = { tenant: string; matter: string; session: string };
 type GatewayClaims = GatewayScope & { policy: Residency; adviser?: true; synthetic?: true };
-type GatewayConfig = { base: URL; key: Buffer };
+type GatewayConfig = { base: URL } & ({ key: Buffer } | { token: string });
 type GatewayResult = { state: "restored" | "completed" | "unavailable"; attempted: boolean; model: string };
 
 const adviserBackend = z.enum(["local-structured", "local-decider", "synthetic-external"]);
@@ -28,12 +29,30 @@ export function gatewayConfigured() {
   return process.env.KAVACH_GATEWAY_URL !== undefined || process.env.KAVACH_GATEWAY_SIGNING_KEY_FILE !== undefined;
 }
 
+export function airGapped() {
+  return process.env.KAVACH_WORKBENCH_PROFILE === "air-gapped";
+}
+
 export async function gatewayConfig(): Promise<GatewayConfig | null> {
   const base = URL.parse(process.env.KAVACH_GATEWAY_URL ?? "");
-  const keyFile = process.env.KAVACH_GATEWAY_SIGNING_KEY_FILE;
   if (!base || base.protocol !== "http:" || !["127.0.0.1", "[::1]"].includes(base.hostname) ||
-    base.username || base.password || base.pathname !== "/" || base.search || base.hash || !keyFile) return null;
+    base.username || base.password || base.pathname !== "/" || base.search || base.hash) return null;
   try {
+    if (airGapped()) {
+      const tokenFile = process.env.KAVACH_GATEWAY_ADVISER_TOKEN_FILE;
+      if (!tokenFile) return null;
+      const handle = await open(tokenFile, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+      try {
+        const metadata = await handle.stat();
+        if (!metadata.isFile() || metadata.mode & 0o077 || metadata.size > 2048) return null;
+        const token = (await handle.readFile("ascii")).trim();
+        return /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(token) ? { base, token } : null;
+      } finally {
+        await handle.close();
+      }
+    }
+    const keyFile = process.env.KAVACH_GATEWAY_SIGNING_KEY_FILE;
+    if (!keyFile) return null;
     const key = (await readFile(keyFile, "utf8")).trim();
     return /^[A-Fa-f0-9]{64}$/.test(key) ? { base, key: Buffer.from(key, "hex") } : null;
   } catch {
@@ -50,17 +69,21 @@ function localAdviserTimeoutMs() {
   return seconds >= 1 && seconds <= 60 ? seconds * 1000 : defaultTimeoutMs;
 }
 
-async function gatewayRequest(config: GatewayConfig, path: string, claims: GatewayClaims, body: object,
-  timeoutMs = defaultTimeoutMs): Promise<unknown> {
+function gatewayToken(key: Buffer, claims: GatewayClaims) {
   const header = Buffer.from('{"alg":"HS256","typ":"JWT"}').toString("base64url");
   const payload = Buffer.from(JSON.stringify({
     ...claims, aud: "kavach-gateway", exp: Math.floor(Date.now() / 1000) + 60,
   })).toString("base64url");
   const unsigned = header + "." + payload;
-  const signature = createHmac("sha256", config.key).update(unsigned).digest("base64url");
+  return unsigned + "." + createHmac("sha256", key).update(unsigned).digest("base64url");
+}
+
+async function gatewayRequest(config: GatewayConfig, path: string, claims: GatewayClaims, body: object,
+  timeoutMs = defaultTimeoutMs): Promise<unknown> {
+  const token = "token" in config ? config.token : gatewayToken(config.key, claims);
   const response = await fetch(new URL(path, config.base), {
     method: "POST", redirect: "error", cache: "no-store", signal: AbortSignal.timeout(timeoutMs),
-    headers: { "Content-Type": "application/json", Authorization: "Bearer " + unsigned + "." + signature },
+    headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
     body: JSON.stringify(body),
   });
   if (!response.ok) throw new Error("Gateway unavailable.");
@@ -71,7 +94,7 @@ export async function sendLocalDossier(
   config: GatewayConfig | null, scope: GatewayScope, content: string, synthetic: boolean,
 ): Promise<GatewayResult> {
   const model = process.env.KAVACH_GATEWAY_MODEL ?? defaultGatewayModel;
-  if (!config || !/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,79}$/.test(model)) {
+  if (!config || "token" in config || !/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,79}$/.test(model)) {
     return { state: "unavailable", attempted: false, model: defaultGatewayModel };
   }
   try {
@@ -92,7 +115,7 @@ export async function gatewayAdvice(
   if (!selected.success) return disabled;
   const backend = selected.data;
   const external = backend === "synthetic-external";
-  if (external && (policy !== "CLOUD_ALLOWED" || !synthetic)) return disabled;
+  if (external && (airGapped() || policy !== "CLOUD_ALLOWED" || !synthetic)) return disabled;
   const unavailable = { state: "unavailable" as const, projectedBytes: 0, model: backend, backend };
   if (!config) return unavailable;
   const input = projection(assessment);
@@ -102,6 +125,7 @@ export async function gatewayAdvice(
       adviser: true, ...(synthetic ? { synthetic: true } : {}),
     }, { backend, evidence: input.facts, issueCount: input.issueCount, omitted: input.omittedEvidenceCount },
     external ? defaultTimeoutMs : localAdviserTimeoutMs()));
+    if (airGapped() && (reply.transport !== "local" || (reply.projectedBytes ?? 0) !== 0)) return unavailable;
     const details = {
       backend, model: reply.model, transport: reply.transport,
       probability: reply.probability, projectedBytes: reply.projectedBytes ?? 0,
