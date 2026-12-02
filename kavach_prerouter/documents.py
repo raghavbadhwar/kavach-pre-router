@@ -146,7 +146,8 @@ def _parse_document(suffix: str, raw: bytes, *, allow_ocr: bool = False) -> str:
 
 
 def _protect_document(suffix, text, vault, scope):
-    required = set(Declarations().text_values(text))
+    declarations = Declarations()
+    required = set(declarations.text_values(text))
     if suffix == ".csv":
         rows = csv.reader(io.StringIO(text, newline=""), strict=True)
         columns = [(index, kind) for index, label in enumerate(next(rows, ()))
@@ -157,8 +158,9 @@ def _protect_document(suffix, text, vault, scope):
                     raise GatewayError(422, "unverified_protected_value")
                 for index, kind in columns:
                     required.add(structural_packs.validated_value(row[index], kind))
-    protected = vault.apply_plan(scope, analyze_text(text, protected=required, structural=True))
-    require_hidden(protected, required)
+    people = declarations.people(text)
+    protected = vault.apply_plan(scope, analyze_text(text, protected=required, structural=True, people=people))
+    require_hidden(protected, required, people)
     return protected
 
 

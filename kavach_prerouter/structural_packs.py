@@ -3,20 +3,28 @@
 import re
 import unicodedata
 
+from maskflow_pack_india.patterns import IFSC_RE, PAN_RE, validate_pan
+
 from .errors import GatewayError
 
 
-PACK_VERSIONS = {"common": 4, "india-financial": 4, "healthcare": 5, "employee": 5}
+PACK_VERSIONS = {"common": 5, "india-financial": 5, "healthcare": 6, "employee": 6}
 MAX_PROTECTED_VALUES = 256
 MAX_PROTECTED_SPANS = 32_768
 
 _LABELS = {
     "taxpayer_id": ("taxpayer id", "taxpayer identification number", "tax identification number", "करदाता पहचान संख्या"),
-    "bank_account_number": ("bank account number", "bank account no", "बैंक खाता संख्या", "बैंक खाता नंबर"),
+    "permanent_account_number": ("permanent account number", "pan", "स्थायी खाता संख्या", "पैन नंबर"),
+    "bank_account_number": (
+        "bank account number", "bank account no", "account number", "बैंक खाता संख्या", "बैंक खाता नंबर",
+    ),
+    "ifsc_code": ("ifsc code", "ifsc", "आईएफएससी कोड"),
     "lab_record_code": (
         "lab record code", "laboratory record code", "प्रयोगशाला रिकॉर्ड कोड", "लैब रिकॉर्ड कोड", "lab record कोड",
     ),
-    "member_id": ("member id", "member identification number", "सदस्य आईडी", "member आईडी"),
+    "member_id": (
+        "member id", "member identification number", "health plan member id", "सदस्य आईडी", "member आईडी",
+    ),
     "patient_id": ("patient id", "patient identification number", "मरीज़ आईडी", "रोगी आईडी", "patient आईडी"),
     "medical_record_number": (
         "medical record number", "mrn", "चिकित्सा रिकॉर्ड संख्या", "मेडिकल रिकॉर्ड नंबर",
@@ -30,6 +38,7 @@ _LABELS = {
     "employee_insurance_id": ("esic insurance number", "ईएसआईसी बीमा संख्या", "esic बीमा नंबर"),
     "patient_name": ("patient name", "रोगी का नाम", "मरीज का नाम", "मरीज़ का नाम", "patient का नाम"),
     "employee_name": ("employee name", "staff member name", "कर्मचारी का नाम", "स्टाफ सदस्य का नाम", "employee का नाम"),
+    "customer_name": ("customer name", "client name", "ग्राहक का नाम", "मुवक्किल का नाम"),
     "account_holder_name": ("account holder name", "खाताधारक का नाम", "खाते के धारक", "account holder का नाम"),
     "account_signatory_name": ("account signatory name", "खाते के हस्ताक्षरकर्ता का नाम"),
     "applicant_name": ("applicant name", "आवेदक का नाम"),
@@ -44,7 +53,9 @@ _LABELS = {
 _FIELDS = {label: field for field, labels in _LABELS.items() for label in labels}
 _SEPARATORS = re.compile(r"[ \t_-]+")
 _LABEL = "(?P<label>" + "|".join(
-    r"[ \t_-]+".join(map(re.escape, name.split())) for name in sorted(_FIELDS, key=len, reverse=True)
+    # Bare finance acronyms are uppercase in prose. Structured keys are case-insensitive.
+    rf"(?-i:{name.upper()})" if name in {"pan", "ifsc"} else r"[ \t_-]+".join(map(re.escape, name.split()))
+    for name in sorted(_FIELDS, key=len, reverse=True)
 ) + ")"
 _MARKUP = r"(?:\*\*|__|[\"'`”’»])?"
 _FIELD_BOUNDARY = r"(?<![\w\u0900-\u097f-])"
@@ -74,7 +85,7 @@ _FIELD_ASSIGNMENTS = _field_assignments(postposed=False)
 _FIELD_ASSIGNMENTS_WITH_POSTPOSED = _field_assignments(postposed=True)
 _DIRECT_ACCOUNT = re.compile(
     rf"{_FIELD_BOUNDARY}bank[ \t]+account[ \t]+(?:number|no)[ \t]+"
-    rf"(?P<value>[0-9][0-9 \t-]*?)(?:{_SENTENCE_END}|(?=[ \t]+(?:must|should|will|was)[ \t]+))",
+    rf"(?P<value>[0-9][0-9 \u00a0-]*?)(?:{_SENTENCE_END}|(?=[ \t]+(?:must|should|will|was)[ \t]+))",
     re.IGNORECASE,
 )
 _ENGLISH_WORD = r"[A-Z][A-Za-z'’-]{1,39}"
@@ -121,8 +132,13 @@ _PROCESS_PREDICATE = re.compile(
 )
 _ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/-]{2,46}[A-Za-z0-9]")
 _RAW_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/-]*")
-_BANK_ACCOUNT = re.compile(r"[0-9]{9,18}")
+_BANK_SEPARATOR = r"[ \u00a0-]"
+_RAW_BANK_ACCOUNT = re.compile(rf"[0-9]+(?:{_BANK_SEPARATOR}[0-9]+)*")
+_BANK_ACCOUNT = re.compile(rf"[0-9](?:{_BANK_SEPARATOR}?[0-9]){{8,17}}")
 _END = re.compile(r"[ \t]*(?:[.,;!?।|]|[)\]}](?=[\s.,;!?।|)\]}]|$)|(?=[\r\n]|$))")
+# A question mark beside an unquoted identifier can represent an unread digit.
+_AMBIGUOUS_ID_END = re.compile(r"[ \t]*\?")
+_STRICT_ID_END_FIELDS = frozenset({"bank_account_number", "ifsc_code", "permanent_account_number", "payroll_id"})
 _QUOTED_END = re.compile(r"(?=[\s.,;!?।|)\]}]|$)")
 _QUOTES = {'"': '"', "'": "'", "`": "`", "“": "”", "‘": "’", "«": "»", "「": "」", "『": "』"}
 _UNTYPED_NAME = re.compile(r"[^.,;!?।|\r\n]+")
@@ -130,14 +146,17 @@ _QUEUE_LABEL = re.compile(r"(?<![\w-])(?:[Ss]tation|[Ww]orksheet|[Qq]ueue|[Cc]la
                           r"[ \t]*:?[ \t]+(?P<code>[A-Z0-9][A-Z0-9-]{3,31})"
                           r"\.[ \t]+(?:Follow|Reconcile|Due|Contents|Review)\b")
 _OPERATIONAL_INITIAL = re.compile(r"[A-Z]\.[ \t]+(?:Follow|Reconcile|Due|Contents|Review)")
-
+_OPERATIONAL_HEADER = re.compile(
+    r"^[ \t]*(?:(?P<tax>Tax)[ \t]+reconciliation[ \t]*\||(?P<ledger>Ledger)[ \t]+status[ \t]*[:：])",
+    re.IGNORECASE | re.MULTILINE,
+)
 
 _MONTH_FIELD = re.compile(
     r"(?:^|[.,;।|])[ \t]*(?:(?P<label>(?:[A-Za-z-]+[ \t]+){0,3}month)"
     r"(?:[ \t]*[:=：|][ \t]*|[ \t]+is[ \t]+)"
     r"|(?:the[ \t]+)?(?:renewal|billing|reporting|appointment|filing|coverage|statement)[ \t]+month[ \t]+)"
     r"(?P<month>January|February|March|April|May|June|July|August|September|October|November|December)"
-    r"(?=[ \t]*(?:[.,;।|]|$))",
+    r"(?=(?:[ \t]+[0-9]{4})?[ \t]*(?:[.,;।|\r\n]|$))",
     re.IGNORECASE | re.MULTILINE,
 )
 _PRIVATE_CALENDAR = re.compile(
@@ -167,10 +186,12 @@ def protected_field(label: str) -> str | None:
     return _FIELDS.get(_SEPARATORS.sub(" ", unicodedata.normalize("NFC", label.strip()).casefold()))
 
 
-def false_person_initials(text: str) -> set[tuple[int, int]]:
-    """Recognize a sentence boundary after a labeled uppercase operations code."""
-    return {(label.end("code") - 1, label.end()) for label in _QUEUE_LABEL.finditer(text)
-            if _OPERATIONAL_INITIAL.fullmatch(text[label.end("code") - 1:label.end()])}
+def operational_name_spans(text: str) -> set[tuple[int, int]]:
+    """Recognize public header tokens and sentence boundaries after operational codes."""
+    spans = {(label.end("code") - 1, label.end()) for label in _QUEUE_LABEL.finditer(text)
+             if _OPERATIONAL_INITIAL.fullmatch(text[label.end("code") - 1:label.end()])}
+    spans.update(header.span(header.lastgroup) for header in _OPERATIONAL_HEADER.finditer(text))
+    return spans
 
 
 def _named_text(value: str, *, address: bool) -> bool:
@@ -190,6 +211,13 @@ def validated_value(value: object, kind: str = "identifier") -> str:
             raise GatewayError(422, "unverified_protected_value")
     elif kind == "bank_account_number":
         if not _BANK_ACCOUNT.fullmatch(value):
+            raise GatewayError(422, "unverified_protected_value")
+    elif kind in ("permanent_account_number", "ifsc_code"):
+        normalized = value.upper()
+        is_pan = kind == "permanent_account_number"
+        pattern = PAN_RE if is_pan else IFSC_RE
+        # A declared IFSC can be masked without relying on a current bank registry.
+        if not value.isascii() or not pattern.fullmatch(normalized) or (is_pan and validate_pan(normalized) is None):
             raise GatewayError(422, "unverified_protected_value")
     elif not _ID.fullmatch(value):
         raise GatewayError(422, "unverified_protected_value")
@@ -228,6 +256,8 @@ def required_values(text: str) -> frozenset[str]:
         for relation in _HINDI_ROLE_ALIAS.finditer(text):
             keep(relation["used"] or relation["reported"], "person_alias")
     for label in _DIRECT_ACCOUNT.finditer(text):
+        if _AMBIGUOUS_ID_END.match(text, label.end("value")):
+            raise GatewayError(422, "unverified_protected_value")
         keep(label["value"], "bank_account_number")
     if "uses" in text and ("alias" in text or "name" in text):
         for relation in _ENGLISH_ALIAS_RELATION.finditer(text):
@@ -278,11 +308,12 @@ def _assigned_value(source, start, kind):
         if not words or source[match.end():match.end() + 1] == "." and len(words[-1]) == 1:
             raise GatewayError(422, "unverified_protected_value")
         return name
-    match = _RAW_ID.match(source, start)
+    pattern = _RAW_BANK_ACCOUNT if kind == "bank_account_number" else _RAW_ID
+    match = pattern.match(source, start)
     if not match:
         raise GatewayError(422, "unverified_protected_value")
     end = match.end() - int(match[0].endswith("."))
-    if not _END.match(source, end):
+    if not _END.match(source, end) or (kind in _STRICT_ID_END_FIELDS and _AMBIGUOUS_ID_END.match(source, end)):
         raise GatewayError(422, "unverified_protected_value")
     return source[start:end]
 
@@ -300,7 +331,9 @@ def exact_spans(text: str, values) -> list[tuple[int, int]]:
         raise GatewayError(422, "too_many_protected_values")
     spans = []
     for value in values:
-        if not isinstance(value, str) or not (_ID.fullmatch(value) or _named_text(value, address=True)):
+        if not isinstance(value, str) or not (
+            _ID.fullmatch(value) or _BANK_ACCOUNT.fullmatch(value) or _named_text(value, address=True)
+        ):
             raise GatewayError(422, "unverified_protected_value")
         start = text.find(value)
         while start >= 0:

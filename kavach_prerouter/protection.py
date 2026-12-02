@@ -10,7 +10,7 @@ from maskflow_pack_india import load_recognizers as load_india_recognizers
 from maskflow_pack_india.patterns import GSTIN_RE, validate_gstin
 from maskflow_pack_intl import load_recognizers as load_intl_recognizers
 
-from . import protocol, structural_packs
+from . import person_context, protocol, structural_packs
 from .dispatch_guard import check_declared_hold
 from .errors import GatewayError
 from .json_input import strict_loads
@@ -24,8 +24,12 @@ TOKEN_PREFIX = "<KAVACH_"
 TOKEN = re.compile(r"<KAVACH_[0-9a-f]{32}>")
 
 
-def require_hidden(text: str, protected) -> None:
-    if protected and structural_packs.exact_spans(TOKEN.sub("\0", text), protected):
+def require_hidden(text: str, protected, people=person_context.People()) -> None:
+    if not protected and not people.names:
+        return
+    visible = TOKEN.sub("\0", text)
+    if ((protected and structural_packs.exact_spans(visible, protected)) or
+            person_context.spans(visible, people)):
         raise GatewayError(422, "unverified_protected_value")
 
 
@@ -65,11 +69,11 @@ class TextPlan:
         return "".join(parts)
 
 
-def analyze_text(text: str, *, protected=(), structural=False) -> TextPlan:
+def analyze_text(text: str, *, protected=(), structural=False, people=None) -> TextPlan:
     if TOKEN_PREFIX in text:
         raise GatewayError(422, "reserved_placeholder")
     public = (
-        structural_packs.calendar_spans(text) | structural_packs.false_person_initials(text)
+        structural_packs.calendar_spans(text) | structural_packs.operational_name_spans(text)
         if structural else ()
     )
     ranges, names = [], set()
@@ -80,6 +84,10 @@ def analyze_text(text: str, *, protected=(), structural=False) -> TextPlan:
             if bounds in public:
                 continue
         ranges.append(bounds)
+    if structural:
+        personal = person_context.spans(text, person_context.discover(text) if people is None else people)
+        names.update(personal)
+        ranges.extend(personal)
     # The contextual detector can select the PAN inside a checksum-valid GSTIN.
     if len(text) >= 15 and "Z" in text:
         ranges.extend(match.span() for match in GSTIN_RE.finditer(text) if validate_gstin(match.group()) is not None)
@@ -94,6 +102,7 @@ class Declarations:
     def __init__(self, field_for=structural_packs.protected_field):
         self._field_for = field_for
         self._text_values = {}
+        self._people = {}
         self._containers = {}
 
     def container(self, text):
@@ -107,8 +116,14 @@ class Declarations:
             self._text_values[text] = structural_packs.required_values(text)
         return self._text_values[text]
 
+    def people(self, text):
+        if text not in self._people:
+            self._people[text] = person_context.discover(text)
+        return self._people[text]
+
     def request_values(self, payload):
         values = set()
+        names, aliases = set(), set()
 
         def visit(node, depth):
             if depth > 64:
@@ -126,12 +141,17 @@ class Declarations:
                 parsed = self.container(node)
                 if parsed is None:
                     values.update(self.text_values(node))
+                    people = self.people(node)
+                    names.update(people.names)
+                    aliases.update(people.given_aliases)
+                    if len(names) > structural_packs.MAX_PROTECTED_VALUES:
+                        raise GatewayError(422, "too_many_protected_values")
                 else:
                     visit(parsed, depth + 1)
 
         for field in ("messages", "input", "instructions"):
             visit(payload.get(field), 0)
-        return frozenset(values)
+        return frozenset(values), person_context.People(frozenset(names), frozenset(aliases))
 
 
 def prepare_request(path: str, payload: dict, policy, render: Callable[[TextPlan], str],
@@ -139,24 +159,25 @@ def prepare_request(path: str, payload: dict, policy, render: Callable[[TextPlan
     """Plan and render using the same field traversal for preview and dispatch."""
     policy.check_request(payload)
     declarations = Declarations(policy.field)
-    protected = declarations.request_values(payload)
+    protected, known_people = declarations.request_values(payload)
     rendered = {}
 
     def protect(text):
         if text not in rendered:
             values = protected | declarations.text_values(text)
-            result = render(analyze_text(text, protected=values, structural=True))
+            people = known_people | declarations.people(text)
+            result = render(analyze_text(text, protected=values, structural=True, people=people))
             # Plain content can itself carry JSON. The protocol already checks
             # decoded literals in tools, but plain content preserves source bytes.
-            if values and "\\" in text and declarations.container(text) is not None:
+            if (values or people.names) and "\\" in text and declarations.container(text) is not None:
                 decoded = _json_container(result)
                 if decoded is None:
                     raise GatewayError(422, "unverified_protected_value")
-                require_hidden(json.dumps(decoded, ensure_ascii=False), values)
+                require_hidden(json.dumps(decoded, ensure_ascii=False), values, people)
             rendered[text] = result
         return rendered[text]
 
     outbound = protocol.prepare(path, payload, protect, resolve_file)
-    if protected:
-        require_hidden(json.dumps(outbound, ensure_ascii=False), protected)
+    if protected or known_people.names:
+        require_hidden(json.dumps(outbound, ensure_ascii=False), protected, known_people)
     return outbound

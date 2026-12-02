@@ -5,8 +5,9 @@ import pytest
 
 from evaluation.harness import gateway
 from evaluation.synthetic_provider import fixture_provider
-from kavach_prerouter.dispatch_guard import check_declared_hold
+from kavach_prerouter.dispatch_guard import REVIEW_HEADER, check_declared_hold
 from kavach_prerouter.errors import GatewayError
+from kavach_prerouter.field_policy import FieldPolicy, preview
 from kavach_prerouter.security import Scope, issue_token
 
 
@@ -69,3 +70,27 @@ def test_chat_and_file_hold_before_any_provider_request(tmp_path):
         assert submit(neutral).is_success
         assert len(local.requests) == 1
         assert json.loads(local.requests[0]["body"])["messages"][0]["content"] == neutral
+
+
+def test_authenticated_structural_review_decision_cannot_dispatch(tmp_path):
+    model = {"model": "kavach-echo", "input": "Hold this privately for the operator."}
+    with fixture_provider() as local, gateway(tmp_path, local) as (url, key, _), httpx.Client(
+        base_url=url, trust_env=False,
+    ) as api:
+        auth = {"Authorization": "Bearer " + issue_token(key, Scope("clinic", "review", "session"))}
+        held = {**auth, REVIEW_HEADER: "required"}
+        assert api.post("/v1/embeddings", headers={REVIEW_HEADER: "required"}, json=model).status_code == 401
+        for response in (
+            api.post("/v1/embeddings", headers=held, json=model),
+            api.post("/v1/files", headers=held, data={"purpose": "user_data"},
+                     files={"file": ("note.txt", model["input"], "text/plain")}),
+        ):
+            assert response.status_code == 422
+            assert response.json()["error"]["code"] == "privacy_review_required"
+            assert model["input"] not in response.text
+        invalid = api.post("/v1/embeddings", headers=[*held.items(), (REVIEW_HEADER, "required")], json=model)
+        assert invalid.status_code == 400
+        assert not local.requests
+
+    with pytest.raises(GatewayError, match="privacy_review_required"):
+        preview("/v1/embeddings", model, FieldPolicy.load(None), require_review=True)

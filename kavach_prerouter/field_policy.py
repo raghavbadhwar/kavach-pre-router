@@ -10,6 +10,7 @@ from hashlib import sha256
 from pathlib import Path
 
 from . import protocol
+from .dispatch_guard import check_review_request
 from .errors import GatewayError
 from .json_input import MAX_JSON_BYTES, strict_loads
 from .protection import TOKEN_PREFIX, prepare_request
@@ -49,7 +50,7 @@ class FieldPolicy:
             tools = data.get("allowed_tools")
             action = data.get("action", "tokenize")
             if (not isinstance(fields, dict) or len(fields) > 128
-                    or any(not _FIELD.fullmatch(alias) or protected_field(alias)
+                    or any(not _FIELD.fullmatch(alias) or protected_field(alias) == alias
                            or not isinstance(kind, str) or protected_field(kind) != kind
                            for alias, kind in fields.items())
                     or "allowed_tools" in data and (not isinstance(tools, list) or len(tools) > 128
@@ -62,7 +63,7 @@ class FieldPolicy:
         return cls(sha256(raw).hexdigest(), fields, None if tools is None else frozenset(tools), action)
 
     def field(self, name: str) -> str | None:
-        return protected_field(name) or self.aliases.get(name.strip().lower().replace("-", "_"))
+        return self.aliases.get(name.strip().lower().replace("-", "_")) or protected_field(name)
 
     def check_request(self, body):
         if self.tools is None:
@@ -135,8 +136,10 @@ class FieldPolicy:
                 raise GatewayError(502, "tool_not_allowed")
 
 
-def preview(path, body, policy):
+def preview(path, body, policy, *, require_review=False):
     """Analyze a synthetic fixture without authenticating or opening attachments."""
+    if require_review:
+        check_review_request(["required"])
     values = {}
     spans = 0
     file_references = 0
@@ -168,6 +171,7 @@ def main():
     parser.add_argument("--policy", required=True)
     parser.add_argument("--synthetic-request", type=Path, required=True)
     parser.add_argument("--endpoint", choices=[protocol.CHAT, protocol.RESPONSES, protocol.EMBEDDINGS])
+    parser.add_argument("--require-review", action="store_true", help="Preview an explicit caller hold.")
     args = parser.parse_args()
     try:
         policy = FieldPolicy.load(args.policy)
@@ -179,7 +183,7 @@ def main():
         if not isinstance(body, dict):
             raise ValueError
         path = args.endpoint or (protocol.CHAT if "messages" in body else protocol.RESPONSES)
-        report = preview(path, body, policy)
+        report = preview(path, body, policy, require_review=args.require_review)
     except GatewayError as error:
         parser.exit(1, f"Policy rejected the fixture ({error.code}).\n")
     except (OSError, ValueError, RecursionError):

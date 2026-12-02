@@ -161,6 +161,15 @@ def test_policy_preview_validates_shape_and_reports_unverified_file_handles():
         preview(protocol.RESPONSES, body, policy)
 
 
+def test_preexisting_operator_alias_can_overlap_new_builtin(tmp_path):
+    rules = private(tmp_path / "policy.json", json.dumps({
+        "schema_version": 1, "field_aliases": {"health_plan_member_id": "patient_id"},
+    }).encode())
+    policy = FieldPolicy.load(rules)
+    assert policy.field("health-plan-member-id") == "patient_id"
+    assert FieldPolicy.load(None).field("health-plan-member-id") == "member_id"
+
+
 def test_plain_content_holds_an_escaped_declared_value_before_dispatch(tmp_path):
     name = "युवंती मोरिल"
     content = json.dumps({"employee_name": name, "days": 6}, ensure_ascii=True)

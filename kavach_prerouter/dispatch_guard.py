@@ -45,6 +45,16 @@ _PRIVATE_IDENTITY = re.compile(
 )
 _CLAUSE_END = re.compile(r"[.!?।;\r\n]+")
 
+REVIEW_HEADER = "x-kavach-privacy-review"
+
+
+def check_review_request(values: list[str]) -> None:
+    """Accept an explicit caller hold and reject malformed decisions."""
+    if values:
+        if len(values) != 1 or values[0].strip().lower() != "required":
+            raise GatewayError(400, "invalid_privacy_review_header")
+        raise GatewayError(422, "privacy_review_required")
+
 
 def check_declared_hold(text: str) -> None:
     """Honor a hold on an uncertain identifier without trusting general directives."""

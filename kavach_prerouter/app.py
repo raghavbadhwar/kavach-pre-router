@@ -14,6 +14,7 @@ from starlette.types import ASGIApp, Receive, Scope as ASGIScope, Send
 from . import documents, protocol, qualification, verified_stream
 from .admission import Admission, AdmissionMiddleware, SLOT_DIRECTORY_ENV
 from .adviser import advise
+from .dispatch_guard import REVIEW_HEADER, check_review_request
 from .errors import GatewayError
 from .file_lifecycle import FileLifecycle, delete_derivative
 from .field_policy import FieldPolicy
@@ -326,6 +327,7 @@ def create_app() -> FastAPI:
 
     async def model_request(request: Request):
         scope = scope_for(request)
+        check_review_request(request.headers.getlist(REVIEW_HEADER))
         path = request.url.path
         payload = await read_json(request)
         model = payload.get("model")
@@ -361,6 +363,7 @@ def create_app() -> FastAPI:
     @app.post("/v1/files")
     async def upload(request: Request):
         scope = scope_for(request)
+        check_review_request(request.headers.getlist(REVIEW_HEADER))
         if not qualified:
             return await documents.upload(request, scope, vault, sender)
         require_capability(scope, "submit")

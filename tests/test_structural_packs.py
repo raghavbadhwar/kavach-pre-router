@@ -6,6 +6,7 @@ from kavach_prerouter.structural_packs import (
     MAX_PROTECTED_SPANS,
     PACK_VERSIONS,
     exact_spans,
+    operational_name_spans,
     protected_field,
     required_values,
     validated_value,
@@ -18,6 +19,7 @@ from kavach_prerouter.structural_packs import (
     ("lab_record_code", "lab record कोड", "- **Lab record कोड:** LAB-2CF81;"),
     ("member_id", "सदस्य आईडी", "सदस्य आईडी = «LAB-2CF81» के लिए।"),
     ("member_id", "member आईडी", '`member आईडी`: "LAB-2CF81".'),
+    ("member_id", "health_plan_member_id", '{"health_plan_member_id":"LAB-2CF81"}'),
     ("employee_id", "कर्मचारी आईडी", "कर्मचारी आईडी: LAB-2CF81, काम की सूचना।"),
     ("employee_id", "employee आईडी", "Employee आईडी: LAB-2CF81"),
     ("employee_id", "employee_id", "| **Employee ID** | LAB-2CF81 |"),
@@ -54,7 +56,7 @@ def test_invalid_or_incomplete_declarations_fail_closed(source):
 
 
 def test_case_sensitive_values_and_pack_versions():
-    assert PACK_VERSIONS == {"common": 4, "india-financial": 4, "healthcare": 5, "employee": 5}
+    assert PACK_VERSIONS == {"common": 5, "india-financial": 5, "healthcare": 6, "employee": 6}
     assert protected_field("  EMPLOYEE_ID  ") == "employee_id"
     assert protected_field("neutral_employee_id") is None
     assert protected_field("claim_id") is None
@@ -116,4 +118,38 @@ def test_named_month_assignments_preserve_dates_without_exempting_private_fields
     assert masked.startswith(visible)
     assert "November" not in masked and "October Jones" not in masked
     assert "December" not in vault.mask(scope, "Borrower month: December.")
+    assert vault.restore(scope, masked) == source
+
+
+@pytest.mark.parametrize("source", [
+    "Run month: July 2046. Batch code RQ-3312 retained.",
+    "Archive month is November 2034\r\nThe reconciliation is complete.",
+])
+def test_typed_month_with_year_remains_visible(tmp_path, source):
+    vault = Vault(tmp_path / "calendar.db", b"Y" * 32)
+    scope = Scope("office", "audit", "calendar")
+    assert vault.mask(scope, source) == source
+    assert "November" not in vault.mask(scope, "Borrower month: November 2034.")
+    assert "November" not in vault.mask(scope, "Archive month: November 2034.", required_values={"November"})
+
+
+@pytest.mark.parametrize(("source", "expected"), [
+    ("  Tax reconciliation | Status: queued.", {"Tax"}),
+    ("Review row complete.\r\nLedger status：in progress", {"Ledger"}),
+    ("Tax reconciliation is underway. Ledger status will be checked.", set()),
+    ("The ledger status: private context.", set()),
+    ("Customer name: Ledger Stormfen.", set()),
+])
+def test_operational_exceptions_require_a_literal_field_delimiter_at_line_start(source, expected):
+    assert {source[start:end] for start, end in operational_name_spans(source)} == expected
+
+
+def test_bound_name_has_priority_over_public_header_exception(tmp_path):
+    vault = Vault(tmp_path / "labels.db", b"L" * 32)
+    scope = Scope("team", "ledger", "review")
+    header = "Tax reconciliation | pending review.\nLedger status: reviewed."
+    assert vault.mask(scope, header) == header
+    source = header + "\nCustomer name: Ledger\nClient name: Tax"
+    masked = vault.mask(scope, source)
+    assert "Tax" not in masked and "Ledger" not in masked
     assert vault.restore(scope, masked) == source
