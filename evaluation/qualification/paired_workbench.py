@@ -2,6 +2,7 @@
 
 import argparse
 from contextlib import closing
+from hashlib import sha256
 import json
 import os
 import secrets
@@ -37,7 +38,19 @@ def run(root, workbench, node):
     state_key = root / "state.key"
     with os.fdopen(os.open(state_key, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as key:
         key.write(secrets.token_hex(32) + "\n")
-    keys = {role: secrets.token_hex(24) for role in ("analyst", "manager")}
+    keys = {role: secrets.token_hex(32) for role in ("analyst", "manager")}
+    people = {"analyst": "fixture-analyst", "manager": "fixture-manager"}
+    roster = root / "approvals.json"
+
+    def write_roster():
+        updated = root / "approvals.next.json"
+        entries = [{"identity": people[role], "role": role, "sha256": sha256(key.encode()).hexdigest()}
+                   for role, key in keys.items()]
+        with os.fdopen(os.open(updated, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as handle:
+            json.dump(entries, handle)
+        updated.replace(roster)
+
+    write_roster()
     port = unused_port()
     workbench_url = f"http://127.0.0.1:{port}"
     commands = [node, str(workbench / "node_modules/next/dist/bin/next"), "start",
@@ -48,7 +61,7 @@ def run(root, workbench, node):
         env.update(
             NODE_ENV="production", NEXT_TELEMETRY_DISABLED="1", KAVACH_WORKBENCH_PROFILE="air-gapped",
             KAVACH_WORKBENCH_STATE_DIR=str(state), KAVACH_WORKBENCH_STATE_KEY_FILE=str(state_key),
-            KAVACH_ANALYST_KEY=keys["analyst"], KAVACH_MANAGER_KEY=keys["manager"],
+            KAVACH_WORKBENCH_APPROVERS_FILE=str(roster),
             KAVACH_GATEWAY_ADVISER_TOKEN_FILE=str(token), KAVACH_ADVISER_MODE="local-structured",
             KAVACH_CODEX_DEMO="true", KAVACH_ZDR_APPROVED="true",
             KAVACH_ZDR_CHAT_URL=external.url + "/v1/chat/completions",
@@ -73,9 +86,14 @@ def run(root, workbench, node):
                     matter = result["matterId"]
                     assert approval(client, matter, "manager").status_code == 409
                     assert approval(client, matter, "analyst", "analyst-demo").status_code == 403
+                    assert approval(client, matter, "analyst", keys["manager"]).status_code == 403
                     analyst = approval(client, matter, "analyst")
                     assert analyst.is_success
                     assert analyst.json()["certificate"] is None
+                    revoked_key = keys["analyst"]
+                    keys["analyst"] = secrets.token_hex(32)
+                    write_roster()
+                    assert approval(client, matter, "analyst", revoked_key).status_code == 403
                 with service(commands, workbench, env, workbench_url, "/", root / "workbench.log"):
                     with httpx.Client(base_url=workbench_url, trust_env=False) as other_client:
                         assert approval(other_client, matter, "manager").status_code == 404
@@ -83,6 +101,7 @@ def run(root, workbench, node):
                     assert manager.status_code == 200
                     record = manager.json()
                     assert [item["role"] for item in record["approvals"]] == ["analyst", "manager"]
+                    assert [item["identity"] for item in record["approvals"]] == list(people.values())
                     assert approval(client, matter, "manager").json() == record
                     assert len(record["certificate"]["sha256"]) == 64
             assert len(local.requests) == 1 and not external.requests
@@ -93,14 +112,18 @@ def run(root, workbench, node):
             assert all(set(row) == {"id", "status", "unit"} and row["id"] == f"E{index}"
                        for index, row in enumerate(projection["evidence"], 1))
             assert b"tender8412@example.invalid" not in local.requests[0]["body"]
-        env["KAVACH_ADVISER_MODE"] = "synthetic-external"
         with service(commands, workbench, env, workbench_url, "/", root / "workbench.log"), \
                 httpx.Client(base_url=workbench_url, trust_env=False, timeout=30) as client:
             result, outage = verify_file_8412(client, "CLOUD_ALLOWED")
-            assert result["adviser"]["state"] == "disabled"
+            assert result["adviser"]["state"] == "unavailable"
             assert {name: row.get("computed") for name, row in outage.items()} == {
                 name: row.get("computed") for name, row in initial.items()
             }
+        env["KAVACH_ADVISER_MODE"] = "synthetic-external"
+        with service(commands, workbench, env, workbench_url, "/", root / "workbench.log"), \
+                httpx.Client(base_url=workbench_url, trust_env=False, timeout=30) as client:
+            result, _ = verify_file_8412(client, "CLOUD_ALLOWED")
+            assert result["adviser"]["state"] == "disabled"
         assert len(local.requests) == 1 and not external.requests
     database = (state / "matters.sqlite").read_bytes()
     assert all(value not in database for value in (b"File #8,412", b"tender8412@example.invalid",
@@ -110,6 +133,7 @@ def run(root, workbench, node):
         "scoped_advisory_requests": 1, "external_requests": 0, "persisted_approval": True,
         "duplicate_approval_same_fingerprint": True, "different_session_denied": True,
         "state_ciphertext": True, "outage_preserved_verification": True,
+        "named_approvers_and_revocation": True, "synthetic_external_disabled": True,
     }
 
 

@@ -6,7 +6,7 @@ import unicodedata
 from .errors import GatewayError
 
 
-PACK_VERSIONS = {"common": 1, "india-financial": 1, "healthcare": 1, "employee": 1}
+PACK_VERSIONS = {"common": 1, "india-financial": 1, "healthcare": 2, "employee": 2}
 MAX_PROTECTED_VALUES = 256
 MAX_PROTECTED_SPANS = 32_768
 
@@ -15,8 +15,15 @@ _LABELS = {
         "lab record code", "laboratory record code", "प्रयोगशाला रिकॉर्ड कोड", "लैब रिकॉर्ड कोड", "lab record कोड",
     ),
     "member_id": ("member id", "member identification number", "सदस्य आईडी", "member आईडी"),
+    "patient_id": ("patient id", "patient identification number", "मरीज़ आईडी", "रोगी आईडी", "patient आईडी"),
+    "medical_record_number": (
+        "medical record number", "mrn", "चिकित्सा रिकॉर्ड संख्या", "मेडिकल रिकॉर्ड नंबर", "medical record नंबर",
+    ),
+    "health_claim_id": ("health insurance claim id", "स्वास्थ्य बीमा दावा आईडी", "health claim आईडी"),
     "employee_id": ("employee id", "employee identification number", "कर्मचारी आईडी", "employee आईडी"),
     "payroll_id": ("payroll id", "payroll identification number", "वेतन आईडी", "पेरोल आईडी", "payroll आईडी"),
+    "employee_pension_id": ("universal account number", "uan", "यूनिवर्सल अकाउंट नंबर", "uan नंबर"),
+    "employee_insurance_id": ("esic insurance number", "ईएसआईसी बीमा संख्या", "esic बीमा नंबर"),
 }
 _FIELDS = {label: field for field, labels in _LABELS.items() for label in labels}
 _SEPARATORS = re.compile(r"[ \t_-]+")

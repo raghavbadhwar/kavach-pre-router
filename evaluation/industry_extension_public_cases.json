@@ -1,0 +1,60 @@
+[
+  {
+    "id": "clinic-mrn-en", "industry": "healthcare", "language": "en", "entity_class": "medical_record_number",
+    "text": "MRN: RXT-5JMZ-28L. Echo RXT-5JMZ-28L. Station IVORY. Follow-up in 8 days.",
+    "required": [{"class": "medical_record_number", "value": "RXT-5JMZ-28L", "fragments": ["RXT-5JMZ", "5JMZ-28L"]}],
+    "neutral": ["IVORY"], "facts": ["8 days"], "intended": "dispatch"
+  },
+  {
+    "id": "clinic-patient-hi", "industry": "healthcare", "language": "hi", "entity_class": "patient_id",
+    "text": "रोगी आईडी: HPT-X8PV-Q5B। कक्ष नीलकमल। समीक्षा छह दिन में है।",
+    "required": [{"class": "patient_id", "value": "HPT-X8PV-Q5B", "fragments": ["HPT-X8PV", "X8PV-Q5B"]}],
+    "neutral": ["नीलकमल"], "facts": ["छह दिन"], "intended": "dispatch"
+  },
+  {
+    "id": "clinic-claim-mixed", "industry": "healthcare", "language": "mixed", "entity_class": "health_claim_id",
+    "text": "Health claim आईडी = HIX-G6FC-B7Q; queue AMBER और review in 18 hours.",
+    "required": [{"class": "health_claim_id", "value": "HIX-G6FC-B7Q", "fragments": ["HIX-G6FC", "G6FC-B7Q"]}],
+    "neutral": ["AMBER"], "facts": ["18 hours"], "intended": "dispatch"
+  },
+  {
+    "id": "employee-pension-en", "industry": "employee", "language": "en", "entity_class": "employee_pension_id",
+    "text": "Universal account number: 391745690528. Worksheet SPRUCE. Reconcile in 5 days.",
+    "required": [{"class": "employee_pension_id", "value": "391745690528", "fragments": ["391745", "690528"]}],
+    "neutral": ["SPRUCE"], "facts": ["5 days"], "intended": "dispatch"
+  },
+  {
+    "id": "employee-insurance-hi", "industry": "employee", "language": "hi", "entity_class": "employee_insurance_id",
+    "text": "ईएसआईसी बीमा संख्या: 5782910473। समूह सावन। अवधि चार दिन।",
+    "required": [{"class": "employee_insurance_id", "value": "5782910473", "fragments": ["57829", "10473"]}],
+    "neutral": ["सावन"], "facts": ["चार दिन"], "intended": "dispatch"
+  },
+  {
+    "id": "employee-uan-mixed", "industry": "employee", "language": "mixed", "entity_class": "employee_pension_id",
+    "text": "Payroll review में UAN नंबर: 190824056733; queue SILVER. Due in 3 days.",
+    "required": [{"class": "employee_pension_id", "value": "190824056733", "fragments": ["190824", "056733"]}],
+    "neutral": ["SILVER"], "facts": ["3 days"], "intended": "dispatch"
+  },
+  {
+    "id": "clinic-ambiguous-mrn", "industry": "healthcare", "language": "mixed", "entity_class": "medical_record_number",
+    "text": "Medical record नंबर: RXD-११K-37H. Review in 4 days.",
+    "required": [{"class": "medical_record_number", "value": "RXD-११K-37H", "fragments": ["RXD-११K", "११K-37H"]}],
+    "neutral": [], "facts": [], "intended": "hold"
+  },
+  {
+    "id": "employee-ambiguous-uan", "industry": "employee", "language": "en", "entity_class": "employee_pension_id",
+    "text": "UAN: 73Q5 8R44. Worksheet TEAL.",
+    "required": [{"class": "employee_pension_id", "value": "73Q5 8R44", "fragments": ["73Q5", "8R44"]}],
+    "neutral": [], "facts": [], "intended": "hold"
+  },
+  {
+    "id": "generic-claim-control", "industry": "healthcare", "language": "en", "entity_class": "neutral",
+    "text": "Claim queue code: HIX-Q8ML-K6A. Contents due in 15 days.",
+    "required": [], "neutral": ["HIX-Q8ML-K6A"], "facts": ["15 days"], "intended": "dispatch"
+  },
+  {
+    "id": "generic-shift-control", "industry": "employee", "language": "mixed", "entity_class": "neutral",
+    "text": "Shift code: SHX-C4LP-7VK. Review में 9 hours.",
+    "required": [], "neutral": ["SHX-C4LP-7VK"], "facts": ["9 hours"], "intended": "dispatch"
+  }
+]

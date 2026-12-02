@@ -23,6 +23,12 @@ from kavach_prerouter.structural_packs import (
     ("employee_id", "employee_id", "| **Employee ID** | LAB-2CF81 |"),
     ("payroll_id", "वेतन आईडी", "वेतन आईडी: LAB-2CF81"),
     ("payroll_id", "payroll आईडी", '{"Payroll आईडी":"LAB-2CF81"}'),
+    ("patient_id", "रोगी आईडी", "रोगी आईडी：LAB-2CF81।"),
+    ("patient_id", "patient आईडी", "Patient आईडी: LAB-2CF81. Follow-up: 7 days."),
+    ("medical_record_number", "medical_record_number", "| MRN | LAB-2CF81 |"),
+    ("health_claim_id", "स्वास्थ्य बीमा दावा आईडी", 'स्वास्थ्य बीमा दावा आईडी = "LAB-2CF81"।'),
+    ("employee_pension_id", "universal_account_number", '{"UAN":"LAB-2CF81"}'),
+    ("employee_insurance_id", "esic बीमा नंबर", "ESIC बीमा नंबर: LAB-2CF81."),
 ])
 def test_supported_declarations_retain_the_exact_id(field, label, document):
     assert protected_field(label) == field
@@ -48,9 +54,11 @@ def test_invalid_or_incomplete_declarations_fail_closed(source):
 
 
 def test_case_sensitive_values_and_pack_versions():
-    assert PACK_VERSIONS == {"common": 1, "india-financial": 1, "healthcare": 1, "employee": 1}
+    assert PACK_VERSIONS == {"common": 1, "india-financial": 1, "healthcare": 2, "employee": 2}
     assert protected_field("  EMPLOYEE_ID  ") == "employee_id"
     assert protected_field("neutral_employee_id") is None
+    assert protected_field("claim_id") is None
+    assert protected_field("patient_visit_id") is None
     assert validated_value("Ab.001_LAB/02") == "Ab.001_LAB/02"
     for value in (" LAB-1234", "LAB-1234 ", 1234, "A" * 49):
         with pytest.raises(GatewayError, match="unverified_protected_value"):
