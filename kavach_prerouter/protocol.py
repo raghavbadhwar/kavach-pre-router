@@ -49,6 +49,13 @@ def _symbol(value, transform, pattern=_SYMBOL):
     return value
 
 
+def _file_reference(value, resolve_file):
+    if not isinstance(value, str) or not _SYMBOL.fullmatch(value):
+        raise _invalid()
+    # The resolver authorizes the local handle and substitutes the provider's reference.
+    return resolve_file(value)
+
+
 def _array(value, *, nonempty=True):
     if not isinstance(value, list) or (nonempty and not value):
         raise _invalid()
@@ -140,13 +147,11 @@ def _content(value, role, transform, resolve_file, *, responses=False):
         elif role == "user" and kind == ("input_file" if responses else "file"):
             if responses:
                 _shape(part, ("type", "file_id"))
-                file_id = _symbol(part["file_id"], transform)
-                parts.append({"type": kind, "file_id": resolve_file(file_id)})
+                parts.append({"type": kind, "file_id": _file_reference(part["file_id"], resolve_file)})
             else:
                 _shape(part, ("type", "file"))
                 file_data = _shape(part["file"], ("file_id",))
-                file_id = _symbol(file_data["file_id"], transform)
-                parts.append({"type": kind, "file": {"file_id": resolve_file(file_id)}})
+                parts.append({"type": kind, "file": {"file_id": _file_reference(file_data["file_id"], resolve_file)}})
         else:
             raise _invalid()
     return parts

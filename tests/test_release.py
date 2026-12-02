@@ -18,7 +18,7 @@ from pydantic import BaseModel
 
 from evaluation.harness import CONTROL, TENDER, VALUES, gateway, require_protected, sdk
 from evaluation.synthetic_provider import fixture_provider, json_bytes
-from kavach_prerouter.security import Scope, issue_token
+from kavach_prerouter.security import Scope, Vault, issue_token
 
 TOKENS = re.compile(rb"<KAVACH_[0-9a-f]{32}>")
 A = Scope("tenant-a", "matter-8412", "shared-conversation")
@@ -334,6 +334,28 @@ def test_file_lifecycle_and_provider_bytes(servers, suffix):
     with sdk(url, issue_token(key, B)) as outsider, pytest.raises(openai.NotFoundError):
         outsider.files.content(uploaded.id)
     assert (len(local.requests), len(external.requests)) == (2, 0)
+
+
+def test_scoped_file_handle_can_contain_a_card_shaped_suffix(servers, tmp_path):
+    url, key, local, external = servers
+    handle = "file_5d34ea01b06029e2e4b8067137411634"
+    upstream = "file-provider-fixture"
+    source = "Fictional reference content."
+    local.files[upstream] = source.encode()
+    storage_key = bytes.fromhex((tmp_path / "storage.key").read_text().strip())
+    vault = Vault(tmp_path / "vault.db", storage_key)
+    vault.put_file(A, {"upstream_id": upstream}, identifier=handle)
+    messages = [{"role": "user", "content": [{"type": "file", "file": {"file_id": handle}}]}]
+
+    with sdk(url, issue_token(key, B)) as outsider, pytest.raises(openai.NotFoundError):
+        outsider.chat.completions.create(model="kavach-echo", messages=messages)
+    assert not local.requests
+    with sdk(url, issue_token(key, A)) as owner:
+        reply = owner.chat.completions.create(model="kavach-echo", messages=messages)
+    assert reply.choices[0].message.content == source
+    raw = capture(local)
+    assert upstream.encode() in raw and handle.encode() not in raw
+    assert not external.requests
 
 
 def test_unsupported_request_never_dispatches(servers):
