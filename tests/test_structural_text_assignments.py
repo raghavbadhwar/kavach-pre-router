@@ -2,7 +2,7 @@ import pytest
 
 from kavach_prerouter.errors import GatewayError
 from kavach_prerouter.security import TOKEN, Scope, Vault
-from kavach_prerouter.structural_packs import protected_field, required_values, validated_value
+from kavach_prerouter.structural_packs import calendar_spans, protected_field, required_values, validated_value
 
 
 @pytest.mark.parametrize(("text", "values"), [
@@ -23,6 +23,18 @@ from kavach_prerouter.structural_packs import protected_field, required_values, 
     ('| **Employee ID** | "HR-3201" |', {"HR-3201"}),
     ("Bank account number: 000193847562.", {"000193847562"}),
     ("कर्मचारी आईडी : ID-20365।", {"ID-20365"}),
+    ('On the transfer, the beneficiary was entered as "Avenne Dirrow". Leave the rate unchanged.', {"Avenne Dirrow"}),
+    ("Account signatory\r\n\tEvanne Slatewing\r\nBatch: QTEST-5364", {"Evanne Slatewing"}),
+    ("Applicant recorded as → Liora Zepham. The interview went well.", {"Liora Zepham"}),
+    ("The patient shown as [नरिलो सेवान] / Check again in two days.", {"नरिलो सेवान"}),
+    ("The client goes by Jessa Colven on the file. Review reference TSK-8841.", {"Jessa Colven"}),
+    ("The patient uses the name Perren Dovens when calling.", {"Perren Dovens"}),
+    ("राशि पाने वाला व्यक्ति — धिरव नवेल\nसमीक्षा नोट तैयार है।", {"धिरव नवेल"}),
+    ("खाते के धारक = Selva Jarwell | नई प्रति भेजी गई।", {"Selva Jarwell"}),
+    ("पर्ची में मरीज़ का नाम «लिरिव सोमात» दर्ज है।", {"लिरिव सोमात"}),
+    ("स्टाफ सदस्य का नाम : निविर केलात\nशिफ्ट कल शुरू होगी।", {"निविर केलात"}),
+    ("कार्डधारक इस बातचीत में आलेव विरुद नाम इस्तेमाल करते हैं।", {"आलेव विरुद"}),
+    ("कर्मचारी ने अपना प्रचलित नाम सोविर मलान बताया।", {"सोविर मलान"}),
 ])
 def test_explicit_assignments_capture_complete_raw_values(text, values):
     assert required_values(text) == values
@@ -40,6 +52,10 @@ def test_explicit_assignments_capture_complete_raw_values(text, values):
     'Person alias is "Harborfen.',
     "Person alias is Blue Willow.",
     "Patient name is I. Reedfen.",
+    "Applicant recorded as ->",
+    "The patient shown as [नरिलो सेवान.",
+    'The beneficiary was entered as "Avenne Dirrow"tail.',
+    "The client goes by Jessa Colven sometimes.",
 ])
 def test_explicit_ambiguous_assignments_fail_closed(text):
     with pytest.raises(GatewayError, match="unverified_protected_value"):
@@ -55,6 +71,12 @@ def test_explicit_ambiguous_assignments_fail_closed(text):
     "PAYROLL-651 फ़ाइल स्थानांतरण का टिकट है।",
     "An internal shell uses the alias xref in diagnostics.",
     "Isha Redgrove arrived for a meeting.",
+    "An account signatory can confirm the appointment.",
+    "Payroll contact\n  Batch: TSK-8841",
+    "The beneficiary is required to keep the new account.",
+    "Our helpdesk uses the name DeskBridge in its training materials.",
+    "The patient uses the name field for account verification.",
+    "The client goes by the standard enrollment procedure.",
 ])
 def test_operational_controls_do_not_create_assignments(text):
     assert required_values(text) == frozenset()
@@ -67,6 +89,28 @@ def test_new_typed_fields_preserve_exact_values_and_reject_invalid_shapes():
     assert validated_value("TAX-WAVE-86013", taxpayer) == "TAX-WAVE-86013"
     with pytest.raises(GatewayError, match="unverified_protected_value"):
         validated_value("NAME-ONLY", taxpayer)
+
+
+@pytest.mark.parametrize(("text", "expected"), [
+    ("The interview was moved to Wednesday.", {"Wednesday"}),
+    ("The meeting has been postponed until Wednesday. Call again later.", {"Wednesday"}),
+    ("Reporting month is Wednesday.", set()),
+    ("Applicant name: Wednesday.", set()),
+    ("The visit moved to Wednesday's office.", set()),
+])
+def test_weekday_exclusion_requires_an_explicit_scheduling_clause(text, expected):
+    assert {text[start:end] for start, end in calendar_spans(text)} == expected
+
+
+def test_explicit_role_name_is_reversible_and_scheduled_weekday_retained(tmp_path):
+    vault = Vault(tmp_path / "calendar.sqlite", b"W" * 32)
+    scope = Scope("fictional", "calendar", "session")
+    public = " The interview was moved to Wednesday."
+    source = "Applicant recorded as -> Liora Zepham." + public
+    protected = vault.mask(scope, source)
+    assert protected.endswith(public) and "Liora" not in protected and "Zepham" not in protected
+    assert vault.restore(scope, protected) == source
+    assert "Wednesday" not in vault.mask(scope, "Applicant name: Wednesday.")
 
 
 def test_bound_assignments_repeat_and_roundtrip_without_masking_task_facts(tmp_path):

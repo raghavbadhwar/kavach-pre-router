@@ -7,7 +7,7 @@ from . import protocol
 from .errors import GatewayError
 from .policy import ReviewRequired
 from .review import Wire, json_bytes
-from .security import TOKEN, TOKEN_PREFIX, _protection_ranges
+from .protection import TOKEN, TOKEN_PREFIX, analyze_text
 
 
 _INSTRUCTIONS = {
@@ -58,7 +58,7 @@ def task_text(text, scope, vault, policy):
     projection = policy.project(text, scope.domain, scope.task)
     fields = json.loads(projection)
     fields.pop("reference", None)
-    if any(_protection_ranges(str(value)) for value in fields.values()):
+    if any(analyze_text(str(value)).ranges for value in fields.values()):
         raise ReviewRequired
     return projection
 

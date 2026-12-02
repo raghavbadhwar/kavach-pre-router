@@ -61,9 +61,12 @@ class ScopedTestVault:
     def __init__(self):
         self.files = {}
 
-    def mask(self, scope, value, *, required_values=()):
-        assert not required_values
-        return value.replace(IDENTIFIER, TOKEN)
+    def apply_plan(self, scope, plan):
+        def replace(value, _is_name):
+            assert value == IDENTIFIER
+            return TOKEN
+
+        return plan.render(replace)
 
     def put_file(self, scope, record, *, protected_text=None):
         self.files[scope, "file-kavach"] = record

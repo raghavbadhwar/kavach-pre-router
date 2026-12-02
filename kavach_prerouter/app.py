@@ -11,23 +11,23 @@ from starlette.datastructures import MutableHeaders
 from starlette.responses import JSONResponse, StreamingResponse
 from starlette.types import ASGIApp, Receive, Scope as ASGIScope, Send
 
-from . import documents, protocol, qualification, structural_packs, verified_stream
+from . import documents, protocol, qualification, verified_stream
 from .admission import Admission, AdmissionMiddleware, SLOT_DIRECTORY_ENV
 from .adviser import advise
-from .dispatch_guard import check_declared_hold
 from .errors import GatewayError
 from .file_lifecycle import FileLifecycle, delete_derivative
 from .field_policy import FieldPolicy
+from .json_input import MAX_JSON_BYTES, strict_loads
 from .keywrap import open_storage_key
 from .task_result import projected_answer, verified_reply
 from .observability import audit_event, register_health
 from .policy import Policy, ReviewRequired
+from .protection import prepare_request
 from .review import ReviewQueue
 from .revocations import Revocations
-from .security import TOKEN_PREFIX, Sender, Vault, assert_active, authenticate, require_capability, require_hidden
+from .security import TOKEN_PREFIX, Sender, Vault, assert_active, authenticate, require_capability
 from .stream_resources import ProviderStreamingResponse, close_provider
 
-MAX_JSON_BYTES = 2_000_000
 SAFE_MODEL = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,100}\Z")
 JSON_ROUTES = ("/v1/chat/completions", "/v1/responses", "/v1/embeddings")
 
@@ -45,19 +45,6 @@ def read_key(option: str) -> bytes:
         raise RuntimeError(f"Configure {option} as a private 32-byte hex key file.") from None
 
 
-def unique_object(pairs):
-    obj = {}
-    for key, value in pairs:
-        if key in obj:
-            raise ValueError("Duplicate JSON key")
-        obj[key] = value
-    return obj
-
-
-def reject_constant(_):
-    raise ValueError("Invalid JSON constant")
-
-
 async def read_json(request: Request) -> dict:
     if request.headers.get("content-type", "").split(";", 1)[0].strip().lower() != "application/json":
         raise GatewayError(415, "expected_json")
@@ -67,46 +54,12 @@ async def read_json(request: Request) -> dict:
             raise GatewayError(413, "request_too_large")
         data.extend(chunk)
     try:
-        value = json.loads(data.decode("utf-8"), object_pairs_hook=unique_object,
-                           parse_constant=reject_constant)
+        value = strict_loads(data.decode("utf-8"))
         if not isinstance(value, dict):
             raise ValueError
         return value
     except (ValueError, RecursionError):
         raise GatewayError(400, "invalid_json") from None
-
-
-def required_request_values(data, field_for=structural_packs.protected_field):
-    """Collect explicit industry IDs across data before any provider field is built."""
-    values = set()
-
-    def visit(node, depth):
-        if depth > 64:
-            raise GatewayError(400, "invalid_request")
-        if isinstance(node, dict):
-            for label, value in node.items():
-                if kind := field_for(label):
-                    values.add(structural_packs.validated_value(value, kind))
-                else:
-                    visit(value, depth + 1)
-        elif isinstance(node, list):
-            for item in node:
-                visit(item, depth + 1)
-        elif isinstance(node, str):
-            if node.lstrip().startswith(("{", "[")):
-                try:
-                    parsed = json.loads(node, object_pairs_hook=unique_object, parse_constant=reject_constant)
-                except (ValueError, RecursionError):
-                    pass
-                else:
-                    visit(parsed, depth + 1)
-                    return
-            values.update(structural_packs.required_values(node))
-            check_declared_hold(node)
-
-    for field in ("messages", "input", "instructions"):
-        visit(data.get(field), 0)
-    return frozenset(values)
 
 
 def safe_json(response) -> dict:
@@ -366,15 +319,10 @@ def create_app() -> FastAPI:
         return operation, source, None
 
     def prepare_structural_request(scope, path, payload):
-        field_policy.check_request(payload)
-        protected = required_request_values(payload, field_policy.field)
-        outbound = protocol.prepare(
-            path, payload, lambda text: vault.mask(scope, text, required_values=protected, action=field_policy.action),
+        return prepare_request(
+            path, payload, field_policy, lambda plan: vault.apply_plan(scope, plan, action=field_policy.action),
             lambda file_id: documents.resolve_file(scope, file_id, vault),
         )
-        if protected:
-            require_hidden(json.dumps(outbound, ensure_ascii=False), protected)
-        return outbound
 
     async def model_request(request: Request):
         scope = scope_for(request)

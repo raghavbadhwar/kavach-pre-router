@@ -6,7 +6,7 @@ import unicodedata
 from .errors import GatewayError
 
 
-PACK_VERSIONS = {"common": 3, "india-financial": 3, "healthcare": 4, "employee": 4}
+PACK_VERSIONS = {"common": 4, "india-financial": 4, "healthcare": 5, "employee": 5}
 MAX_PROTECTED_VALUES = 256
 MAX_PROTECTED_SPANS = 32_768
 
@@ -28,9 +28,13 @@ _LABELS = {
     "payroll_id": ("payroll id", "payroll identification number", "वेतन आईडी", "पेरोल आईडी", "payroll आईडी"),
     "employee_pension_id": ("universal account number", "uan", "यूनिवर्सल अकाउंट नंबर", "uan नंबर"),
     "employee_insurance_id": ("esic insurance number", "ईएसआईसी बीमा संख्या", "esic बीमा नंबर"),
-    "patient_name": ("patient name", "रोगी का नाम", "patient का नाम"),
-    "employee_name": ("employee name", "कर्मचारी का नाम", "employee का नाम"),
-    "account_holder_name": ("account holder name", "खाताधारक का नाम", "account holder का नाम"),
+    "patient_name": ("patient name", "रोगी का नाम", "मरीज का नाम", "मरीज़ का नाम", "patient का नाम"),
+    "employee_name": ("employee name", "staff member name", "कर्मचारी का नाम", "स्टाफ सदस्य का नाम", "employee का नाम"),
+    "account_holder_name": ("account holder name", "खाताधारक का नाम", "खाते के धारक", "account holder का नाम"),
+    "account_signatory_name": ("account signatory name", "खाते के हस्ताक्षरकर्ता का नाम"),
+    "applicant_name": ("applicant name", "आवेदक का नाम"),
+    "beneficiary_name": ("beneficiary name", "लाभार्थी का नाम"),
+    "transfer_recipient_name": ("transfer recipient name", "राशि पाने वाला व्यक्ति"),
     "taxpayer_name": ("taxpayer name", "करदाता का नाम"),
     "person_alias": ("person alias", "patient alias", "employee alias", "व्यक्ति का उपनाम", "रोगी का उपनाम"),
     "patient_address": ("patient address", "रोगी का पता", "patient का पता"),
@@ -43,30 +47,40 @@ _LABEL = "(?P<label>" + "|".join(
     r"[ \t_-]+".join(map(re.escape, name.split())) for name in sorted(_FIELDS, key=len, reverse=True)
 ) + ")"
 _MARKUP = r"(?:\*\*|__|[\"'`”’»])?"
-_DECLARATION = re.compile(
-    rf"(?:(?P<table>^[ \t]*\|[ \t]*(?:\*\*|__)?)|(?<![\w\u0900-\u097f-]))"
-    rf"{_LABEL}{_MARKUP}[ \t]*(?(table)\||[:=：][ \t]*(?:\*\*|__)?)"
-    r"[ \t]*",
-    re.IGNORECASE | re.MULTILINE,
-)
 _FIELD_BOUNDARY = r"(?<![\w\u0900-\u097f-])"
-_ENGLISH_ASSIGNMENT = re.compile(
-    rf"{_FIELD_BOUNDARY}{_LABEL}"
+_ASCRIPTION = r"(?:(?:is|was)[ \t]+)?(?:listed|recorded|entered|shown)[ \t]+as"
+_TRANSFER_ARROW = r"(?:(?:->|→)[ \t]*)?"
+_ENGLISH_VALUE_MARKER = (
     r"(?:[ \t]+(?:on|in)[ \t]+(?:the|this|that|a|an)(?:[ \t]+[a-z][a-z-]{0,31}){1,5}?)?"
-    r"[ \t]+is(?=[ \t\r\n]|$)[ \t]*",
-    re.IGNORECASE,
+    rf"[ \t]+(?:{_ASCRIPTION}|is)(?=[ \t\r\n]|$)[ \t]*{_TRANSFER_ARROW}"
 )
 _SENTENCE_END = r"(?=[ \t]*(?:[.,;!?।|\r\n]|$))"
-_HINDI_VALUE = (r"[ \t]+(?P<value>(?![ \t:=：]|\bis\b)[^;!?।|\r\n]{1,164}?)[ \t]+"
+_HINDI_VALUE = (r"[ \t]+(?P<value>(?![ \t:=：–—]|\bis\b)[^;!?।|\r\n]{1,164}?)[ \t]+"
                 rf"(?:दर्ज[ \t]+)?है{_SENTENCE_END}")
-_HINDI_ASSIGNMENT = re.compile(rf"{_FIELD_BOUNDARY}{_LABEL}{_HINDI_VALUE}", re.IGNORECASE)
+
+
+def _field_assignments(*, postposed: bool) -> re.Pattern:
+    postposed_value = f"|{_HINDI_VALUE}" if postposed else ""
+    return re.compile(
+        rf"(?:(?P<table>^[ \t]*\|[ \t]*(?:\*\*|__)?)|{_FIELD_BOUNDARY}){_LABEL}"
+        rf"(?(table){_MARKUP}[ \t]*\|[ \t]*|(?:"
+        rf"{_MARKUP}[ \t]*[:=：–—][ \t]*(?:\*\*|__)?[ \t]*"
+        rf"|(?P<english>{_ENGLISH_VALUE_MARKER}){postposed_value}))",
+        re.IGNORECASE | re.MULTILINE,
+    )
+
+
+_FIELD_ASSIGNMENTS = _field_assignments(postposed=False)
+_FIELD_ASSIGNMENTS_WITH_POSTPOSED = _field_assignments(postposed=True)
 _DIRECT_ACCOUNT = re.compile(
     rf"{_FIELD_BOUNDARY}bank[ \t]+account[ \t]+(?:number|no)[ \t]+"
     rf"(?P<value>[0-9][0-9 \t-]*?)(?:{_SENTENCE_END}|(?=[ \t]+(?:must|should|will|was)[ \t]+))",
     re.IGNORECASE,
 )
-_ENGLISH_PERSON = r"[A-Z][A-Za-z'’-]{1,39}(?:[ \t]+[A-Z][A-Za-z'’-]{1,39}){1,3}"
-_HINDI_PERSON = r"[\u0900-\u0963\u0972-\u097f]{2,40}[ \t]+[\u0900-\u0963\u0972-\u097f]{2,40}"
+_ENGLISH_WORD = r"[A-Z][A-Za-z'’-]{1,39}"
+_HINDI_WORD = r"[\u0900-\u0963\u0972-\u097f]{2,40}"
+_ENGLISH_PERSON = rf"{_ENGLISH_WORD}(?:[ \t]+{_ENGLISH_WORD}){{1,3}}"
+_HINDI_PERSON = rf"{_HINDI_WORD}[ \t]+{_HINDI_WORD}"
 _ENGLISH_ALIAS_RELATION = re.compile(
     rf"(?:{_FIELD_BOUNDARY}(?P<english>{_ENGLISH_PERSON})"
     rf"|(?:^|[.,;!?।\r\n])[ \t]*(?P<hindi>{_HINDI_PERSON}))"
@@ -75,6 +89,27 @@ _ENGLISH_ALIAS_RELATION = re.compile(
 _HINDI_ALIAS_RELATION = re.compile(
     rf"(?:{_FIELD_BOUNDARY}(?P<person>{_ENGLISH_PERSON})[ \t]+|{_FIELD_BOUNDARY})"
     rf"(?:का|उसका|उनका)[ \t]+(?:alias|उपनाम){_HINDI_VALUE}",
+)
+_ROLE_ASSIGNMENT = re.compile(
+    rf"{_FIELD_BOUNDARY}(?:"
+    rf"(?:beneficiary|account[ \t]+signatory|applicant|patient)[ \t]+{_ASCRIPTION}"
+    r"|(?:patient|client|cardholder|employee)[ \t]+(?:"
+    r"uses[ \t]+the[ \t]+name(?![ \t]+(?:field|column|box|attribute|property)s?\b)"
+    r"|goes[ \t]+by(?![ \t]+(?:the|a|an)[ \t]+))"
+    rf")(?=[ \t\r\n]|$)[ \t]*{_TRANSFER_ARROW}"
+    r"|^[ \t]*account[ \t]+signatory[ \t]*\r?\n[ \t]+",
+    re.IGNORECASE | re.MULTILINE,
+)
+_ROLE_NAME = re.compile(
+    rf"(?:{_ENGLISH_WORD}(?:[ \t]+{_ENGLISH_WORD}){{0,3}}|{_HINDI_WORD}(?:[ \t]+{_HINDI_WORD}){{0,3}})"
+    rf"(?:{_SENTENCE_END}|(?=[ \t]+(?:on[ \t]+(?:this|the)[ \t]+file|when[ \t]+calling)\b))"
+)
+_HINDI_ROLE_ALIAS = re.compile(
+    rf"{_FIELD_BOUNDARY}(?:"
+    r"कार्डधारक[ \t]+(?:इस[ \t]+बातचीत[ \t]+में[ \t]+)?"
+    rf"(?P<used>{_HINDI_PERSON})[ \t]+नाम[ \t]+इस्तेमाल[ \t]+करते[ \t]+हैं"
+    r"|कर्मचारी[ \t]+ने[ \t]+अपना[ \t]+प्रचलित[ \t]+नाम[ \t]+"
+    rf"(?P<reported>{_HINDI_PERSON})[ \t]+बताया){_SENTENCE_END}"
 )
 _BARE_ALIAS = re.compile(
     r"[^\W\d_](?:[^\W\d_]|['’-]|[\u0300-\u036f\u0900-\u0963\u0972-\u097f]){1,79}"
@@ -110,11 +145,21 @@ _PRIVATE_CALENDAR = re.compile(
     r"owner|client|customer|borrower|claimant|beneficiary|account[ \t]+holder)\b",
     re.IGNORECASE,
 )
+_WEEKDAY_SCHEDULE = re.compile(
+    r"\b(?:interview|appointment|consultation|check-in|follow-up|meeting|visit)[ \t]+"
+    r"(?:(?:is|was|has[ \t]+been)[ \t]+)?(?:moved|rescheduled|postponed|shifted|set)[ \t]+"
+    r"(?:to|for|until)[ \t]+(?P<day>Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)"
+    rf"{_SENTENCE_END}",
+    re.IGNORECASE,
+)
 
 
-def calendar_month_spans(text: str) -> set[tuple[int, int]]:
-    return {match.span("month") for match in _MONTH_FIELD.finditer(text)
-            if not _PRIVATE_CALENDAR.search(match["label"] or "")}
+def calendar_spans(text: str) -> set[tuple[int, int]]:
+    """Return public calendar spans in explicit fields and scheduling clauses."""
+    months = {match.span("month") for match in _MONTH_FIELD.finditer(text)
+              if not _PRIVATE_CALENDAR.search(match["label"] or "")}
+    months.update(match.span("day") for match in _WEEKDAY_SCHEDULE.finditer(text))
+    return months
 
 
 def protected_field(label: str) -> str | None:
@@ -162,28 +207,26 @@ def required_values(text: str) -> frozenset[str]:
         if len(values) > MAX_PROTECTED_VALUES:
             raise GatewayError(422, "too_many_protected_values")
 
-    def field(label):
+    postposed = "है" in text
+    field_assignments = _FIELD_ASSIGNMENTS_WITH_POSTPOSED if postposed else _FIELD_ASSIGNMENTS
+    for label in field_assignments.finditer(text):
         kind = protected_field(label["label"])
         if kind is None:
             raise GatewayError(422, "unverified_protected_value")
-        return kind
-
-    for label in _DECLARATION.finditer(text):
-        kind = field(label)
-        keep(_assigned_value(text, label.end(), kind), kind)
-    for label in _ENGLISH_ASSIGNMENT.finditer(text):
-        if not _PROCESS_PREDICATE.match(text, label.end()):
-            kind = field(label)
-            keep(_assigned_value(text, label.end(), kind), kind)
-    if "है" in text:
-        for label in _HINDI_ASSIGNMENT.finditer(text):
-            kind = field(label)
+        if postposed and label["value"] is not None:
             keep(_postposed_value(label["value"], kind), kind)
-        if "उपनाम" in text or "alias" in text:
-            for relation in _HINDI_ALIAS_RELATION.finditer(text):
-                if relation["person"]:
-                    keep(relation["person"], "person_alias")
-                keep(_postposed_value(relation["value"], "person_alias"), "person_alias")
+        elif label["english"] is None or not _PROCESS_PREDICATE.match(text, label.end()):
+            keep(_assigned_value(text, label.end(), kind), kind)
+    for role in _ROLE_ASSIGNMENT.finditer(text):
+        keep(_role_name(text, role.end()), "person_alias")
+    if postposed and ("उपनाम" in text or "alias" in text):
+        for relation in _HINDI_ALIAS_RELATION.finditer(text):
+            if relation["person"]:
+                keep(relation["person"], "person_alias")
+            keep(_postposed_value(relation["value"], "person_alias"), "person_alias")
+    if "नाम" in text:
+        for relation in _HINDI_ROLE_ALIAS.finditer(text):
+            keep(relation["used"] or relation["reported"], "person_alias")
     for label in _DIRECT_ACCOUNT.finditer(text):
         keep(label["value"], "bank_account_number")
     if "uses" in text and ("alias" in text or "name" in text):
@@ -191,6 +234,16 @@ def required_values(text: str) -> frozenset[str]:
             keep(relation["english"] or relation["hindi"], "person_alias")
             keep(_assigned_value(text, relation.end(), "person_alias"), "person_alias")
     return frozenset(values)
+
+
+def _role_name(source: str, start: int) -> str:
+    """Read a role name with an explicit delimiter or a bounded name shape."""
+    opener = source[start:start + 1]
+    if closer := _QUOTES.get(opener, "]" if opener == "[" else None):
+        return _delimited_value(source, start, closer)
+    if match := _ROLE_NAME.match(source, start):
+        return match[0]
+    raise GatewayError(422, "unverified_protected_value")
 
 
 def _postposed_value(raw, kind):
@@ -208,10 +261,7 @@ def _postposed_value(raw, kind):
 def _assigned_value(source, start, kind):
     closer = _QUOTES.get(source[start:start + 1])
     if closer:
-        end = source.find(closer, start + 1)
-        if end < 0 or not _QUOTED_END.match(source, end + 1):
-            raise GatewayError(422, "unverified_protected_value")
-        return source[start + 1:end]
+        return _delimited_value(source, start, closer)
     if kind.endswith("_address"):
         raise GatewayError(422, "unverified_protected_value")
     if kind == "person_alias":
@@ -235,6 +285,13 @@ def _assigned_value(source, start, kind):
     if not _END.match(source, end):
         raise GatewayError(422, "unverified_protected_value")
     return source[start:end]
+
+
+def _delimited_value(source: str, start: int, closer: str) -> str:
+    end = source.find(closer, start + 1)
+    if end < 0 or not _QUOTED_END.match(source, end + 1):
+        raise GatewayError(422, "unverified_protected_value")
+    return source[start + 1:end]
 
 
 def exact_spans(text: str, values) -> list[tuple[int, int]]:

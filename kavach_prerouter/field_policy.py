@@ -9,19 +9,15 @@ from dataclasses import dataclass
 from hashlib import sha256
 from pathlib import Path
 
+from . import protocol
 from .errors import GatewayError
-from .structural_packs import protected_field
+from .json_input import MAX_JSON_BYTES, strict_loads
+from .protection import TOKEN_PREFIX, prepare_request
+from .structural_packs import PACK_VERSIONS, protected_field
 
 
 _TOOL_NAME = re.compile(r"[a-zA-Z0-9_-]{1,64}")
 _FIELD = re.compile(r"[a-z][a-z0-9_]{0,63}")
-
-
-def _unique(pairs):
-    result = dict(pairs)
-    if len(result) != len(pairs):
-        raise ValueError
-    return result
 
 
 @dataclass(frozen=True, slots=True)
@@ -44,7 +40,7 @@ class FieldPolicy:
                 raw = reader.read(16_385)
             if not 0 < len(raw) <= 16_384:
                 raise ValueError
-            data = json.loads(raw, object_pairs_hook=_unique)
+            data = strict_loads(raw)
             if (not isinstance(data, dict) or type(data.get("schema_version")) is not int
                     or data["schema_version"] != 1
                     or not data.keys() <= {"schema_version", "field_aliases", "allowed_tools", "action"}):
@@ -139,28 +135,57 @@ class FieldPolicy:
                 raise GatewayError(502, "tool_not_allowed")
 
 
+def preview(path, body, policy):
+    """Analyze a synthetic fixture without authenticating or opening attachments."""
+    values = {}
+    spans = 0
+    file_references = 0
+
+    def render(plan):
+        nonlocal spans
+        spans += len(plan.ranges)
+
+        def replacement(value, is_name):
+            index = values.setdefault(value, len(values))
+            if policy.action == "redact" or policy.action == "aliases" and not is_name:
+                return "[REDACTED]"
+            return f"{TOKEN_PREFIX}{index:032x}>"
+
+        return plan.render(replacement)
+
+    def resolve_file(file_id):
+        nonlocal file_references
+        file_references += 1
+        return file_id
+
+    prepare_request(path, body, policy, render, resolve_file)
+    return {"protected_values": len(values), "protected_spans": spans,
+            "file_references_unverified": file_references}
+
+
 def main():
     parser = argparse.ArgumentParser(description="Preview an offline policy against a fictional SDK request.")
     parser.add_argument("--policy", required=True)
     parser.add_argument("--synthetic-request", type=Path, required=True)
+    parser.add_argument("--endpoint", choices=[protocol.CHAT, protocol.RESPONSES, protocol.EMBEDDINGS])
     args = parser.parse_args()
-    from .app import required_request_values
-
-    policy = FieldPolicy.load(args.policy)
-    with args.synthetic_request.open("rb") as source:
-        raw = source.read(2_000_001)
-    if len(raw) > 2_000_000:
-        parser.error("Synthetic fixture exceeds the request limit.")
     try:
-        body = json.loads(raw, object_pairs_hook=_unique)
+        policy = FieldPolicy.load(args.policy)
+        with args.synthetic_request.open("rb") as source:
+            raw = source.read(MAX_JSON_BYTES + 1)
+        if len(raw) > MAX_JSON_BYTES:
+            parser.error("Synthetic fixture exceeds the request limit.")
+        body = strict_loads(raw.decode("utf-8"))
         if not isinstance(body, dict):
             raise ValueError
-        policy.check_request(body)
-        facts = required_request_values(body, policy.field)
-    except (ValueError, GatewayError, RecursionError):
-        parser.exit(1, "Policy rejected the fixture.\n")
-    print(json.dumps({"policy_version": policy.version, "action": policy.action,
-                      "protected_values": len(facts), "tool_policy_enabled": policy.tools is not None}))
+        path = args.endpoint or (protocol.CHAT if "messages" in body else protocol.RESPONSES)
+        report = preview(path, body, policy)
+    except GatewayError as error:
+        parser.exit(1, f"Policy rejected the fixture ({error.code}).\n")
+    except (OSError, ValueError, RecursionError):
+        parser.exit(1, "Could not read a valid synthetic JSON fixture.\n")
+    print(json.dumps({"policy_version": policy.version, "packs": PACK_VERSIONS, "action": policy.action,
+                      "tool_policy_enabled": policy.tools is not None, **report}))
 
 
 if __name__ == "__main__":

@@ -10,7 +10,9 @@ import pytest
 
 from evaluation.harness import create_keys, gateway
 from evaluation.synthetic_provider import fixture_provider
+from kavach_prerouter import protection, protocol, structural_packs
 from kavach_prerouter.errors import GatewayError
+from kavach_prerouter.field_policy import FieldPolicy, preview
 from kavach_prerouter.keywrap import open_storage_key
 from kavach_prerouter.security import Scope, issue_token
 
@@ -91,3 +93,85 @@ def test_aliases_keep_a_stable_synthetic_name_without_a_restore_mapping(tmp_path
     assert "Due in 3 days." in result and "<KAVACH_" not in result
     assert vault.mask(scope, raw, action="aliases") == result
     assert vault.restore(scope, result) == result and vault.verify() == 0
+
+
+def test_policy_preview_counts_the_same_spans_sent_on_wire(tmp_path):
+    rules = private(tmp_path / "rules.json", b'{"schema_version":1}')
+    content = 'Email: no-relay@example.invalid. Employee name: "युवंती मोरिल". Due in 6 days.'
+    body = {"model": "kavach-echo", "messages": [{"role": "user", "content": content}]}
+    fixture = tmp_path / "request.json"
+    fixture.write_text(json.dumps(body), encoding="utf-8")
+    command = [sys.executable, "-m", "kavach_prerouter.field_policy", "--policy", str(rules),
+               "--synthetic-request", str(fixture)]
+    completed = subprocess.run(command, check=True, capture_output=True, text=True)
+    report = json.loads(completed.stdout)
+    assert report["protected_values"] == report["protected_spans"] == 2
+    assert report["file_references_unverified"] == 0
+    assert "example.invalid" not in completed.stdout + completed.stderr
+    assert "युवंती" not in completed.stdout + completed.stderr
+
+    with fixture_provider() as provider, gateway(tmp_path, provider) as (url, key, _), httpx.Client(
+        base_url=url, trust_env=False,
+    ) as api:
+        auth = {"Authorization": "Bearer " + issue_token(key, Scope("tenant", "matter", "session"))}
+        response = api.post(protocol.CHAT, headers=auth, json=body)
+        assert response.is_success
+        assert response.json()["choices"][0]["message"]["content"] == content
+        sent = json.loads(provider.requests[-1]["body"])["messages"][0]["content"]
+        assert len(protection.TOKEN.findall(sent)) == report["protected_spans"]
+        assert "example.invalid" not in sent and "युवंती" not in sent
+        assert "Due in 6 days" in sent
+
+    body["messages"][0]["content"] = "QRY-TULIP could be a patient ID. Keep it out of external dispatch."
+    fixture.write_text(json.dumps(body), encoding="utf-8")
+    held = subprocess.run(command, capture_output=True, text=True)
+    assert held.returncode == 1 and "unverified_protected_value" in held.stderr
+    assert "QRY-TULIP" not in held.stdout + held.stderr
+
+
+def test_analysis_reuses_repeated_text_for_preview(monkeypatch):
+    pattern_calls, declaration_calls = [], []
+    detect = protection.detect_patterns_only
+    discover = structural_packs.required_values
+
+    def patterns(text):
+        pattern_calls.append(text)
+        return detect(text)
+
+    def declarations(text):
+        declaration_calls.append(text)
+        return discover(text)
+
+    monkeypatch.setattr(protection, "detect_patterns_only", patterns)
+    monkeypatch.setattr(structural_packs, "required_values", declarations)
+    message = "Email: reuse@example.invalid."
+    report = preview(protocol.EMBEDDINGS, {"model": "kavach-echo", "input": [message] * 24}, FieldPolicy.load(None))
+    assert report == {"protected_values": 1, "protected_spans": 1, "file_references_unverified": 0}
+    assert pattern_calls.count(message) == declaration_calls.count(message) == 1
+
+
+def test_policy_preview_validates_shape_and_reports_unverified_file_handles():
+    policy = FieldPolicy.load(None)
+    body = {"model": "kavach-echo", "input": [{"role": "user", "content": [
+        {"type": "input_file", "file_id": "file-missing"},
+    ]}]}
+    assert preview(protocol.RESPONSES, body, policy)["file_references_unverified"] == 1
+    body["input"][0]["content"][0]["file_id"] = "file id with spaces"
+    with pytest.raises(GatewayError, match="invalid_request"):
+        preview(protocol.RESPONSES, body, policy)
+
+
+def test_plain_content_holds_an_escaped_declared_value_before_dispatch(tmp_path):
+    name = "युवंती मोरिल"
+    content = json.dumps({"employee_name": name, "days": 6}, ensure_ascii=True)
+    body = {"model": "kavach-echo", "messages": [{"role": "user", "content": content}]}
+    with pytest.raises(GatewayError, match="unverified_protected_value"):
+        preview(protocol.CHAT, body, FieldPolicy.load(None))
+    with fixture_provider() as provider, gateway(tmp_path, provider) as (url, key, _), httpx.Client(
+        base_url=url, trust_env=False,
+    ) as api:
+        auth = {"Authorization": "Bearer " + issue_token(key, Scope("tenant", "matter", "session"))}
+        response = api.post(protocol.CHAT, headers=auth, json=body)
+        assert response.status_code == 422
+        assert response.json()["error"]["code"] == "unverified_protected_value"
+        assert not provider.requests

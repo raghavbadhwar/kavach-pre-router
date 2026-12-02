@@ -5,7 +5,7 @@ import re
 from .errors import GatewayError
 
 
-_OPAQUE = re.compile(r"(?<![\w-])[A-Z][A-Z0-9]{2,19}-[A-Z0-9-]{2,23}[0-9](?![\w-])")
+_OPAQUE = re.compile(r"(?<![\w-])[A-Z][A-Z0-9]{2,19}-[A-Z0-9-]{2,23}[A-Z0-9](?![\w-])")
 _AMBIGUITY = re.compile(
     r"\b(?:could|might|may)\s+be\b|\b(?:ambiguous|unclear|not\s+clear|not\s+sure)\b|"
     r"हो\s+सकता\s+है|स्पष्ट\s+नहीं|तय\s+नहीं",
@@ -19,6 +19,31 @@ _WITHHOLD = re.compile(
     r"[^.!?।\n]{0,40}(?:रोकें|साझा\s+न\s+करें|share\s+मत\s+करो)",
     re.IGNORECASE,
 )
+_ADDITIONAL_WITHHOLD = re.compile(
+    r"\b(?:hold|withhold|keep)\b[^.!?।\n]{0,72}\b(?:from|out\s+of)\s+"
+    r"(?:external\s+)?(?:dispatch|distribution|release)\b|"
+    r"\b(?:do\s+not|don’t|don't|never)\s+dispatch\b|"
+    r"बाहरी\s+(?:प्रेषण|साझाकरण)\s+से\s+रोकें|"
+    r"(?:बाहर\s+)?(?:न|मत)\s+भेजें|भेजने\s+से\s+रोकें",
+    re.IGNORECASE,
+)
+_IDENTITY_AMBIGUITY = re.compile(
+    _AMBIGUITY.pattern
+    + r"|\b(?:could|might|may)\s+(?:identify|refer\s+to|belong\s+to|represent)\b"
+    r"|हो\s+सक(?:ती|ते)\s+ह(?:ै|ैं)",
+    re.IGNORECASE,
+)
+_PRIVATE_IDENTITY = re.compile(
+    r"\b(?:identifier|identification|id|badge|account\s+(?:holder|reference|number)|"
+    r"private\s+(?:reference|key|code)|"
+    r"(?:patient|payroll|beneficiary|customer|employee|member|applicant|cardholder)(?:['’]s)?"
+    r"(?:[ \t]+[\w\u0900-\u097f]+){0,3}[ \t]+(?:token|key|reference|code|number)|"
+    r"(?:identify|belong\s+to)\s+(?:(?:a|an|the)\s+)?"
+    r"(?:depositor|patient|beneficiary|employee|member|applicant|cardholder))\b|"
+    r"(?:पहचान|निजी|मरी[ज़ज]|रोगी|लाभार्थी|पेरोल|आईडी|खाताधारक)",
+    re.IGNORECASE,
+)
+_CLAUSE_END = re.compile(r"[.!?।;\r\n]+")
 
 
 def check_declared_hold(text: str) -> None:
@@ -27,5 +52,13 @@ def check_declared_hold(text: str) -> None:
         return
     for identifier in _OPAQUE.finditer(text):
         context = text[max(0, identifier.start() - 120):identifier.end() + 240]
-        if _AMBIGUITY.search(context) and _WITHHOLD.search(context):
+        withholding = _WITHHOLD.search(context)
+        if withholding and identifier[0][-1].isdigit() and _AMBIGUITY.search(context):
+            raise GatewayError(422, "unverified_protected_value")
+        # The wider grammar needs a private-identity clue in the ambiguity
+        # clause. Ordinary shipment or process holds may use similar language.
+        if (withholding or _ADDITIONAL_WITHHOLD.search(context)) and any(
+            _IDENTITY_AMBIGUITY.search(clause) and _PRIVATE_IDENTITY.search(clause)
+            for clause in _CLAUSE_END.split(context)
+        ):
             raise GatewayError(422, "unverified_protected_value")

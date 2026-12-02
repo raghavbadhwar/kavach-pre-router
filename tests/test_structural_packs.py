@@ -54,7 +54,7 @@ def test_invalid_or_incomplete_declarations_fail_closed(source):
 
 
 def test_case_sensitive_values_and_pack_versions():
-    assert PACK_VERSIONS == {"common": 3, "india-financial": 3, "healthcare": 4, "employee": 4}
+    assert PACK_VERSIONS == {"common": 4, "india-financial": 4, "healthcare": 5, "employee": 5}
     assert protected_field("  EMPLOYEE_ID  ") == "employee_id"
     assert protected_field("neutral_employee_id") is None
     assert protected_field("claim_id") is None

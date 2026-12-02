@@ -9,6 +9,7 @@ import re
 import struct
 
 from .errors import GatewayError
+from .json_input import strict_loads
 
 
 CHAT = "/v1/chat/completions"
@@ -54,26 +55,14 @@ def _array(value, *, nonempty=True):
     return value
 
 
-def _object_pairs(pairs):
-    data = {}
-    for key, value in pairs:
-        if key in data:
-            raise ValueError("duplicate key")
-        data[key] = value
-    return data
-
-
 def _loads(value, *, number_transform=None):
-    def reject_constant(_):
-        raise ValueError("nonfinite number")
-
     def read_number(literal, convert):
         if number_transform is not None and number_transform(literal) != literal:
             raise ValueError("protected numeric literal")
         return convert(literal)
 
-    return json.loads(
-        value, object_pairs_hook=_object_pairs, parse_constant=reject_constant,
+    return strict_loads(
+        value,
         parse_int=lambda literal: read_number(literal, int),
         parse_float=lambda literal: read_number(literal, float),
     )

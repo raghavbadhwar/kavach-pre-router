@@ -24,10 +24,9 @@ from starlette.responses import JSONResponse, Response
 from . import structural_packs
 from .document_worker import MAX_UPLOAD_BYTES, main as document_worker_main, validate_text
 from .errors import GatewayError
-from .dispatch_guard import check_declared_hold
 from .policy import ReviewRequired, TASKS
+from .protection import Declarations, analyze_text, require_hidden
 from .review import Wire
-from .security import require_hidden
 
 
 MAX_REQUEST_BYTES = MAX_UPLOAD_BYTES + 32 * 1024
@@ -147,8 +146,7 @@ def _parse_document(suffix: str, raw: bytes, *, allow_ocr: bool = False) -> str:
 
 
 def _protect_document(suffix, text, vault, scope):
-    check_declared_hold(text)
-    required = set(structural_packs.required_values(text))
+    required = set(Declarations().text_values(text))
     if suffix == ".csv":
         rows = csv.reader(io.StringIO(text, newline=""), strict=True)
         columns = [(index, kind) for index, label in enumerate(next(rows, ()))
@@ -159,7 +157,7 @@ def _protect_document(suffix, text, vault, scope):
                     raise GatewayError(422, "unverified_protected_value")
                 for index, kind in columns:
                     required.add(structural_packs.validated_value(row[index], kind))
-    protected = vault.mask(scope, text, required_values=required)
+    protected = vault.apply_plan(scope, analyze_text(text, protected=required, structural=True))
     require_hidden(protected, required)
     return protected
 

@@ -1,3 +1,5 @@
+import json
+
 import httpx
 import pytest
 
@@ -13,6 +15,10 @@ from kavach_prerouter.security import Scope, issue_token
     "कार्ड पर AVNI-6304 है। यह निजी आईडी है या स्टॉक कोड, स्पष्ट नहीं है। पुष्टि होने तक कार्ड साझा न करें।",
     "Scan में OCHRE-2795 है। यह badge हो सकता है। HR की confirmation तक share मत करो।",
     "Slip पर BRONZE-8796 मिला। Could be a patient token या a room key. Release से पहले approval चाहिए।",
+    "QAST-FLUM might identify a beneficiary or represent an upload job. Withhold the entry from dispatch.",
+    "संदेश में VOPI-RAX है। यह निजी संदर्भ हो सकती है या उपकरण कोड। बाहरी साझा करने से पहले रिकॉर्ड मत भेजें।",
+    "Keep this note out of distribution. WEVAN-ZDR could be the customer's account reference or a service ticket.",
+    "PANDO-428 could be a backup type. Do not share it.",
 ])
 def test_explicit_privacy_instruction_holds_the_nearby_ambiguous_identifier(source):
     with pytest.raises(GatewayError, match="unverified_protected_value"):
@@ -24,21 +30,42 @@ def test_explicit_privacy_instruction_holds_the_nearby_ambiguous_identifier(sour
     "Hold the line until noon. No record identifier is present.",
     "Shipment OCHRE-2795 is a public routing code. Do not forward the paper copy.",
     "The review policy says hold until checked. " + "Example example. " * 30 + "This is code OCHRE-2795. Time is unclear.",
+    "FULVO-RAX might refer to a warehouse rack. Hold the paper copy until pickup.",
+    "File VOPI-RAX records the patient ID inventory. The delivery date is unclear. Do not forward the old copy.",
+    "A patient might be late. JURAV-YQU is the delivery batch. Do not dispatch until the courier arrives.",
+    "It could be an account reference. " + "A separate paragraph. " * 20
+    + "Public schedule number CEVRO-NYX is due for release.",
 ])
 def test_missing_privacy_evidence_does_not_stop_normal_processing(source):
     check_declared_hold(source)
 
 
 def test_chat_and_file_hold_before_any_provider_request(tmp_path):
-    source = "Could be a member ID or shipment key. Note GARNET-8016. Do not forward the note."
+    held = (
+        ("GARNET-8016", "Could be a member ID or shipment key. Note GARNET-8016. Do not forward the note."),
+        ("TEMRI-RVX", "मत भेजें। TEMRI-RVX निजी कर्मचारी पहचान हो सकती है या कोई प्रक्रिया कोड।"),
+        ("BRASK-YVO", "Keep this entry out of external release. BRASK-YVO might identify a patient."),
+    )
     with fixture_provider() as local, gateway(tmp_path, local) as (url, key, _), httpx.Client(
         base_url=url, trust_env=False,
     ) as api:
         auth = {"Authorization": "Bearer " + issue_token(key, Scope("clinic", "review", "session"))}
-        result = api.post("/v1/chat/completions", headers=auth, json={"model": "kavach-echo",
-            "messages": [{"role": "user", "content": source}]})
-        document = api.post("/v1/files", headers=auth, data={"purpose": "user_data"},
-                            files={"file": ("note.txt", source, "text/plain")})
-        assert result.status_code == document.status_code == 422
-        assert "GARNET-8016" not in result.text + document.text
-        assert not local.requests
+
+        def submit(source):
+            return api.post("/v1/chat/completions", headers=auth, json={"model": "kavach-echo",
+                "messages": [{"role": "user", "content": source}]})
+
+        for identifier, source in held:
+            result = submit(source)
+            document = api.post("/v1/files", headers=auth, data={"purpose": "user_data"},
+                                files={"file": ("note.txt", source, "text/plain")})
+            for reply in (result, document):
+                assert reply.status_code == 422
+                assert reply.json()["error"]["code"] == "unverified_protected_value"
+                assert identifier not in reply.text
+            assert not local.requests
+
+        neutral = "Shipment JURAV-YQU might refer to a warehouse rack. Hold the paper copy until pickup."
+        assert submit(neutral).is_success
+        assert len(local.requests) == 1
+        assert json.loads(local.requests[0]["body"])["messages"][0]["content"] == neutral

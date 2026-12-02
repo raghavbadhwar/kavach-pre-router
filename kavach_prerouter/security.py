@@ -18,27 +18,18 @@ from urllib.parse import urlsplit
 import httpx
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-from maskflow_core import detect_patterns_only
-from maskflow_pack_india import load_recognizers as load_india_recognizers
-from maskflow_pack_india.patterns import GSTIN_RE, validate_gstin
-from maskflow_pack_intl import load_recognizers as load_intl_recognizers
 from maskflow_pack_intl.surrogates import person_name_surrogate
 
 from . import structural_packs
 from .errors import GatewayError
 from .observability import audit_event
+from .protection import TOKEN, TOKEN_PREFIX, TextPlan, analyze_text
 from .revocations import CREDENTIAL_ID, REALM, Revocations
 
-
-# The pinned packs register themselves once at import. No ambient config or model is loaded.
-load_india_recognizers()
-load_intl_recognizers()
 
 POLICIES = frozenset({"ONPREM_ONLY", "CLOUD_ALLOWED"})
 CAPABILITIES = frozenset({"submit", "review", "reveal", "operate", "advise", "delete"})
 QUALIFIED_CLAIMS = frozenset({"domain", "task", "sub", "jti", "realm", "capabilities"})
-TOKEN_PREFIX = "<KAVACH_"
-TOKEN = re.compile(r"<KAVACH_[0-9a-f]{32}>")
 FILE_RECORD_PREFIX = b"KAVACH_FILE_V1\0"
 SCOPE_LABEL = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}")
 BASE64URL = re.compile(r"[a-zA-Z0-9_-]+")
@@ -120,38 +111,6 @@ def _protected_tokens(text: str) -> list[str]:
     if text.count(TOKEN_PREFIX) != len(tokens):
         raise GatewayError(422, "invalid_vault_token")
     return list(dict.fromkeys(tokens))
-
-
-def require_hidden(text: str, protected) -> None:
-    if protected and structural_packs.exact_spans(TOKEN.sub("\0", text), protected):
-        raise GatewayError(422, "unverified_protected_value")
-
-
-def _protection_ranges(text: str, *, preserve_calendar: bool = False) -> list[tuple[int, int]]:
-    calendar = structural_packs.calendar_month_spans(text) if preserve_calendar else ()
-    false_initials = structural_packs.false_person_initials(text) if preserve_calendar else ()
-    detected = [(span.start, span.end) for span in detect_patterns_only(text)
-                if span.entity_type != "PERSON_NAME" or (
-                    (span.start, span.end) not in calendar and (span.start, span.end) not in false_initials)]
-    if len(text) < 15 or "Z" not in text:
-        return detected
-    # MaskFlow's contextual scoring can select the PAN inside a valid GSTIN.
-    validated = [match.span() for match in GSTIN_RE.finditer(text)
-                 if validate_gstin(match.group()) is not None]
-    if not validated:
-        return detected
-    return _merge_ranges(detected + validated)
-
-
-def _merge_ranges(ranges: list[tuple[int, int]]) -> list[tuple[int, int]]:
-    merged: list[tuple[int, int]] = []
-    for start, end in sorted(ranges):
-        if merged and start < merged[-1][1]:
-            previous_start, previous_end = merged[-1]
-            merged[-1] = (previous_start, max(previous_end, end))
-        else:
-            merged.append((start, end))
-    return merged
 
 
 def _valid_scope(scope: Scope) -> bool:
@@ -580,58 +539,49 @@ class Vault:
         return count
 
     def mask(self, scope: Scope, text: str, *, required_values=(), action="tokenize") -> str:
+        protected = () if scope.qualified else structural_packs.required_values(text).union(required_values)
+        plan = analyze_text(text, protected=protected, structural=not scope.qualified)
+        return self.apply_plan(scope, plan, action=action)
+
+    def apply_plan(self, scope: Scope, plan: TextPlan, *, action="tokenize") -> str:
         owner = self._scope_key(scope)
-        if TOKEN_PREFIX in text:
-            raise GatewayError(422, "reserved_placeholder")
-        ranges = _protection_ranges(text, preserve_calendar=not scope.qualified)
-        if not scope.qualified:
-            required = structural_packs.required_values(text).union(required_values)
-            if required:
-                ranges = _merge_ranges(ranges + structural_packs.exact_spans(text, required))
-        if not ranges:
-            return text
+        if not plan.ranges:
+            return plan.text
         if action in ("redact", "aliases"):
-            names = {(span.start, span.end) for span in detect_patterns_only(text)
-                     if span.entity_type == "PERSON_NAME"} if action == "aliases" else set()
-            parts, offset = [], 0
-            for start, end in ranges:
-                replacement = "[REDACTED]"
-                if (start, end) in names:
-                    original = text[start:end]
+            def substitute(original, is_name):
+                if action == "aliases" and is_name:
                     seed = _mac(self._lookup_key, b"kavach/aliases/v1\0" + owner + original.encode())
                     alias = person_name_surrogate(original, Random(seed))
                     if original.casefold() not in alias.casefold():
-                        replacement = alias
-                parts.extend((text[offset:start], replacement))
-                offset = end
-            return "".join((*parts, text[offset:]))
+                        return alias
+                return "[REDACTED]"
 
-        parts, offset = [], 0
+            return plan.render(substitute)
+
         with self._connection(write=True) as connection:
             now = _now()
             self._prune_expired(connection, now)
             tokens: dict[str, str] = {}
-            for start, end in ranges:
-                value = text[start:end]
-                token = tokens.get(value)
-                if token is None:
-                    encoded = value.encode("utf-8")
-                    lookup = _mac(self._lookup_key, owner + encoded)
-                    row = connection.execute(
-                        "SELECT identifier FROM entries WHERE scope = ? AND kind = 'text' AND lookup = ?",
-                        (owner, lookup),
-                    ).fetchone()
-                    if row is None:
-                        token = TOKEN_PREFIX + os.urandom(16).hex() + ">"
-                        self._persist(connection, owner, "text", token, encoded, now + self.ttl, lookup)
-                    else:
-                        token, = row
-                        self._retrieve(connection, owner, "text", token, now, renew_until=now + self.ttl)
-                    tokens[value] = token
-                parts.extend((text[offset:start], token))
-                offset = end
-            parts.append(text[offset:])
-        return "".join(parts)
+
+            def tokenize(value, _is_name):
+                if value in tokens:
+                    return tokens[value]
+                encoded = value.encode("utf-8")
+                lookup = _mac(self._lookup_key, owner + encoded)
+                row = connection.execute(
+                    "SELECT identifier FROM entries WHERE scope = ? AND kind = 'text' AND lookup = ?",
+                    (owner, lookup),
+                ).fetchone()
+                if row is None:
+                    token = TOKEN_PREFIX + os.urandom(16).hex() + ">"
+                    self._persist(connection, owner, "text", token, encoded, now + self.ttl, lookup)
+                else:
+                    token, = row
+                    self._retrieve(connection, owner, "text", token, now, renew_until=now + self.ttl)
+                tokens[value] = token
+                return token
+
+            return plan.render(tokenize)
 
     def restore(self, scope: Scope, text: str) -> str:
         if scope.qualified:
