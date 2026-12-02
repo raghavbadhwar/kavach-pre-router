@@ -296,8 +296,6 @@ KAVACH_LAB_PYTHON=/workspace/scratch/kavach-gap-review/gateway/.venv/bin/python 
   --node "$(command -v node)" --npm "$(command -v npm)"
 ```
 
-The current product assessment is 88/100 on the original rubric. Privacy and vault score 24/25, air-gapped deployment 18/20, industry coverage 16/20, workbench 18/20 and performance 12/15. The 95+ gate remains open for file lifecycle and backup deletion, named operator handoff, independent multilingual holdouts, and the intended topology's timed deployment and recovery. [Readiness plan and acceptance checks](../readiness-95.md)
-
 ### Offline operations and performance candidate
 
 The selected gateway is `df992ee488458cee2328dc13ab06e5460a15cbc1`. The selected workbench is `4692906f319bdec3ea971ba838e75f865f411764`. The lab-signed gateway archive SHA-256 is `cd361c96f8f35074f817ab2b6e7898e1112e69e552825fc65821741d796d66cd`. The native four-worker deployment descriptor SHA-256 is `cdc91211e371856bfd1babcdb2ec51148d3e767fbb7f866bda9d29dc73290f07`. The paired manifest SHA-256 is `aefad8ef53b01752f03bd31f33b6334eef2b0ef9828cb35186d564fa507f7ebd`. Signed artifacts and run receipts are under `/workspace/scratch/kavach-95-next/repair-release`.
@@ -333,3 +331,35 @@ KAVACH_LAB_PYTHON=/workspace/scratch/kavach-gap-review/gateway/.venv/bin/python 
   --public-key-sha256 "$(cat "$kavach_trust/lab-public.sha256")" --output "$kavach_out/install" \
   --node "$(command -v node)" --npm "$(command -v npm)"
 ```
+
+### Shared protection analysis candidate
+
+The feature branch `feat/shared-protection-plan` freezes gateway runtime `6e92e0cf696d6303a1e1419ceaf7cd6dc5965746`. The paired workbench is `4692906f319bdec3ea971ba838e75f865f411764`. The shared analysis serves structural request dispatch, structural file uploads and the offline policy preview. Scoped token storage and qualified task projections passed regression verification. The 3.12 suite completed with 877 tests and 70 subtests passed, and one optional HAProxy test skipped. The MaskFlow smoke, tender demo, high-assurance review and routing checks passed. [Implementation and next gates](plans/2026-12-02-shared-protection-plan.md)
+
+All 23 public cases passed with zero full or fragment leaks, four verified holds, 19 exact restorations and all 21 facts retained. Three previously observed neutral false masks remained. The previously opened 24-case diagnostic improved from 4 to 17 passes, from 22 to four full disclosures, from five to three fragment disclosures and from zero to five verified holds. Exact restoration stayed at 19/19. All 30 facts and 19 neutral controls were retained. The earlier opened 48-case set stayed at 34 passes with 10 full and six fragment disclosures. The isolated replays recorded zero non-loopback attempts, unresolved destinations and simulated external provider requests.
+
+The new independent corpus was sealed under SHA-256 `420ada61ec99bb9199679b9e89b2e8936f5f233211850da1c7c108586c764fce`. Both runtime revisions passed 12/24 evaluator cases and 8/24 when zero neutral false masks was also required. Both had nine full disclosures, two fragment disclosures and three unsafe dispatches among four expected holds. Restoration was exact for 19/20 expected dispatches. One grouped bank account was rejected because the declared account validator requires contiguous digits. All five unlabeled names reached the loopback provider. The structural privacy and intended-site gates remain open. The artifacts and evidence checksums are under `/workspace/scratch/kavach-shared-protection-evidence/blind`.
+
+In one synthetic repeated-content request with 24 messages, instrumented detector calls fell from 25 to 2 and SQLite write transactions from 24 to 1. For 24 distinct messages the detector and transaction counts stayed at 25 and 24. The gateway Python runtime grew from 7,678 to 7,861 physical lines. App, protocol and vault code together dropped by 113 lines, while the shared analysis, preview and expanded coverage added code.
+
+Matched loopback latency used two alternating arms per revision, 64 timed requests per workload per arm, and one gateway process with four blocking workers. All 1,536 timed echo and provider-wire checks passed. For 24 repeated messages, p95 moved from 28.78–38.85 ms to 6.97–9.17 ms, a 4.13–4.24× gain across matched arms. Gateway CPU per request moved from 17.34–19.69 ms to 4.06–4.53 ms. With 24 distinct messages, the p95 ranges overlapped at 20.15–26.61 ms and 22.80–23.20 ms. The ordinary short-request ranges also overlapped. Under eight-client fresh-scope load both p95 measurements improved, with one p99 sample increasing to 497.33 ms from 348.47 ms in the matched arm. The A/B evidence is in `/workspace/scratch/kavach-shared-protection-evidence/timing-comparison`. The adjacent `compare-latency.sh` takes the source checkout, exact runtime revision and a new output directory.
+
+The exact local Ed25519-signed archive has SHA-256 `d5a1fbf3f47029b791901a8717fe1e141046673ed045fe905b9b7a122ae45408`. The four-worker native deployment descriptor has SHA-256 `4c3dcf553ae0ad529e400d98f34cbb67b52f42ad7de5a041a0810a81e6e7988e`. The paired manifest has SHA-256 `aca3ec1796ed775034dd2cf0998756a89ef55347ac5812e9b04ec650a089fce1`. Clean disconnected replay verified 368 gateway artifacts and 69 wheels, built the workbench, and passed the named-approver workflow. Its receipt SHA-256 is `daad97c7511ca0399a4deef8ef3dc668fbea7695908972e62b1bcfae8062bafb`. Socket tracing recorded zero non-loopback attempts and unresolved destinations.
+
+Repeat the signed lab install with a new output directory.
+
+```sh
+cd /workspace/kavach-95/gateway
+kavach_stage=/workspace/scratch/kavach-shared-protection-evidence/lab-transfer.t8fsM9F6
+kavach_trust=/workspace/scratch/kavach-95
+kavach_out=$(mktemp -d "$kavach_stage/repeat.XXXXXXXX")
+KAVACH_LAB_PYTHON=/workspace/scratch/kavach-gap-review/gateway/.venv/bin/python \
+  bash evaluation/disconnected.sh -m evaluation.qualification.egress \
+  --phase shared-protection-paired-replay --output "$kavach_out/egress.json" -- \
+  -m evaluation.qualification.paired_release replay \
+  --release "$kavach_stage/paired" --public-key "$kavach_trust/lab-public.pem" \
+  --public-key-sha256 "$(cat "$kavach_trust/lab-public.sha256")" --output "$kavach_out/install" \
+  --node "$(command -v node)" --npm "$(command -v npm)"
+```
+
+The current product assessment is 88/100 on the original rubric. Privacy and vault score 24/25, air-gapped deployment 18/20, industry coverage 16/20, workbench 18/20 and performance 12/15. The 95+ gate remains open for file lifecycle and backup deletion, named operator handoff, independent multilingual holdouts, and the intended topology's timed deployment and recovery. [Readiness plan and acceptance checks](../readiness-95.md)
