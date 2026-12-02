@@ -1,6 +1,7 @@
 import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
+import { approvalCredentials } from "../../../lib/kavach/approval";
 import { digest, issueCertificate } from "../../../lib/kavach/audit";
 import { fixtures } from "../../../lib/kavach/fixtures";
 import { airGapped } from "../../../lib/kavach/gateway";
@@ -10,8 +11,6 @@ import { runRequest } from "../../../lib/kavach/schema";
 export const runtime = "nodejs";
 
 const cookie = "kavach_session";
-const configured = () => Boolean(process.env.KAVACH_ANALYST_KEY && process.env.KAVACH_MANAGER_KEY &&
-  process.env.KAVACH_ANALYST_KEY !== process.env.KAVACH_MANAGER_KEY);
 const approveRequest = z.object({
   action: z.literal("approve"), matterId: z.uuid(), role: z.enum(["analyst", "manager"]), key: z.string().min(1).max(256),
 }).strict();
@@ -64,10 +63,9 @@ export async function POST(request: NextRequest) {
   if (profile !== undefined && profile !== "air-gapped" && profile !== "demo")
     return json({ error: "Invalid workbench profile." }, 503);
   const isolated = airGapped();
-  if (isolated && (!configured() || [process.env.KAVACH_ANALYST_KEY, process.env.KAVACH_MANAGER_KEY]
-    .some(value => value === "analyst-demo" || value === "manager-demo"))) {
-    return json({ error: "Configure two distinct private approval keys." }, 503);
-  }
+  let credentials;
+  try { credentials = approvalCredentials(isolated); }
+  catch { return json({ error: "Local approval credentials unavailable." }, 503); }
   let store;
   let activeCount;
   try {
@@ -85,17 +83,14 @@ export async function POST(request: NextRequest) {
     if (!currentSession) return unavailable();
     try {
       return store.update(matterId, currentSession, now, matter => {
-        if (Boolean(process.env.KAVACH_ANALYST_KEY || process.env.KAVACH_MANAGER_KEY) && !configured()) {
-          return { response: json({ error: "Configure two distinct approval keys." }, 503) };
-        }
-        const expected = configured() ? (role === "analyst" ? process.env.KAVACH_ANALYST_KEY! : process.env.KAVACH_MANAGER_KEY!) : role + "-demo";
-        if (!timingSafeEqual(Buffer.from(digest(expected)), Buffer.from(digest(key))))
+        const identity = credentials.identify(role, key);
+        if (!identity)
           return { response: json({ error: "Approval key rejected." }, 403) };
         if (role === "manager" && !matter.approvals.some(entry => entry.role === "analyst"))
           return { response: json({ error: "Analyst submission required before manager sign-off." }, 409) };
         const changed = !matter.approvals.some(entry => entry.role === role);
         if (changed) {
-          matter.approvals.push({ role, identity: (configured() ? "local-" : "demo-") + role, at: new Date().toISOString() });
+          matter.approvals.push({ role, identity, at: new Date().toISOString() });
           if (role === "manager") matter.certificate = issueCertificate({ ...matter.record, approvals: [...matter.approvals] });
         }
         return { response: json({ approvals: matter.approvals, certificate: matter.certificate ?? null }), changed };
@@ -122,7 +117,7 @@ export async function POST(request: NextRequest) {
     const created = Date.now();
     if (!store.add(result.matterId, { session, record: auditRecord, approvals: [], expires: created + ttlSeconds * 1000 }, created))
       return capacity();
-    const response = json({ ...result, provisionalHash: pending.sha256, demoApproval: !configured() });
+    const response = json({ ...result, provisionalHash: pending.sha256, demoApproval: credentials.demo });
     response.cookies.set(cookie, signedSession(session, store.sessionKey), { httpOnly: true, sameSite: "strict", secure: request.nextUrl.protocol === "https:", path: "/", maxAge: ttlSeconds });
     return response;
   } catch (error) {
