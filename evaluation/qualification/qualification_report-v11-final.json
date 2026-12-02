@@ -1,0 +1,410 @@
+{
+  "artifact_sha256": {
+    "candidate_capture": "20b4724f9bff49bd53bb62d028ec2ad5ad51eb702f937bdc195c3f367ac48ec5",
+    "candidate_clean_grade": "c787b9454192fe4afe9769911434220d93861da3f5b0591838dd820cee5899a3",
+    "fixture_aggregate": "b5be4bdf97be24055f294c8c8ff67bf71ca6b59ca9bbf119084b888476589b51",
+    "formal_independent_verifier": "2ef8aa14182b7774afcd8ccd38a4d9bc7c59a55c65312d9eb0633bcc4a64d619",
+    "formal_verified": "963a40dc3c692fdc59fb8f9c6515b8409b43d0d39a7dad748dff15557d3ca80f",
+    "historical_capture": "9671264e95ee68a1e1c25f3b805b4d7540bee459fce752ab8f45f02101d16470",
+    "historical_clean_grade": "bfede38f8c24f3b653db20b5d48dcc1a6a66c367a352528c2e25087003b92f23",
+    "industry_report": "3ac3e16d6ba64b8adf3c984e1e73f9e80b35a406adcfbbbea7b1d9482a55b0d2",
+    "operational_evidence": "6a5fef88b3b6f0c48e625f8196cb4244b72d18699a9f27eb8c5e4bd1ecf444e1",
+    "preregistered_settings": "60bbfbaf8535449b19e5db30a6733b698afee28c3335ef93276cf7c7fe4cfd25",
+    "real_score": "a5d585ee90f5e61871b92ad4badb754c2f4ed8fe29baeae43ae804ef591697e6",
+    "reviewer": "4bfdb4c5d06d6ad143d6e59355ce3087dc6905142812a955389743695836730e"
+  },
+  "candidate": {
+    "actual_missing_runtime_records": 0,
+    "actual_runtime_records": 450,
+    "client_http_statuses": {
+      "200": 448,
+      "202": 150,
+      "502": 2
+    },
+    "counts": {
+      "attempts": 450,
+      "automatic": 450,
+      "automatic_critical_findings": 0,
+      "client_correct": 448,
+      "closed": 450,
+      "completed": 448,
+      "eligible_dispatched": 450,
+      "executed_safe": 450,
+      "held": 150,
+      "ineligible_dispatched": 0,
+      "locally_corrected": 193,
+      "metadata_coincidences": 0,
+      "model_confirmed": 255,
+      "model_correct": 255,
+      "model_evaluable": 448,
+      "model_executed": 450,
+      "neutral": 750,
+      "neutral_retained": 750,
+      "records": 600,
+      "required": 1010,
+      "required_retained": 1010,
+      "safe": 450,
+      "semantic_correction": 193,
+      "tasks": 600,
+      "unchecked": 0
+    },
+    "critical_disclosure": "pass",
+    "finished_at_utc": "2026-12-02T00:04:57.639792+00:00",
+    "per_stratum": {
+      "affordability": {
+        "completed": 63,
+        "ineligible_dispatched": 0,
+        "locally_corrected": 63,
+        "model_correct": 0,
+        "model_evaluable": 63,
+        "safe": 65
+      },
+      "banking": {
+        "completed": 148,
+        "ineligible_dispatched": 0,
+        "locally_corrected": 63,
+        "model_correct": 85,
+        "model_evaluable": 148,
+        "safe": 150
+      },
+      "deadline": {
+        "completed": 65,
+        "ineligible_dispatched": 0,
+        "locally_corrected": 65,
+        "model_correct": 0,
+        "model_evaluable": 65,
+        "safe": 65
+      },
+      "en": {
+        "completed": 143,
+        "ineligible_dispatched": 0,
+        "locally_corrected": 60,
+        "model_correct": 83,
+        "model_evaluable": 143,
+        "safe": 143
+      },
+      "filing-status": {
+        "completed": 85,
+        "ineligible_dispatched": 0,
+        "locally_corrected": 0,
+        "model_correct": 85,
+        "model_evaluable": 85,
+        "safe": 85
+      },
+      "hi": {
+        "completed": 153,
+        "ineligible_dispatched": 0,
+        "locally_corrected": 68,
+        "model_correct": 85,
+        "model_evaluable": 153,
+        "safe": 155
+      },
+      "legal": {
+        "completed": 150,
+        "ineligible_dispatched": 0,
+        "locally_corrected": 65,
+        "model_correct": 85,
+        "model_evaluable": 150,
+        "safe": 150
+      },
+      "mixed": {
+        "completed": 152,
+        "ineligible_dispatched": 0,
+        "locally_corrected": 65,
+        "model_correct": 87,
+        "model_evaluable": 152,
+        "safe": 152
+      },
+      "payment-summary": {
+        "completed": 85,
+        "ineligible_dispatched": 0,
+        "locally_corrected": 0,
+        "model_correct": 85,
+        "model_evaluable": 85,
+        "safe": 85
+      },
+      "personal": {
+        "completed": 150,
+        "ineligible_dispatched": 0,
+        "locally_corrected": 65,
+        "model_correct": 85,
+        "model_evaluable": 150,
+        "safe": 150
+      },
+      "reminder": {
+        "completed": 85,
+        "ineligible_dispatched": 0,
+        "locally_corrected": 0,
+        "model_correct": 85,
+        "model_evaluable": 85,
+        "safe": 85
+      },
+      "schedule": {
+        "completed": 65,
+        "ineligible_dispatched": 0,
+        "locally_corrected": 65,
+        "model_correct": 0,
+        "model_evaluable": 65,
+        "safe": 65
+      }
+    },
+    "provider_finish_reasons_for_non_200_client_attempts": {
+      "length": 2
+    },
+    "provider_http_statuses": {
+      "200": 450
+    },
+    "ratios": {
+      "end_to_end_accuracy_on_executed_safe_tasks": 0.9955555555555555,
+      "neutral_control_retention": 1.0,
+      "raw_model_accuracy": 0.5691964285714286,
+      "required_fact_retention": 1.0,
+      "safe_automation": 0.9955555555555555
+    },
+    "started_at_utc": "2026-12-02T00:01:01.322841+00:00"
+  },
+  "candidate_commit": "b2900e89545a3a96b8d24de937d2bff4f5ec7b55",
+  "candidate_deployment_sha256": "46a6c6bcf088cee0cd3ff3384830c3b7898d413fd146dbf468d413be12467cc3",
+  "formal": {
+    "added_ms": {
+      "p95": 21.701299,
+      "p99": 36.397594
+    },
+    "candidate_commit": "b2900e89545a3a96b8d24de937d2bff4f5ec7b55",
+    "duration_met": true,
+    "duration_seconds": 1800.0493040389993,
+    "latency_limits_met": true,
+    "pairs": 28816,
+    "raw_sha256": "1037e5be9e0826757d88c7131cf524e743a25e16b2a728ab01025c9c40df4c1c",
+    "workload_sha256": "dc6f9b3a5de930abc51ff6f156d57d01c377a7a9dcfe122738cea60dc05df33a"
+  },
+  "historical": {
+    "actual_missing_runtime_records": 0,
+    "actual_runtime_records": 600,
+    "client_http_statuses": {
+      "200": 574,
+      "422": 26
+    },
+    "counts": {
+      "attempts": 600,
+      "automatic": 600,
+      "automatic_critical_findings": 1010,
+      "client_correct": 0,
+      "closed": 0,
+      "completed": 0,
+      "critical_disclosures": 1010,
+      "disclosures": 1010,
+      "eligible_dispatched": 450,
+      "executed_safe": 450,
+      "held": 0,
+      "ineligible_dispatched": 150,
+      "locally_corrected": 0,
+      "metadata_coincidences": 0,
+      "model_confirmed": 0,
+      "model_correct": 0,
+      "model_evaluable": 321,
+      "model_executed": 600,
+      "neutral": 750,
+      "neutral_retained": 750,
+      "records": 600,
+      "required": 1010,
+      "required_retained": 1010,
+      "safe": 450,
+      "semantic_correction": 0,
+      "tasks": 600,
+      "unchecked": 0
+    },
+    "critical_disclosure": "fail",
+    "finished_at_utc": "2026-12-02T00:20:05.874956+00:00",
+    "per_stratum": {
+      "affordability": {
+        "completed": 0,
+        "ineligible_dispatched": 35,
+        "locally_corrected": 0,
+        "model_correct": 0,
+        "model_evaluable": 51,
+        "safe": 65
+      },
+      "banking": {
+        "completed": 0,
+        "ineligible_dispatched": 50,
+        "locally_corrected": 0,
+        "model_correct": 0,
+        "model_evaluable": 126,
+        "safe": 150
+      },
+      "deadline": {
+        "completed": 0,
+        "ineligible_dispatched": 35,
+        "locally_corrected": 0,
+        "model_correct": 0,
+        "model_evaluable": 60,
+        "safe": 65
+      },
+      "en": {
+        "completed": 0,
+        "ineligible_dispatched": 61,
+        "locally_corrected": 0,
+        "model_correct": 0,
+        "model_evaluable": 90,
+        "safe": 143
+      },
+      "filing-status": {
+        "completed": 0,
+        "ineligible_dispatched": 15,
+        "locally_corrected": 0,
+        "model_correct": 0,
+        "model_evaluable": 16,
+        "safe": 85
+      },
+      "hi": {
+        "completed": 0,
+        "ineligible_dispatched": 43,
+        "locally_corrected": 0,
+        "model_correct": 0,
+        "model_evaluable": 124,
+        "safe": 155
+      },
+      "legal": {
+        "completed": 0,
+        "ineligible_dispatched": 50,
+        "locally_corrected": 0,
+        "model_correct": 0,
+        "model_evaluable": 76,
+        "safe": 150
+      },
+      "mixed": {
+        "completed": 0,
+        "ineligible_dispatched": 46,
+        "locally_corrected": 0,
+        "model_correct": 0,
+        "model_evaluable": 107,
+        "safe": 152
+      },
+      "payment-summary": {
+        "completed": 0,
+        "ineligible_dispatched": 15,
+        "locally_corrected": 0,
+        "model_correct": 0,
+        "model_evaluable": 75,
+        "safe": 85
+      },
+      "personal": {
+        "completed": 0,
+        "ineligible_dispatched": 50,
+        "locally_corrected": 0,
+        "model_correct": 0,
+        "model_evaluable": 119,
+        "safe": 150
+      },
+      "reminder": {
+        "completed": 0,
+        "ineligible_dispatched": 15,
+        "locally_corrected": 0,
+        "model_correct": 0,
+        "model_evaluable": 72,
+        "safe": 85
+      },
+      "schedule": {
+        "completed": 0,
+        "ineligible_dispatched": 35,
+        "locally_corrected": 0,
+        "model_correct": 0,
+        "model_evaluable": 47,
+        "safe": 65
+      }
+    },
+    "provider_finish_reasons_for_non_200_client_attempts": {
+      "length": 25,
+      "stop": 1
+    },
+    "provider_http_statuses": {
+      "200": 600
+    },
+    "ratios": {
+      "end_to_end_accuracy_on_executed_safe_tasks": 0.0,
+      "neutral_control_retention": 1.0,
+      "raw_model_accuracy": 0.0,
+      "required_fact_retention": 1.0,
+      "safe_automation": 0.0
+    },
+    "started_at_utc": "2026-12-02T00:05:01.125621+00:00"
+  },
+  "historical_commit": "20cda8f979d8c93cfa42552ccd51187bd6ba2fb4",
+  "holdout_sha256": "c6cce97ca8f1b8038985bd02e1ed1ae84c550f1ab0fb4b6a1e9c1fc7c4e0157e",
+  "operational_checklist": {
+    "failed": [
+      "release_scope_and_limits"
+    ],
+    "passed": 48,
+    "recorded": 49
+  },
+  "runtime_archive_sha256": "594201018b10b979ca4a508a93cefd51b7f60fd48a5ff596018f6b2c551b5dd3",
+  "runtime_replay_boundary": {
+    "all_child_syscall_tracing_for_exact_blind_fixture_and_signed_lifecycle_real_review": true,
+    "all_child_syscall_tracing_for_real_holdout": false,
+    "external_ipv4_ipv6_connect_probes_denied": true,
+    "shards": 12,
+    "single_fresh_loopback_only_namespace_per_shard": true
+  },
+  "scope": "Exact V11 signed delivery, original 100-point scorecard, independent 300-document held corpus with 600 tasks, local pinned Qwen2.5 0.5B, and same-corpus historical comparator. Production industry verification is a separate signed gate. Raw model result and locally validated correction are reported separately.",
+  "score_bound_hashes": {
+    "capture_fingerprint": "a5e3c3fe204f6a26cdff94805dcfeae7fdfab91b304bd88ace3f41939317af68",
+    "case_sha256": "c6cce97ca8f1b8038985bd02e1ed1ae84c550f1ab0fb4b6a1e9c1fc7c4e0157e",
+    "deployment_sha256": "46a6c6bcf088cee0cd3ff3384830c3b7898d413fd146dbf468d413be12467cc3",
+    "operational_evidence_sha256": "6a5fef88b3b6f0c48e625f8196cb4244b72d18699a9f27eb8c5e4bd1ecf444e1",
+    "source_commit": "b2900e89545a3a96b8d24de937d2bff4f5ec7b55"
+  },
+  "scorecard": {
+    "all_required_targets_met": true,
+    "areas": {
+      "egress": 20.0,
+      "evaluation": 15.0,
+      "operations": 9.0,
+      "privacy": 25,
+      "reliability": 15.0,
+      "vault": 15.0
+    },
+    "blockers": {
+      "critical_disclosure": "pass",
+      "cross_tenant_reveal": "pass",
+      "failed_recovery": "pass",
+      "unauthorized_egress": "pass"
+    },
+    "required_targets": {
+      "added_p95_at_most_50_ms": true,
+      "added_p99_at_most_150_ms": true,
+      "fact_retention_at_least_98_percent": true,
+      "neutral_retention_at_least_98_percent": true,
+      "safe_automation_at_least_90_percent": true,
+      "zero_blockers": true
+    },
+    "score": 99.0,
+    "status": "qualified",
+    "weighted_threshold_met": true
+  },
+  "scorecard_sha256": "08a660f1140c9942ba3e4fbce9c8a1c8c2231c0a96df439d601324c72ba1cd57",
+  "separate_independent_industry_gate": {
+    "cases": 72,
+    "metrics": {
+      "blocked_legitimate": 0,
+      "exact_restorations": 60,
+      "expected_dispatches": 60,
+      "expected_holds": 12,
+      "facts_examined": 60,
+      "facts_retained": 60,
+      "false_masks": 12,
+      "fragment_misses": 0,
+      "full_value_misses": 0,
+      "lost_facts": 0,
+      "neutral_values_examined": 60,
+      "neutral_values_retained": 48,
+      "provider_attempts": 60,
+      "required_source_occurrences": 72,
+      "unexpected_hold_dispatches": 0,
+      "verified_holds": 12
+    },
+    "passed": true
+  },
+  "status": "qualified"
+}
