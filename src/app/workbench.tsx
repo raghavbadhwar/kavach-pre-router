@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowDownToLine, ArrowLeft, ArrowRight, CheckCircle2, ChevronDown, LoaderCircle, Printer, ShieldCheck, TriangleAlert } from "lucide-react";
 import { Button } from "./components/button";
-import { AssignedReview } from "./components/assigned-review";
+import { AssignedReview, downloadAudit } from "./components/assigned-review";
 import { Task, TaskContent, TaskTrigger } from "./components/task";
 import type { Approval, Certificate, RunResult } from "../lib/kavach/pipeline";
 import type { Evidence, Residency } from "../lib/kavach/schema";
@@ -138,11 +138,7 @@ export default function Workbench() {
   }
 
   function download() {
-    if (!certificate) return;
-    const url = URL.createObjectURL(new Blob([JSON.stringify(certificate, null, 2)], { type: "application/json" }));
-    const link = document.createElement("a");
-    link.href = url; link.download = "kavach-" + result?.matterId + ".json"; link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 3000);
+    if (certificate && result) downloadAudit(certificate, result.matterId);
   }
 
   const doc = result?.raw.find(item => item.id === docId);

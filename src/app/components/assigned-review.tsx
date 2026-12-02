@@ -10,6 +10,15 @@ type Row = { id: string; expires: number; state: string };
 type Detail = { record: AuditRecord; certificate: Certificate | null; approvals: Approval[] };
 type Decision = Pick<Detail, "certificate" | "approvals">;
 
+export function downloadAudit(certificate: Certificate, matterId: string) {
+  const url = URL.createObjectURL(new Blob([JSON.stringify(certificate, null, 2)], { type: "application/json" }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = "kavach-" + matterId + ".json";
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 3000);
+}
+
 export function AssignedReview({ send, create }: {
   send(payload: unknown): Promise<unknown>;
   create(key: string, manager: string): Promise<void>;
@@ -70,7 +79,12 @@ export function AssignedReview({ send, create }: {
         {canApprove && <Button disabled={busy} onClick={() => void request("approve", selected.id)}>
           {role === "analyst" ? "Submit draft" : "Sign off"}
         </Button>}
-        {selected.detail.certificate && <code className="hash">{selected.detail.certificate.sha256}</code>}
+        {selected.detail.certificate && <>
+          <code className="hash">{selected.detail.certificate.sha256}</code>
+          <Button variant="outline" onClick={() => {
+            if (selected.detail.certificate) downloadAudit(selected.detail.certificate, selected.id);
+          }}>Download audit JSON</Button>
+        </>}
       </>}
     </TaskContent>
   </Task>;
