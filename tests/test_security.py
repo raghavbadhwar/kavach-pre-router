@@ -100,15 +100,15 @@ def trace_vault_queries(monkeypatch, vault):
     return queries
 
 
-@pytest.mark.parametrize("previously_masked, expected_selects", [(False, 2), (True, 4)])
-def test_repeated_mask_looks_up_each_value_once(tmp_path, monkeypatch, previously_masked, expected_selects):
+@pytest.mark.parametrize("previously_masked", [False, True])
+def test_repeated_mask_batches_distinct_lookups(tmp_path, monkeypatch, previously_masked):
     vault = Vault(tmp_path / "vault.db", KEY)
     raw = "Desk: tenders@example.invalid; Backup: bid@example.invalid. " * 4
     original = vault.mask(ALICE, raw) if previously_masked else None
     queries = trace_vault_queries(monkeypatch, vault)
 
     masked = vault.mask(ALICE, raw)
-    assert sum(query.startswith("SELECT") and "FROM entries" in query for query in queries) == expected_selects
+    assert sum(query.startswith("SELECT") and "FROM entries" in query for query in queries) == 1
     assert masked.count("<KAVACH_") == 8
     assert len(set(security.TOKEN.findall(masked))) == 2
     assert vault.restore(ALICE, masked) == raw
@@ -125,9 +125,28 @@ def test_repeated_restore_reads_each_unique_token_again_per_call(tmp_path, monke
     for _ in range(2):
         queries.clear()
         assert vault.restore(ALICE, masked) == raw
-        assert sum(query.startswith("SELECT") and "FROM entries" in query for query in queries) == 2
+        assert sum(query.startswith("SELECT") and "FROM entries" in query for query in queries) == 1
     with pytest.raises(GatewayError):
         vault.restore(BOB, masked)
+
+
+def test_vault_batches_keep_scope_and_expiry_across_batch_boundary(tmp_path, monkeypatch):
+    clock = [2000]
+    monkeypatch.setattr(security.time, "time", lambda: clock[0])
+    path = tmp_path / "vault.db"
+    vault = Vault(path, KEY, ttl=10)
+    values = [f"File contact: bench-{index:03d}@example.invalid." for index in range(130)]
+    raw = " ".join(values)
+    masked = vault.mask(ALICE, raw)
+    assert len(set(security.TOKEN.findall(masked))) == 130
+    assert "example.invalid" not in masked
+    clock[0] += 5
+    assert vault.mask(ALICE, " ".join(values[:-1])) in masked
+    clock[0] += 5
+    reopened = Vault(path, KEY, ttl=10)
+    for scope in (ALICE, BOB):
+        with pytest.raises(GatewayError, match="invalid_vault_token"):
+            reopened.restore(scope, masked)
 
 
 def test_reopening_vault_keeps_scope_matched_mappings_and_encrypts_rows(tmp_path):

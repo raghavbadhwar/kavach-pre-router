@@ -121,9 +121,8 @@ def error_body(code: str) -> dict:
 class ResponsePolicy:
     """Apply cache and error policy directly to ASGI frames, including streams."""
 
-    def __init__(self, app: ASGIApp, qualified: bool):
+    def __init__(self, app: ASGIApp):
         self.app = app
-        self.qualified = qualified
 
     async def __call__(self, scope: ASGIScope, receive: Receive, send: Send):
         if scope["type"] != "http":
@@ -135,8 +134,7 @@ class ResponsePolicy:
             nonlocal started
             if message["type"] == "http.response.start":
                 started = True
-                if self.qualified:
-                    MutableHeaders(scope=message)["Cache-Control"] = "no-store"
+                MutableHeaders(scope=message)["Cache-Control"] = "no-store"
             await send(message)
 
         try:
@@ -209,7 +207,7 @@ def create_app() -> FastAPI:
 
     app = FastAPI(lifespan=lifetime, docs_url=None, redoc_url=None, openapi_url=None)
 
-    app.add_middleware(ResponsePolicy, qualified=qualified)
+    app.add_middleware(ResponsePolicy)
 
     @app.exception_handler(GatewayError)
     async def gateway_error(request, error):
@@ -420,7 +418,7 @@ def create_app() -> FastAPI:
             raise GatewayError(403, "adviser_forbidden")
         payload = await read_json(request)
         if qualified:
-            require_capability(scope, "submit")
+            require_capability(scope, "advise" if "advise" in scope.capabilities else "submit")
             if (scope.domain, scope.task) not in policy.enabled:
                 raise GatewayError(403, "task_disabled")
             if payload.get("backend") == "synthetic-external":

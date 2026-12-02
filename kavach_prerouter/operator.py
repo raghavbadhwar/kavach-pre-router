@@ -316,9 +316,10 @@ def _run(args) -> dict:
     ledger = Revocations(args.revocations)
     if args.command == "issue":
         identifier = os.urandom(16).hex()
+        capabilities = frozenset(args.capability)
         scope = Scope(
             args.tenant, args.matter, args.session, domain=args.domain, task=args.task,
-            actor=args.actor, jti=identifier, capabilities=frozenset(args.capability),
+            actor=args.actor, jti=identifier, capabilities=capabilities, adviser="advise" in capabilities,
             application=args.application,
         )
         token = issue_token(_key(args.signing_key), scope, ttl=args.ttl, revocations=ledger)

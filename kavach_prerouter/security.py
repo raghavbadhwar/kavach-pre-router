@@ -33,7 +33,7 @@ load_india_recognizers()
 load_intl_recognizers()
 
 POLICIES = frozenset({"ONPREM_ONLY", "CLOUD_ALLOWED"})
-CAPABILITIES = frozenset({"submit", "review", "reveal", "operate"})
+CAPABILITIES = frozenset({"submit", "review", "reveal", "operate", "advise"})
 QUALIFIED_CLAIMS = frozenset({"domain", "task", "sub", "jti", "realm", "capabilities"})
 TOKEN_PREFIX = "<KAVACH_"
 TOKEN = re.compile(r"<KAVACH_[0-9a-f]{32}>")
@@ -174,6 +174,9 @@ def _valid_scope(scope: Scope) -> bool:
         and isinstance(scope.capabilities, frozenset) and bool(scope.capabilities)
         and scope.capabilities <= CAPABILITIES
         and not {"submit", "review"} <= scope.capabilities
+        and ("advise" not in scope.capabilities or
+             (scope.capabilities == {"advise"} and scope.adviser and
+              scope.policy == "ONPREM_ONLY" and not scope.synthetic))
     )
 
 
@@ -485,6 +488,9 @@ class Vault:
         if row is None:
             raise GatewayError(404 if kind == "file" else 422,
                                "file_not_found" if kind == "file" else "invalid_vault_token")
+        return self._open_or_renew(connection, scope, kind, identifier, row, renew_until)
+
+    def _open_or_renew(self, connection, scope, kind, identifier, row, renew_until):
         expires, lookup, packed = row
         value = self._open_entry(scope, kind, identifier, expires, lookup, packed)
         if renew_until is not None and renew_until > expires:
@@ -568,31 +574,40 @@ class Vault:
         if not ranges:
             return text
 
-        parts, offset = [], 0
+        values = list(dict.fromkeys(text[start:end] for start, end in ranges))
+        lookups = {value: _mac(self._lookup_key, owner + value.encode("utf-8")) for value in values}
+        tokens: dict[str, str] = {}
         with self._connection(write=True) as connection:
             now = _now()
             connection.execute("DELETE FROM entries WHERE expires <= ?", (now,))
-            tokens: dict[str, str] = {}
-            for start, end in ranges:
-                value = text[start:end]
-                token = tokens.get(value)
-                if token is None:
-                    encoded = value.encode("utf-8")
-                    lookup = _mac(self._lookup_key, owner + encoded)
-                    row = connection.execute(
-                        "SELECT identifier FROM entries WHERE scope = ? AND kind = 'text' AND lookup = ?",
-                        (owner, lookup),
-                    ).fetchone()
-                    if row is None:
-                        token = TOKEN_PREFIX + os.urandom(16).hex() + ">"
-                        self._persist(connection, owner, "text", token, encoded, now + self.ttl, lookup)
+            expiry = now + self.ttl
+            pending = []
+            for offset in range(0, len(values), 128):
+                group = values[offset:offset + 128]
+                placeholders = ",".join("?" for _ in group)
+                rows = connection.execute(
+                    "SELECT identifier, expires, lookup, ciphertext FROM entries "
+                    f"WHERE scope = ? AND kind = 'text' AND lookup IN ({placeholders})",
+                    (owner, *(lookups[value] for value in group)),
+                )
+                found = {lookup: (token, expires, lookup, packed) for token, expires, lookup, packed in rows}
+                for value in group:
+                    lookup = lookups[value]
+                    row = found.get(lookup)
+                    if row is not None:
+                        token, *entry = row
+                        self._open_or_renew(connection, owner, "text", token, entry, expiry)
                     else:
-                        token, = row
-                        self._retrieve(connection, owner, "text", token, now, renew_until=now + self.ttl)
+                        token = TOKEN_PREFIX + os.urandom(16).hex() + ">"
+                        sealed = self._seal(owner, "text", token, value.encode("utf-8"), expiry, lookup)
+                        pending.append((owner, "text", token, lookup, expiry, sealed))
                     tokens[value] = token
-                parts.extend((text[offset:start], token))
-                offset = end
-            parts.append(text[offset:])
+            connection.executemany("INSERT INTO entries VALUES (?, ?, ?, ?, ?, ?)", pending)
+        parts, offset = [], 0
+        for start, end in ranges:
+            parts.extend((text[offset:start], tokens[text[start:end]]))
+            offset = end
+        parts.append(text[offset:])
         return "".join(parts)
 
     def restore(self, scope: Scope, text: str) -> str:
@@ -604,8 +619,24 @@ class Vault:
         tokens = _protected_tokens(text)
         now = _now()
         with self._connection() as connection:
-            values = {token: self._retrieve(connection, owner, "text", token, now).decode("utf-8")
-                      for token in tokens}
+            if len(tokens) <= 1:
+                values = {token: self._retrieve(connection, owner, "text", token, now).decode("utf-8")
+                          for token in tokens}
+            else:
+                values = {}
+                for offset in range(0, len(tokens), 128):
+                    group = tokens[offset:offset + 128]
+                    placeholders = ",".join("?" for _ in group)
+                    rows = connection.execute(
+                        "SELECT identifier, expires, lookup, ciphertext FROM entries "
+                        f"WHERE scope = ? AND kind = 'text' AND expires > ? AND identifier IN ({placeholders})",
+                        (owner, now, *group),
+                    )
+                    found = {token: (expires, lookup, packed) for token, expires, lookup, packed in rows}
+                    for token in group:
+                        if token not in found:
+                            raise GatewayError(422, "invalid_vault_token")
+                        values[token] = self._open_entry(owner, "text", token, *found[token]).decode("utf-8")
         return TOKEN.sub(lambda match: values[match.group()], text)
 
     def put_file(self, scope: Scope, record: dict, *, protected_text: str | None = None) -> str:

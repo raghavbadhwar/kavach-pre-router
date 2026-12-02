@@ -90,6 +90,34 @@ def test_safe_public_paths_and_hold_before_any_provider_io(tmp_path):
             assert prohibited.status_code == 403 and not external.requests
 
 
+def test_adviser_only_token_cannot_submit_review_reveal_or_use_external(tmp_path):
+    ledger = Revocations.initialize(tmp_path / "revocations.sqlite")
+    try:
+        with fixture_provider() as local, fixture_provider() as external, \
+                gateway(tmp_path, local, external, extra_env=config(ledger)) as (url, key, _), \
+                httpx.Client(base_url=url, trust_env=False) as api:
+            auth = headers(key, ledger, "workbench", "advise", adviser=True)
+            path = "/internal/v1/advice"
+            projection = {"backend": "local-structured", "evidence": [
+                {"id": "E1", "status": "exception", "unit": "rupees"},
+            ], "issueCount": 1, "omitted": 0}
+            assert chat(api, auth).status_code == 403
+            assert api.get("/v1/models", headers=auth).status_code == 403
+            assert api.get("/v1/files/file_123/content", headers=auth).status_code == 403
+            assert api.get("/internal/v1/reviews/review_123", headers=auth).status_code == 403
+            assert api.post(path, headers=auth, json={**projection, "backend": "synthetic-external"}).status_code == 403
+            assert not local.requests and not external.requests
+            reply = api.post(path, headers=auth, json=projection)
+            assert reply.status_code == 200 and reply.json()["state"] == "accepted"
+            assert len(local.requests) == 1 and not external.requests
+            scope = authenticate(key, auth["Authorization"], ledger)
+            ledger.revoke(scope.jti)
+            assert api.post(path, headers=auth, json=projection).status_code == 401
+            assert len(local.requests) == 1 and not external.requests
+    finally:
+        ledger.close()
+
+
 def test_qualified_model_projection_keeps_the_authenticated_task_source_separate(tmp_path):
     ledger = Revocations.initialize(tmp_path / "revocations.sqlite")
     chat_path, responses_path = "/v1/chat/completions", "/v1/responses"

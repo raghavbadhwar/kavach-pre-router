@@ -50,7 +50,11 @@ def capture(local):
 def test_fictional_tender_round_trip(servers):
     url, key, local, external = servers
     with sdk(url, issue_token(key, A)) as api:
-        assert chat(api).choices[0].message.content == TENDER
+        reply = api.chat.completions.with_raw_response.create(
+            model="kavach-echo", messages=[{"role": "user", "content": TENDER}],
+        )
+        assert reply.headers["cache-control"] == "no-store"
+        assert reply.parse().choices[0].message.content == TENDER
     raw = capture(local)
     tokens = TOKENS.findall(raw)
     assert len(set(tokens)) == 4 and tokens[0] == tokens[-1]

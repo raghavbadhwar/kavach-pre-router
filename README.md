@@ -94,6 +94,7 @@ The gateway uses one policy-checked HTTP sender with no redirects, environment p
 
 ## Release evidence
 
+- [95+ readiness plan, competitive gaps, and paired offline release](docs/readiness-95.md)
 - [Independent release goal](CLOUD_CODEX_GOAL.md)
 - [Reuse decisions](REUSE.md)
 - [Dependency notices](docs/THIRD_PARTY_NOTICES.md)

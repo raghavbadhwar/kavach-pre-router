@@ -5,7 +5,7 @@ import pytest
 from kavach_prerouter.app import ResponsePolicy
 
 
-def run(app, *, query=b"", qualified=True):
+def run(app, *, query=b""):
     messages = []
 
     async def send(message):
@@ -15,7 +15,7 @@ def run(app, *, query=b"", qualified=True):
         return {"type": "http.request", "body": b"", "more_body": False}
 
     scope = {"type": "http", "method": "POST", "path": "/", "query_string": query}
-    asyncio.run(ResponsePolicy(app, qualified)(scope, receive, send))
+    asyncio.run(ResponsePolicy(app)(scope, receive, send))
     return messages
 
 
@@ -37,7 +37,6 @@ def test_cache_and_error_headers_apply_before_http_body():
     result = run(success)
     assert result[0]["headers"] == [(b"cache-control", b"no-store")]
     assert [item["body"] for item in result[1:]] == [b"first", b"second"]
-    assert run(success, qualified=False)[0]["headers"] == [(b"cache-control", b"public")]
 
 
 def test_interrupted_stream_has_one_status_and_a_sanitized_exception():
