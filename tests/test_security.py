@@ -100,15 +100,15 @@ def trace_vault_queries(monkeypatch, vault):
     return queries
 
 
-@pytest.mark.parametrize("previously_masked", [False, True])
-def test_repeated_mask_batches_distinct_lookups(tmp_path, monkeypatch, previously_masked):
+@pytest.mark.parametrize("previously_masked, expected_selects", [(False, 2), (True, 4)])
+def test_repeated_mask_looks_up_each_value_once(tmp_path, monkeypatch, previously_masked, expected_selects):
     vault = Vault(tmp_path / "vault.db", KEY)
     raw = "Desk: tenders@example.invalid; Backup: bid@example.invalid. " * 4
     original = vault.mask(ALICE, raw) if previously_masked else None
     queries = trace_vault_queries(monkeypatch, vault)
 
     masked = vault.mask(ALICE, raw)
-    assert sum(query.startswith("SELECT") and "FROM entries" in query for query in queries) == 1
+    assert sum(query.startswith("SELECT") and "FROM entries" in query for query in queries) == expected_selects
     assert masked.count("<KAVACH_") == 8
     assert len(set(security.TOKEN.findall(masked))) == 2
     assert vault.restore(ALICE, masked) == raw

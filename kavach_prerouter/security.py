@@ -574,40 +574,31 @@ class Vault:
         if not ranges:
             return text
 
-        values = list(dict.fromkeys(text[start:end] for start, end in ranges))
-        lookups = {value: _mac(self._lookup_key, owner + value.encode("utf-8")) for value in values}
-        tokens: dict[str, str] = {}
+        parts, offset = [], 0
         with self._connection(write=True) as connection:
             now = _now()
             connection.execute("DELETE FROM entries WHERE expires <= ?", (now,))
-            expiry = now + self.ttl
-            pending = []
-            for offset in range(0, len(values), 128):
-                group = values[offset:offset + 128]
-                placeholders = ",".join("?" for _ in group)
-                rows = connection.execute(
-                    "SELECT identifier, expires, lookup, ciphertext FROM entries "
-                    f"WHERE scope = ? AND kind = 'text' AND lookup IN ({placeholders})",
-                    (owner, *(lookups[value] for value in group)),
-                )
-                found = {lookup: (token, expires, lookup, packed) for token, expires, lookup, packed in rows}
-                for value in group:
-                    lookup = lookups[value]
-                    row = found.get(lookup)
-                    if row is not None:
-                        token, *entry = row
-                        self._open_or_renew(connection, owner, "text", token, entry, expiry)
-                    else:
+            tokens: dict[str, str] = {}
+            for start, end in ranges:
+                value = text[start:end]
+                token = tokens.get(value)
+                if token is None:
+                    encoded = value.encode("utf-8")
+                    lookup = _mac(self._lookup_key, owner + encoded)
+                    row = connection.execute(
+                        "SELECT identifier FROM entries WHERE scope = ? AND kind = 'text' AND lookup = ?",
+                        (owner, lookup),
+                    ).fetchone()
+                    if row is None:
                         token = TOKEN_PREFIX + os.urandom(16).hex() + ">"
-                        sealed = self._seal(owner, "text", token, value.encode("utf-8"), expiry, lookup)
-                        pending.append((owner, "text", token, lookup, expiry, sealed))
+                        self._persist(connection, owner, "text", token, encoded, now + self.ttl, lookup)
+                    else:
+                        token, = row
+                        self._retrieve(connection, owner, "text", token, now, renew_until=now + self.ttl)
                     tokens[value] = token
-            connection.executemany("INSERT INTO entries VALUES (?, ?, ?, ?, ?, ?)", pending)
-        parts, offset = [], 0
-        for start, end in ranges:
-            parts.extend((text[offset:start], tokens[text[start:end]]))
-            offset = end
-        parts.append(text[offset:])
+                parts.extend((text[offset:start], token))
+                offset = end
+            parts.append(text[offset:])
         return "".join(parts)
 
     def restore(self, scope: Scope, text: str) -> str:
