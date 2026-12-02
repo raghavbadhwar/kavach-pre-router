@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="300" viewBox="0 0 1200 300" role="img" aria-labelledby="title desc">
+<title id="title">ClearVault — private by design, evidence before decisions</title>
+<desc id="desc">Deep navy banner with a mint shield, evidence lines and a privacy boundary motif.</desc>
+<defs>
+  <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#101F30"/><stop offset="1" stop-color="#0B1622"/></linearGradient>
+  <pattern id="grid" width="34" height="34" patternUnits="userSpaceOnUse"><path d="M34 0H0V34" fill="none" stroke="#91B5BF" stroke-opacity=".08"/></pattern>
+</defs>
+<rect x="1" y="1" width="1198" height="298" rx="22" fill="url(#bg)" stroke="#395265" stroke-width="2"/>
+<rect x="730" y="1" width="469" height="298" rx="22" fill="url(#grid)"/>
+<path d="M55 52h34" stroke="#83D9C4" stroke-width="3" stroke-linecap="round"/>
+<text x="103" y="57" font-family="Arial,Helvetica,sans-serif" font-size="15" font-weight="700" letter-spacing="3" fill="#A6D5CD">LOCAL-FIRST AI / REVIEW WORKBENCH</text>
+<text x="55" y="135" font-family="Arial,Helvetica,sans-serif" font-size="68" font-weight="700" letter-spacing="-2" fill="#F3F6F7">ClearVault<tspan fill="#83D9C4">.</tspan></text>
+<text x="57" y="183" font-family="Arial,Helvetica,sans-serif" font-size="25" font-weight="400" fill="#D5E3E8">Private by design.</text>
+<text x="57" y="216" font-family="Arial,Helvetica,sans-serif" font-size="25" font-weight="400" fill="#D5E3E8">Evidence before decisions.</text>
+<text x="57" y="266" font-family="Arial,Helvetica,sans-serif" font-size="13" font-weight="700" letter-spacing="2" fill="#92A7B5">PRIVACY  /  VERIFICATION  /  HUMAN OVERSIGHT</text>
+<rect x="815" y="43" width="285" height="214" rx="18" fill="#142736" stroke="#3B5C69" stroke-width="1.5" stroke-dasharray="6 6"/>
+<path d="M958 65L1025 90V148C1025 193 995 218 958 237C921 218 891 193 891 148V90Z" fill="#153B3D" stroke="#83D9C4" stroke-width="2.5"/>
+<rect x="929" y="108" width="58" height="79" rx="5" fill="#102B30" stroke="#B0DED1" stroke-width="2"/>
+<path d="M940 126H975M940 138H975M940 150H961" fill="none" stroke="#B0DED1" stroke-width="2" stroke-linecap="round"/>
+<circle cx="982" cy="174" r="19" fill="#83D9C4" stroke="#153B3D" stroke-width="3"/>
+<path d="M973 174L979 180L991 167" fill="none" stroke="#102B30" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M765 150H815M1100 150H1149" stroke="#527A84" stroke-width="2" stroke-dasharray="4 5"/>
+<circle cx="765" cy="150" r="5" fill="#83D9C4"/><circle cx="1149" cy="150" r="5" fill="#83D9C4"/>
+</svg>
