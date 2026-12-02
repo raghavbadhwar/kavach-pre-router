@@ -24,6 +24,7 @@ from starlette.responses import JSONResponse, Response
 from . import structural_packs
 from .document_worker import MAX_UPLOAD_BYTES, main as document_worker_main, validate_text
 from .errors import GatewayError
+from .dispatch_guard import check_declared_hold
 from .policy import ReviewRequired, TASKS
 from .review import Wire
 from .security import require_hidden
@@ -146,6 +147,7 @@ def _parse_document(suffix: str, raw: bytes, *, allow_ocr: bool = False) -> str:
 
 
 def _protect_document(suffix, text, vault, scope):
+    check_declared_hold(text)
     required = set(structural_packs.required_values(text))
     if suffix == ".csv":
         rows = csv.reader(io.StringIO(text, newline=""), strict=True)

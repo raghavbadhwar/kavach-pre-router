@@ -14,6 +14,7 @@ from starlette.types import ASGIApp, Receive, Scope as ASGIScope, Send
 from . import documents, protocol, qualification, structural_packs, verified_stream
 from .admission import Admission, AdmissionMiddleware, SLOT_DIRECTORY_ENV
 from .adviser import advise
+from .dispatch_guard import check_declared_hold
 from .errors import GatewayError
 from .file_lifecycle import FileLifecycle, delete_derivative
 from .field_policy import FieldPolicy
@@ -101,6 +102,7 @@ def required_request_values(data, field_for=structural_packs.protected_field):
                     visit(parsed, depth + 1)
                     return
             values.update(structural_packs.required_values(node))
+            check_declared_hold(node)
 
     for field in ("messages", "input", "instructions"):
         visit(data.get(field), 0)
