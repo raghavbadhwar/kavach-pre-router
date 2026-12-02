@@ -1,6 +1,6 @@
 # Dossier format
 
-[Back to Kavach](../README.md)
+[Back to ClearVault](../README.md)
 
 The workbench accepts plain text or structured JSON. It does not currently extract directly from PDFs, scanned files or images. Use synthetic inputs for development.
 

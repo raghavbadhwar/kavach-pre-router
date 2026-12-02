@@ -1,10 +1,10 @@
 # Security and privacy
 
-[Back to Kavach](README.md)
+[Back to ClearVault](README.md)
 
 ## Intended use
 
-Kavach is a loopback-only research prototype for synthetic document review. It is not a production security gateway, certified compliance system, legal advice service, or independently audited privacy product. Do not expose this application to the public internet or submit real confidential client material without further engineering and independent assessment.
+ClearVault is a loopback-only research prototype for synthetic document review. It is not a production security gateway, certified compliance system, legal advice service, or independently audited privacy product. Do not expose this application to the public internet or submit real confidential client material without further engineering and independent assessment.
 
 ## Implemented boundaries
 

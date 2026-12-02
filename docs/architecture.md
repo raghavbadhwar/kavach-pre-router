@@ -1,8 +1,8 @@
 # Architecture
 
-[Back to Kavach](../README.md)
+[Back to ClearVault](../README.md)
 
-Kavach is a local, browser-based review workbench. The Next.js server binds to loopback and exposes a same-origin API. A deterministic verification path remains available when every model integration is disabled or unavailable.
+ClearVault is a local, browser-based review workbench. The Next.js server binds to loopback and exposes a same-origin API. A deterministic verification path remains available when every model integration is disabled or unavailable.
 
 ## Data flow
 

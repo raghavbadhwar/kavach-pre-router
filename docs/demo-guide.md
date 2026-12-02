@@ -1,6 +1,6 @@
 # Demo walkthrough
 
-[Back to Kavach](../README.md)
+[Back to ClearVault](../README.md)
 
 **Audience:** reviewers, innovation teams and engineers. **Use synthetic data only.** The demo does not require an external AI service.
 

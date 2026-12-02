@@ -1,6 +1,6 @@
 # Optional model integrations
 
-[Back to Kavach](../README.md)
+[Back to ClearVault](../README.md)
 
 The default demonstration does not require a model runtime or API key. These integrations are optional. Keep keys server-side; never commit credentials. Only enable hosted integrations after the appropriate data-handling agreement and operational controls have been verified.
 
@@ -16,15 +16,15 @@ The default demonstration does not require a model runtime or API key. These int
 
 ## Perplexity Decider
 
-Kavach uses Decider as a typed adviser after deterministic verification. Its request contains opaque evidence handles, statuses, unit categories, and counts. It contains no raw document text, original identifiers, source quotes, or exact financial amounts. Decisions below an illustrative 0.75 top-probability threshold abstain. The application binds citations to local evidence and keeps model advice separate from its deterministic hold and human release controls.
+ClearVault uses Decider as a typed adviser after deterministic verification. Its request contains opaque evidence handles, statuses, unit categories, and counts. It contains no raw document text, original identifiers, source quotes, or exact financial amounts. Decisions below an illustrative 0.75 top-probability threshold abstain. The application binds citations to local evidence and keeps model advice separate from its deterministic hold and human release controls.
 
 - **Local**. Run [Decider for Mac](https://docs.perplexity.ai/docs/decisions/decider-for-mac) on a supported machine with its default loopback port 8080 and set `KAVACH_DECIDER_MODE=local`. This selects the pinned `pplx-decider-flash-v1.2` model, including under `ONPREM_ONLY`. The [official Q8_0 release](https://huggingface.co/perplexity-ai/pplx-decider-flash-gguf-v1.2/tree/2514d5f0b7fbbe1ee1bfec9ffb5801a60289b4cc) is Apache-2.0. Its 5.16 GB text file is SHA-256 `ffb27ade8976765b0e6943a0b7f5f3fd0f7042d45ad90256a76d608bcd3942c2`. The model is installed by the runtime, outside this repository.
 - **Hosted**. Set `KAVACH_DECIDER_MODE=hosted`, `PERPLEXITY_API_KEY`, and `KAVACH_ZDR_APPROVED=true` only after an operator confirms the account agreement covers the [Decisions API](https://docs.perplexity.ai/docs/decisions/decisions) and chosen model. Hosted Decider uses pinned `pplx-decider-flash-v1.3` and runs only under `CLOUD_ALLOWED`. Perplexity documents [account-specific retention](https://docs.perplexity.ai/docs/resources/privacy-security).
-- **Fallback**. Set `KAVACH_OLLAMA_PORT` to a loopback Ollama runtime started with cloud features disabled. The optional `KAVACH_LOCAL_DECISION_MODEL` defaults to a preinstalled `qwen3:1.7b`. Kavach can use this adviser if Decider is unavailable or abstains. The pipeline also works with neither runtime.
+- **Fallback**. Set `KAVACH_OLLAMA_PORT` to a loopback Ollama runtime started with cloud features disabled. The optional `KAVACH_LOCAL_DECISION_MODEL` defaults to a preinstalled `qwen3:1.7b`. ClearVault can use this adviser if Decider is unavailable or abstains. The pipeline also works with neither runtime.
 
 ## Codex CLI frontier demo
 
-Set `KAVACH_CODEX_DEMO=true` when starting Kavach. The server uses a recent `codex` executable on PATH and the workstation's existing file-backed ChatGPT CLI login. `KAVACH_CODEX_BIN` and `KAVACH_CODEX_MODEL` can select the installed executable and model. The default model is `gpt-6.2-sol`.
+Set `KAVACH_CODEX_DEMO=true` when starting ClearVault. The server uses a recent `codex` executable on PATH and the workstation's existing file-backed ChatGPT CLI login. `KAVACH_CODEX_BIN` and `KAVACH_CODEX_MODEL` can select the installed executable and model. The default model is `gpt-6.2-sol`.
 
 With **Cloud allowed**, the two built-in synthetic dossiers send one batch of three advisory tasks through Codex. **On-prem only** and every custom dossier bypass this adapter. The request contains check statuses, unit categories, counts and opaque evidence IDs. The subprocess runs in a temporary workspace with shell, web, personal plugins and hooks disabled. The server validates the JSON and binds the returned IDs to local evidence. Codex token usage appears in the advisory trace separately from the routing cost estimates.
 

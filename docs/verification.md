@@ -1,6 +1,6 @@
 # Verification and development
 
-[Back to Kavach](../README.md)
+[Back to ClearVault](../README.md)
 
 ## Run checks locally
 

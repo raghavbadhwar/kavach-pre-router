@@ -1,10 +1,11 @@
 <p align="center">
-  <img src="docs/assets/kavach-banner.svg" alt="Kavach — private by design, evidence before decisions" width="100%">
+  <img src="docs/assets/kavach-banner.svg" alt="ClearVault — private by design, evidence before decisions" width="100%">
 </p>
 
-<h1 align="center">Kavach</h1>
+<h1 align="center">ClearVault</h1>
 <p align="center"><strong>Privacy-first AI for confidential document review.</strong></p>
 <p align="center">Local-first prototype · Evidence-linked verification · Human approval</p>
+<p align="center"><sub>Formerly Kavach · Existing repository and runtime identifiers are retained for compatibility.</sub></p>
 <p align="center">
   <a href="#quick-start">Quick start</a> ·
   <a href="#how-it-works">Architecture</a> ·
@@ -19,11 +20,11 @@
 
 Regulated organisations need AI to make sense of complex documents, but confidentiality, inaccurate calculations, unsupported claims and outdated clauses can make unreviewed AI outputs unsuitable for consequential decisions.
 
-Kavach is a working local-first prototype that separates deterministic document verification from optional AI advice. It is designed to make each supported finding traceable to source evidence, restrict what optional hosted models can receive, and require human approval before releasing a review record.
+ClearVault is a working local-first prototype that separates deterministic document verification from optional AI advice. It is designed to make each supported finding traceable to source evidence, restrict what optional hosted models can receive, and require human approval before releasing a review record.
 
 > **Project status:** local research and demonstration MVP. The current examples cover Indian NBFC underwriting and infrastructure tender review using synthetic dossiers. Legal and other regulated workflows are potential extensions, not validated product capabilities. Not a production compliance certification.
 
-## What Kavach does
+## What ClearVault does
 
 | Capability | What the prototype implements |
 | :--- | :--- |
