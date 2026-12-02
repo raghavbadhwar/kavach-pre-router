@@ -11,22 +11,28 @@ MAX_PROTECTED_VALUES = 256
 MAX_PROTECTED_SPANS = 32_768
 
 _LABELS = {
+    "taxpayer_id": ("taxpayer id", "taxpayer identification number", "tax identification number", "करदाता पहचान संख्या"),
+    "bank_account_number": ("bank account number", "bank account no", "बैंक खाता संख्या", "बैंक खाता नंबर"),
     "lab_record_code": (
         "lab record code", "laboratory record code", "प्रयोगशाला रिकॉर्ड कोड", "लैब रिकॉर्ड कोड", "lab record कोड",
     ),
     "member_id": ("member id", "member identification number", "सदस्य आईडी", "member आईडी"),
     "patient_id": ("patient id", "patient identification number", "मरीज़ आईडी", "रोगी आईडी", "patient आईडी"),
     "medical_record_number": (
-        "medical record number", "mrn", "चिकित्सा रिकॉर्ड संख्या", "मेडिकल रिकॉर्ड नंबर", "medical record नंबर",
+        "medical record number", "mrn", "चिकित्सा रिकॉर्ड संख्या", "मेडिकल रिकॉर्ड नंबर",
+        "मेडिकल रिकॉर्ड संख्या", "medical record नंबर",
     ),
     "health_claim_id": ("health insurance claim id", "स्वास्थ्य बीमा दावा आईडी", "health claim आईडी"),
-    "employee_id": ("employee id", "employee identification number", "कर्मचारी आईडी", "employee आईडी"),
+    "employee_id": ("employee id", "employee identification number", "कर्मचारी आईडी",
+                    "कर्मचारी पहचान संख्या", "employee आईडी"),
     "payroll_id": ("payroll id", "payroll identification number", "वेतन आईडी", "पेरोल आईडी", "payroll आईडी"),
     "employee_pension_id": ("universal account number", "uan", "यूनिवर्सल अकाउंट नंबर", "uan नंबर"),
     "employee_insurance_id": ("esic insurance number", "ईएसआईसी बीमा संख्या", "esic बीमा नंबर"),
     "patient_name": ("patient name", "रोगी का नाम", "patient का नाम"),
     "employee_name": ("employee name", "कर्मचारी का नाम", "employee का नाम"),
     "account_holder_name": ("account holder name", "खाताधारक का नाम", "account holder का नाम"),
+    "taxpayer_name": ("taxpayer name", "करदाता का नाम"),
+    "person_alias": ("person alias", "patient alias", "employee alias", "व्यक्ति का उपनाम", "रोगी का उपनाम"),
     "patient_address": ("patient address", "रोगी का पता", "patient का पता"),
     "employee_address": ("employee address", "कर्मचारी का पता", "employee का पता"),
     "account_holder_address": ("account holder address", "खाताधारक का पता"),
@@ -43,8 +49,40 @@ _DECLARATION = re.compile(
     r"[ \t]*",
     re.IGNORECASE | re.MULTILINE,
 )
+_FIELD_BOUNDARY = r"(?<![\w\u0900-\u097f-])"
+_ENGLISH_ASSIGNMENT = re.compile(
+    rf"{_FIELD_BOUNDARY}{_LABEL}"
+    r"(?:[ \t]+(?:on|in)[ \t]+(?:the|this|that|a|an)(?:[ \t]+[a-z][a-z-]{0,31}){1,5}?)?"
+    r"[ \t]+is(?=[ \t\r\n]|$)[ \t]*",
+    re.IGNORECASE,
+)
+_SENTENCE_END = r"(?=[ \t]*(?:[.,;!?।|\r\n]|$))"
+_HINDI_VALUE = (r"[ \t]+(?P<value>(?![ \t:=：]|\bis\b)[^;!?।|\r\n]{1,164}?)[ \t]+"
+                rf"(?:दर्ज[ \t]+)?है{_SENTENCE_END}")
+_HINDI_ASSIGNMENT = re.compile(rf"{_FIELD_BOUNDARY}{_LABEL}{_HINDI_VALUE}", re.IGNORECASE)
+_DIRECT_ACCOUNT = re.compile(
+    rf"{_FIELD_BOUNDARY}bank[ \t]+account[ \t]+(?:number|no)[ \t]+"
+    rf"(?P<value>[0-9][0-9 \t-]*?)(?:{_SENTENCE_END}|(?=[ \t]+(?:must|should|will|was)[ \t]+))",
+    re.IGNORECASE,
+)
+_ENGLISH_PERSON = r"[A-Z][A-Za-z'’-]{1,39}(?:[ \t]+[A-Z][A-Za-z'’-]{1,39}){1,3}"
+_HINDI_PERSON = r"[\u0900-\u0963\u0972-\u097f]{2,40}[ \t]+[\u0900-\u0963\u0972-\u097f]{2,40}"
+_ENGLISH_ALIAS_RELATION = re.compile(
+    rf"(?:{_FIELD_BOUNDARY}(?P<english>{_ENGLISH_PERSON})"
+    rf"|(?:^|[.,;!?।\r\n])[ \t]*(?P<hindi>{_HINDI_PERSON}))"
+    r"[ \t]+uses[ \t]+(?:the[ \t]+)?(?:alias|name)(?=[ \t\r\n]|$)[ \t]*",
+)
+_HINDI_ALIAS_RELATION = re.compile(
+    rf"(?:{_FIELD_BOUNDARY}(?P<person>{_ENGLISH_PERSON})[ \t]+|{_FIELD_BOUNDARY})"
+    rf"(?:का|उसका|उनका)[ \t]+(?:alias|उपनाम){_HINDI_VALUE}",
+)
+_PROCESS_PREDICATE = re.compile(
+    r"(?:a|an|the|required|mandatory|optional|needed|missing|unknown|unavailable|masked|redacted)"
+    r"(?=[ \t.,;!?।\r\n]|$)"
+)
 _ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/-]{2,46}[A-Za-z0-9]")
 _RAW_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/-]*")
+_BANK_ACCOUNT = re.compile(r"[0-9]{9,18}")
 _END = re.compile(r"[ \t]*(?:[.,;!?।|]|[)\]}](?=[\s.,;!?।|)\]}]|$)|(?=[\r\n]|$))")
 _QUOTED_END = re.compile(r"(?=[\s.,;!?।|)\]}]|$)")
 _QUOTES = {'"': '"', "'": "'", "`": "`", "“": "”", "‘": "’", "«": "»", "「": "」", "『": "』"}
@@ -98,51 +136,93 @@ def validated_value(value: object, kind: str = "identifier") -> str:
     """Reject ambiguous declarations rather than masking a possible fragment."""
     if not isinstance(value, str):
         raise GatewayError(422, "unverified_protected_value")
-    if kind.endswith(("_name", "_address")):
+    if kind.endswith(("_name", "_address")) or kind == "person_alias":
         if not _named_text(value, address=kind.endswith("_address")):
             raise GatewayError(422, "unverified_protected_value")
+    elif kind == "bank_account_number":
+        if not _BANK_ACCOUNT.fullmatch(value):
+            raise GatewayError(422, "unverified_protected_value")
     elif not _ID.fullmatch(value):
+        raise GatewayError(422, "unverified_protected_value")
+    elif kind == "taxpayer_id" and not any(char.isdigit() for char in value):
         raise GatewayError(422, "unverified_protected_value")
     return value
 
 
 def required_values(text: str) -> frozenset[str]:
-    """Discover whole values in explicit prose and two-column Markdown labels."""
-    source = text
+    """Discover whole values in explicit assignments and two-column labels."""
     values = set()
-    for label in _DECLARATION.finditer(source):
+
+    def keep(value, kind):
+        values.add(validated_value(value, kind))
+        if len(values) > MAX_PROTECTED_VALUES:
+            raise GatewayError(422, "too_many_protected_values")
+
+    def field(label):
         kind = protected_field(label["label"])
         if kind is None:
             raise GatewayError(422, "unverified_protected_value")
-        start = label.end()
-        closer = _QUOTES.get(source[start:start + 1])
-        if closer:
-            end = source.find(closer, start + 1)
-            if end < 0 or not _QUOTED_END.match(source, end + 1):
-                raise GatewayError(422, "unverified_protected_value")
-            values.add(validated_value(source[start + 1:end], kind))
-        elif kind.endswith("_address"):
-            raise GatewayError(422, "unverified_protected_value")
-        elif kind.endswith("_name"):
-            match = _UNTYPED_NAME.match(source, start)
-            if not match:
-                raise GatewayError(422, "unverified_protected_value")
-            name = match[0].rstrip()
-            words = name.split()
-            if not words or source[match.end():match.end() + 1] == "." and len(words[-1]) == 1:
-                raise GatewayError(422, "unverified_protected_value")
-            values.add(validated_value(name, kind))
-        else:
-            match = _RAW_ID.match(source, start)
-            if not match:
-                raise GatewayError(422, "unverified_protected_value")
-            end = match.end() - int(match[0].endswith("."))
-            if not _END.match(source, end):
-                raise GatewayError(422, "unverified_protected_value")
-            values.add(validated_value(source[start:end]))
-        if len(values) > MAX_PROTECTED_VALUES:
-            raise GatewayError(422, "too_many_protected_values")
+        return kind
+
+    for label in _DECLARATION.finditer(text):
+        kind = field(label)
+        keep(_assigned_value(text, label.end(), kind), kind)
+    for label in _ENGLISH_ASSIGNMENT.finditer(text):
+        if not _PROCESS_PREDICATE.match(text, label.end()):
+            kind = field(label)
+            keep(_assigned_value(text, label.end(), kind), kind)
+    for label in _HINDI_ASSIGNMENT.finditer(text):
+        kind = field(label)
+        keep(_postposed_value(label["value"], kind), kind)
+    for label in _DIRECT_ACCOUNT.finditer(text):
+        keep(label["value"], "bank_account_number")
+    for relation in _ENGLISH_ALIAS_RELATION.finditer(text):
+        keep(relation["english"] or relation["hindi"], "person_alias")
+        keep(_assigned_value(text, relation.end(), "person_alias"), "person_alias")
+    for relation in _HINDI_ALIAS_RELATION.finditer(text):
+        if relation["person"]:
+            keep(relation["person"], "person_alias")
+        keep(_postposed_value(relation["value"], "person_alias"), "person_alias")
     return frozenset(values)
+
+
+def _postposed_value(raw, kind):
+    value = raw.strip()
+    closer = _QUOTES.get(value[:1])
+    if closer:
+        if len(value) < 2 or value[-1] != closer:
+            raise GatewayError(422, "unverified_protected_value")
+        return value[1:-1]
+    if kind.endswith("_address"):
+        raise GatewayError(422, "unverified_protected_value")
+    return value
+
+
+def _assigned_value(source, start, kind):
+    closer = _QUOTES.get(source[start:start + 1])
+    if closer:
+        end = source.find(closer, start + 1)
+        if end < 0 or not _QUOTED_END.match(source, end + 1):
+            raise GatewayError(422, "unverified_protected_value")
+        return source[start + 1:end]
+    if kind.endswith("_address"):
+        raise GatewayError(422, "unverified_protected_value")
+    if kind.endswith("_name") or kind == "person_alias":
+        match = _UNTYPED_NAME.match(source, start)
+        if not match:
+            raise GatewayError(422, "unverified_protected_value")
+        name = match[0].rstrip()
+        words = name.split()
+        if not words or source[match.end():match.end() + 1] == "." and len(words[-1]) == 1:
+            raise GatewayError(422, "unverified_protected_value")
+        return name
+    match = _RAW_ID.match(source, start)
+    if not match:
+        raise GatewayError(422, "unverified_protected_value")
+    end = match.end() - int(match[0].endswith("."))
+    if not _END.match(source, end):
+        raise GatewayError(422, "unverified_protected_value")
+    return source[start:end]
 
 
 def exact_spans(text: str, values) -> list[tuple[int, int]]:
