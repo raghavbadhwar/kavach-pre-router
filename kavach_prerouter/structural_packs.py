@@ -6,7 +6,7 @@ import unicodedata
 from .errors import GatewayError
 
 
-PACK_VERSIONS = {"common": 2, "india-financial": 2, "healthcare": 3, "employee": 3}
+PACK_VERSIONS = {"common": 3, "india-financial": 3, "healthcare": 4, "employee": 4}
 MAX_PROTECTED_VALUES = 256
 MAX_PROTECTED_SPANS = 32_768
 
@@ -75,6 +75,10 @@ _ENGLISH_ALIAS_RELATION = re.compile(
 _HINDI_ALIAS_RELATION = re.compile(
     rf"(?:{_FIELD_BOUNDARY}(?P<person>{_ENGLISH_PERSON})[ \t]+|{_FIELD_BOUNDARY})"
     rf"(?:का|उसका|उनका)[ \t]+(?:alias|उपनाम){_HINDI_VALUE}",
+)
+_BARE_ALIAS = re.compile(
+    r"[^\W\d_](?:[^\W\d_]|['’-]|[\u0300-\u036f\u0900-\u0963\u0972-\u097f]){1,79}"
+    r"(?=[ \t]*(?:[.,;!?।|\r\n]|$)|[ \t]+(?:at|in|on|for|within|during)[ \t]+)"
 )
 _PROCESS_PREDICATE = re.compile(
     r"(?:a|an|the|required|mandatory|optional|needed|missing|unknown|unavailable|masked|redacted)"
@@ -171,18 +175,21 @@ def required_values(text: str) -> frozenset[str]:
         if not _PROCESS_PREDICATE.match(text, label.end()):
             kind = field(label)
             keep(_assigned_value(text, label.end(), kind), kind)
-    for label in _HINDI_ASSIGNMENT.finditer(text):
-        kind = field(label)
-        keep(_postposed_value(label["value"], kind), kind)
+    if "है" in text:
+        for label in _HINDI_ASSIGNMENT.finditer(text):
+            kind = field(label)
+            keep(_postposed_value(label["value"], kind), kind)
+        if "उपनाम" in text or "alias" in text:
+            for relation in _HINDI_ALIAS_RELATION.finditer(text):
+                if relation["person"]:
+                    keep(relation["person"], "person_alias")
+                keep(_postposed_value(relation["value"], "person_alias"), "person_alias")
     for label in _DIRECT_ACCOUNT.finditer(text):
         keep(label["value"], "bank_account_number")
-    for relation in _ENGLISH_ALIAS_RELATION.finditer(text):
-        keep(relation["english"] or relation["hindi"], "person_alias")
-        keep(_assigned_value(text, relation.end(), "person_alias"), "person_alias")
-    for relation in _HINDI_ALIAS_RELATION.finditer(text):
-        if relation["person"]:
-            keep(relation["person"], "person_alias")
-        keep(_postposed_value(relation["value"], "person_alias"), "person_alias")
+    if "uses" in text and ("alias" in text or "name" in text):
+        for relation in _ENGLISH_ALIAS_RELATION.finditer(text):
+            keep(relation["english"] or relation["hindi"], "person_alias")
+            keep(_assigned_value(text, relation.end(), "person_alias"), "person_alias")
     return frozenset(values)
 
 
@@ -207,7 +214,12 @@ def _assigned_value(source, start, kind):
         return source[start + 1:end]
     if kind.endswith("_address"):
         raise GatewayError(422, "unverified_protected_value")
-    if kind.endswith("_name") or kind == "person_alias":
+    if kind == "person_alias":
+        alias = _BARE_ALIAS.match(source, start)
+        if not alias:
+            raise GatewayError(422, "unverified_protected_value")
+        return alias[0]
+    if kind.endswith("_name"):
         match = _UNTYPED_NAME.match(source, start)
         if not match:
             raise GatewayError(422, "unverified_protected_value")

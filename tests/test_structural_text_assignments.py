@@ -15,6 +15,8 @@ from kavach_prerouter.structural_packs import protected_field, required_values, 
     ("रोगी का नाम रेवा तरंगपर्ण है। रिपोर्ट शाम को मिलेगी।", {"रेवा तरंगपर्ण"}),
     ("The taxpayer name is Alba Overmere. The report is one page.", {"Alba Overmere"}),
     ("In the form, Alba Overmere uses the alias Violetmere. Violetmere called.", {"Alba Overmere", "Violetmere"}),
+    ("Alba Overmere uses the name Violetmere at the desk.", {"Alba Overmere", "Violetmere"}),
+    ('Alba Overmere uses the alias "Blue Willow" for reconciliation.', {"Alba Overmere", "Blue Willow"}),
     ("सूरज छायापंख uses the alias Quartzfen. Quartzfen called.", {"सूरज छायापंख", "Quartzfen"}),
     ("Alba Overmere का alias तरंगिका है।", {"Alba Overmere", "तरंगिका"}),
     ("पर्ची में उसका उपनाम तरंगिका है।", {"तरंगिका"}),
@@ -36,6 +38,7 @@ def test_explicit_assignments_capture_complete_raw_values(text, values):
     "मेडिकल रिकॉर्ड संख्या MRN-१२९८ है।",
     "कर्मचारी का पता बाग़ की सड़क है।",
     'Person alias is "Harborfen.',
+    "Person alias is Blue Willow.",
     "Patient name is I. Reedfen.",
 ])
 def test_explicit_ambiguous_assignments_fail_closed(text):
@@ -71,9 +74,9 @@ def test_bound_assignments_repeat_and_roundtrip_without_masking_task_facts(tmp_p
     scope = Scope("fictional", "assignment", "session")
     source = ("Employee ID is HR-QL-61425. Previous authorization used HR-QL-61425.\n"
               "करदाता पहचान संख्या TAX-TRN-47113 दर्ज है। Operational ticket BATCH-269 stays open. "
-              "Complete in two business days.")
+              "Alba Overmere uses the alias Violetmere at the desk. Violetmere called. Complete in two business days.")
     protected = vault.mask(scope, source)
     released = TOKEN.sub("", protected)
-    assert not any(piece in released for piece in ("HR-QL", "61425", "TAX-TRN", "47113"))
-    assert "BATCH-269" in released and "two business days" in released
+    assert not any(piece in released for piece in ("HR-QL", "61425", "TAX-TRN", "47113", "Violetmere", "Overmere"))
+    assert all(fact in released for fact in ("BATCH-269", "at the desk", "two business days"))
     assert vault.restore(scope, protected) == source
