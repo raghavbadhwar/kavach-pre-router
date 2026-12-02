@@ -1,7 +1,7 @@
 import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { approvalCredentials } from "../../../lib/kavach/approval";
+import { approvalCredentials, approvalIdentity } from "../../../lib/kavach/approval";
 import { digest, issueCertificate } from "../../../lib/kavach/audit";
 import { fixtures } from "../../../lib/kavach/fixtures";
 import { airGapped } from "../../../lib/kavach/gateway";
@@ -11,9 +11,15 @@ import { runRequest } from "../../../lib/kavach/schema";
 export const runtime = "nodejs";
 
 const cookie = "kavach_session";
+const actorCredential = { role: z.enum(["analyst", "manager"]), key: z.string().min(1).max(1280) };
 const approveRequest = z.object({
-  action: z.literal("approve"), matterId: z.uuid(), role: z.enum(["analyst", "manager"]), key: z.string().min(1).max(256),
+  action: z.literal("approve"), matterId: z.uuid(), ...actorCredential,
 }).strict();
+const assignedRun = runRequest.extend({ assignment: z.object({ key: actorCredential.key, manager: approvalIdentity }).strict().optional() });
+const reviewRequest = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("queue"), ...actorCredential }).strict(),
+  z.object({ action: z.literal("resume"), matterId: z.uuid(), ...actorCredential }).strict(),
+]);
 let running = 0;
 const json = (data: unknown, status = 200) => NextResponse.json(data, { status, headers: { "Cache-Control": "no-store" } });
 
@@ -75,15 +81,32 @@ export async function POST(request: NextRequest) {
     return json({ error: "Local workbench state unavailable." }, 503);
   }
   const currentSession = readSession(request.cookies.get(cookie)?.value, now, store.sessionKey);
+  const unavailable = () => json({ error: "Matter unavailable or expired." }, 404);
+
+  const review = reviewRequest.safeParse(body);
+  if (review.success) {
+    if (!isolated || !credentials.named) return unavailable();
+    const { role, key, action } = review.data;
+    const identity = credentials.identify(role, key);
+    if (!identity) return json({ error: "Approval key rejected." }, 403);
+    const actor = { role, identity };
+    try {
+      if (action === "queue") return json({ matters: store.queue(now, actor) });
+      return store.update(review.data.matterId, "", now, matter => ({
+        response: json({ record: matter.record, approvals: matter.approvals, certificate: matter.certificate ?? null }),
+      }), actor) ?? unavailable();
+    } catch {
+      return json({ error: "Local workbench state unavailable." }, 503);
+    }
+  }
 
   const approval = approveRequest.safeParse(body);
   if (approval.success) {
     const { matterId, role, key } = approval.data;
-    const unavailable = () => json({ error: "Matter unavailable or expired." }, 404);
-    if (!currentSession) return unavailable();
+    const identity = credentials.identify(role, key);
+    if (!currentSession && (!isolated || !credentials.named || !identity)) return unavailable();
     try {
-      return store.update(matterId, currentSession, now, matter => {
-        const identity = credentials.identify(role, key);
+      return store.update(matterId, currentSession ?? "", now, matter => {
         if (!identity)
           return { response: json({ error: "Approval key rejected." }, 403) };
         if (role === "manager" && !matter.approvals.some(entry => entry.role === "analyst"))
@@ -94,17 +117,24 @@ export async function POST(request: NextRequest) {
           if (role === "manager") matter.certificate = issueCertificate({ ...matter.record, approvals: [...matter.approvals] });
         }
         return { response: json({ approvals: matter.approvals, certificate: matter.certificate ?? null }), changed };
-      }) ?? unavailable();
+      }, credentials.named && identity ? { role, identity } : undefined) ?? unavailable();
     } catch {
       return json({ error: "Local workbench state unavailable." }, 503);
     }
   }
 
-  const parsed = runRequest.safeParse(body);
+  const parsed = assignedRun.safeParse(body);
   if (!parsed.success) return json({ error: "Select a dossier and a valid residency policy." }, 400);
   const capacity = () => json({ error: "Local workbench capacity reached. Try again after an active matter expires." }, 429);
   if (running >= 2 || activeCount >= 40) return capacity();
-  const { scenario, mode, custom } = parsed.data;
+  const { scenario, mode, custom, assignment } = parsed.data;
+  let assigned;
+  if (assignment) {
+    const analyst = isolated && credentials.named && credentials.identify("analyst", assignment.key);
+    if (!analyst || !credentials.known("manager", assignment.manager))
+      return json({ error: "Named analyst and manager required." }, 403);
+    assigned = { analyst, manager: assignment.manager };
+  }
   let input;
   try { input = scenario === "custom" ? customInput(custom ?? "") : fixtures[scenario]; }
   catch (error) { return json({ error: error instanceof Error ? error.message : "Unable to parse dossier." }, 400); }
@@ -115,9 +145,10 @@ export async function POST(request: NextRequest) {
     const { result, auditRecord } = await runPipeline(input, mode, digest("tenant:" + session), session);
     const pending = issueCertificate(auditRecord);
     const created = Date.now();
-    if (!store.add(result.matterId, { session, record: auditRecord, approvals: [], expires: created + ttlSeconds * 1000 }, created))
+    if (!store.add(result.matterId, { session, assigned, record: auditRecord, approvals: [], expires: created + ttlSeconds * 1000 }, created))
       return capacity();
-    const response = json({ ...result, provisionalHash: pending.sha256, demoApproval: credentials.demo });
+    const response = json({ ...result, provisionalHash: pending.sha256, demoApproval: credentials.demo,
+      namedReview: isolated && credentials.named });
     response.cookies.set(cookie, signedSession(session, store.sessionKey), { httpOnly: true, sameSite: "strict", secure: request.nextUrl.protocol === "https:", path: "/", maxAge: ttlSeconds });
     return response;
   } catch (error) {

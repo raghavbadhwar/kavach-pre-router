@@ -3,12 +3,13 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowDownToLine, ArrowLeft, ArrowRight, CheckCircle2, ChevronDown, LoaderCircle, Printer, ShieldCheck, TriangleAlert } from "lucide-react";
 import { Button } from "./components/button";
+import { AssignedReview } from "./components/assigned-review";
 import { Task, TaskContent, TaskTrigger } from "./components/task";
 import type { Approval, Certificate, RunResult } from "../lib/kavach/pipeline";
 import type { Evidence, Residency } from "../lib/kavach/schema";
 import type { Check } from "../lib/kavach/verifier";
 
-type Result = RunResult & { provisionalHash: string; demoApproval: boolean };
+type Result = RunResult & { provisionalHash: string; demoApproval: boolean; namedReview: boolean };
 type Scenario = "loan" | "tender" | "tender-8412" | "custom";
 type CompletedRun = { scenario: Scenario; mode: Residency; input: string; result: Result };
 const isFinding = (check: Check) => check.status === "exception" || check.status === "rejected";
@@ -92,11 +93,11 @@ export default function Workbench() {
     setSelectedLine(undefined);
   }
 
-  async function run(nextScenario: Scenario, nextMode: Residency, input = "") {
+  async function run(nextScenario: Scenario, nextMode: Residency, input = "", assignment?: { key: string; manager: string }) {
     setCompleted(undefined); setCertificate(undefined); setApprovals([]); setError(""); setKey(""); setBusy(true);
     setShowAll(false); clearCitation();
     try {
-      const response: Result = await send({ scenario: nextScenario, mode: nextMode, custom: input });
+      const response: Result = await send({ scenario: nextScenario, mode: nextMode, custom: input, assignment });
       setCompleted({ scenario: nextScenario, mode: nextMode, input, result: response });
       setDocId(response.raw[0].id); setPage(1);
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Unable to verify dossier."); }
@@ -359,6 +360,9 @@ export default function Workbench() {
           : mode === "CLOUD_ALLOWED" ? "Verify dossier to run with the selected policy. Configured external models may be contacted."
           : completed ? "Select Verify dossier to apply the new settings." : "Select Verify dossier to inspect source evidence."}</p>
       </section>}
+
+      {completed?.result.namedReview && !busy && <AssignedReview send={send}
+        create={(key, manager) => run(scenario, mode, custom, { key, manager })} />}
 
       <footer className="flow"><strong>Verification flow</strong><ol>{stages.map((stage, index) => <li key={stage}><span>{index + 1}</span>{stage}</li>)}</ol>
         <span className="flow-state">{rawComparison ? "Simulation" : certificate ? "✓ Released" : result ? "Draft verified" : "Awaiting dossier"}</span></footer>

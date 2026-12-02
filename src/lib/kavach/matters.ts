@@ -5,15 +5,26 @@ import { DatabaseSync } from "node:sqlite";
 import type { AuditRecord } from "./audit";
 import type { Approval, Certificate } from "./pipeline";
 
-type Record = { record: AuditRecord; approvals: Approval[]; certificate?: Certificate };
-export type Matter = Record & { session: string; expires: number };
-type Mutation<T> = (matter: Record) => { response: T; changed?: boolean };
+type Actor = Pick<Approval, "identity" | "role">;
+type MatterRecord = {
+  record: AuditRecord;
+  approvals: Approval[];
+  certificate?: Certificate;
+  assigned?: { analyst: string; manager: string };
+};
+export type Matter = MatterRecord & { session: string; expires: number };
+type Mutation<T> = (matter: MatterRecord) => { response: T; changed?: boolean };
 type Store = {
   sessionKey: Buffer;
   count(now: number): number;
   add(id: string, matter: Matter, now: number): boolean;
-  update<T>(id: string, session: string, now: number, mutate: Mutation<T>): T | null;
+  update<T>(id: string, session: string, now: number, mutate: Mutation<T>, actor?: Actor): T | null;
+  queue(now: number, actor: Actor): Array<{ id: string; expires: number; state: string }>;
 };
+
+function assignedTo(matter: MatterRecord, actor?: Actor) {
+  return actor !== undefined && matter.assigned?.[actor.role] === actor.identity;
+}
 
 const limit = 40;
 const active = new Map<string, Matter>();
@@ -33,6 +44,7 @@ const memory: Store = {
     const matter = active.get(id);
     return matter && matter.session === session && matter.expires > now ? mutate(matter).response : null;
   },
+  queue() { return []; },
 };
 
 function readKey(path: string) {
@@ -79,7 +91,7 @@ function persistentStore(directory: string, keyPath: string): Store {
   }
   const lookupOwner = (session: string) => createHmac("sha256", ownerKey).update(session).digest("hex");
   const aad = (id: string, owner: string, expiry: number) => Buffer.from(JSON.stringify([id, owner, expiry]));
-  function seal(id: string, owner: string, expiry: number, record: Record) {
+  function seal(id: string, owner: string, expiry: number, record: MatterRecord) {
     const iv = randomBytes(12);
     const cipher = createCipheriv("aes-256-gcm", encryptionKey, iv);
     cipher.setAAD(aad(id, owner, expiry));
@@ -100,8 +112,19 @@ function persistentStore(directory: string, keyPath: string): Store {
   const prune = db.prepare("DELETE FROM workbench_matters WHERE expires <= ?");
   const count = db.prepare("SELECT count(*) AS active FROM workbench_matters WHERE expires > ?");
   const insert = db.prepare("INSERT INTO workbench_matters VALUES (?, ?, ?, ?)");
-  const read = db.prepare("SELECT expires, ciphertext FROM workbench_matters WHERE id = ? AND owner = ? AND expires > ?");
+  const read = db.prepare("SELECT owner, expires, ciphertext FROM workbench_matters WHERE id = ? AND expires > ?");
+  const activeRows = db.prepare("SELECT id, owner, expires, ciphertext FROM workbench_matters WHERE expires > ? ORDER BY expires DESC");
   const update = db.prepare("UPDATE workbench_matters SET ciphertext = ? WHERE id = ? AND owner = ?");
+  function openRecord(id: string, row: Record<string, unknown>) {
+    const owner = row.owner as string;
+    const expires = row.expires as number;
+    const bytes = Buffer.from(row.ciphertext as Uint8Array);
+    const decipher = createDecipheriv("aes-256-gcm", encryptionKey, bytes.subarray(0, 12));
+    decipher.setAuthTag(bytes.subarray(12, 28));
+    decipher.setAAD(aad(id, owner, expires));
+    const record: MatterRecord = JSON.parse(Buffer.concat([decipher.update(bytes.subarray(28)), decipher.final()]).toString());
+    return { owner, expires, record };
+  }
   return {
     sessionKey: derive("browser session"),
     count(now) {
@@ -116,21 +139,25 @@ function persistentStore(directory: string, keyPath: string): Store {
         return true;
       });
     },
-    update(id, session, now, mutate) {
-      const owner = lookupOwner(session);
+    update(id, session, now, mutate, actor) {
       return transaction(() => {
         prune.run(now);
-        const row = read.get(id, owner, now);
-        if (!row) return null;
-        const expires = row.expires as number;
-        const bytes = Buffer.from(row.ciphertext as Uint8Array);
-        const decipher = createDecipheriv("aes-256-gcm", encryptionKey, bytes.subarray(0, 12));
-        decipher.setAuthTag(bytes.subarray(12, 28));
-        decipher.setAAD(aad(id, owner, expires));
-        const record: Record = JSON.parse(Buffer.concat([decipher.update(bytes.subarray(28)), decipher.final()]).toString());
+        const row = read.get(id, now);
+        if (!row || !actor && row.owner !== lookupOwner(session)) return null;
+        const { record, owner, expires } = openRecord(id, row);
+        if (record.assigned ? !assignedTo(record, actor) : owner !== lookupOwner(session)) return null;
         const { response, changed } = mutate(record);
         if (changed) update.run(seal(id, owner, expires, record), id, owner);
         return response;
+      });
+    },
+    queue(now, actor) {
+      return activeRows.all(now).flatMap(row => {
+        const id = row.id as string;
+        const { record, expires } = openRecord(id, row);
+        if (!assignedTo(record, actor)) return [];
+        const state = record.certificate ? "released" : record.approvals.length ? "awaiting-manager" : "awaiting-analyst";
+        return [{ id, expires, state }];
       });
     },
   };
