@@ -11,8 +11,62 @@ from pathlib import Path
 
 import httpx
 
+from .codex_privacy import CODEX_PROMPTS, MAX_PROMPT_BYTES
+from .codex_summary import CODEX_SUMMARY, DOCUMENT_SUMMARY
+from .documents import MAX_SENSITIVE_VALUES_BYTES
 from .errors import GatewayError
+from .json_input import strict_loads
 from .security import _loopback_origin
+
+
+def local_client(gateway, token_file):
+    origin = _loopback_origin(gateway)
+    if origin is None or (os.name == "posix" and token_file.stat().st_mode & 0o077):
+        raise ValueError
+    token = token_file.read_text(encoding="ascii").strip()
+    return httpx.Client(base_url=origin, trust_env=False, follow_redirects=False,
+                        headers={"Authorization": "Bearer " + token}, timeout=45)
+
+
+def submit_file(gateway, token_file, source, route, *, upload, sensitive_file=None):
+    try:
+        sensitive_values = []
+        if sensitive_file is not None:
+            with sensitive_file.open("rb") as stream:
+                raw = stream.read(MAX_SENSITIVE_VALUES_BYTES + 1)
+            if len(raw) > MAX_SENSITIVE_VALUES_BYTES:
+                raise ValueError
+            sensitive_values = strict_loads(raw.decode("utf-8"))
+            if type(sensitive_values) is not list:
+                raise ValueError
+        with local_client(gateway, token_file) as client, source.open("rb") as stream:
+            if upload:
+                data = {"purpose": "user_data"}
+                if sensitive_values:
+                    data["sensitive_values"] = json.dumps(sensitive_values, ensure_ascii=False)
+                reply = client.post(route, data=data,
+                                    files={"file": ("document" + source.suffix, stream, "application/octet-stream")})
+            else:
+                raw = stream.read(MAX_PROMPT_BYTES + 1)
+                if len(raw) > MAX_PROMPT_BYTES:
+                    raise ValueError
+                reply = client.post(route, json={"text": raw.decode("utf-8"), "sensitive_values": sensitive_values})
+        if not reply.is_success:
+            code = reply.json().get("error", {}).get("code", "")
+            if not isinstance(code, str) or not re.fullmatch(r"[a-z_]{1,64}", code):
+                code = "gateway_error"
+            print(f"Submission returned HTTP {reply.status_code} ({code}).", file=sys.stderr)
+            return 1
+        print(json.dumps(reply.json(), indent=2, ensure_ascii=False))
+        return 0
+    except (ValueError, OSError, httpx.HTTPError, GatewayError, RecursionError):
+        print("Submission requires a readable local file, valid declarations, a private token file and a loopback gateway.",
+              file=sys.stderr)
+        return 2
+
+
+def submit_document(gateway, token_file, document, *, cloud):
+    return submit_file(gateway, token_file, document, CODEX_SUMMARY if cloud else DOCUMENT_SUMMARY, upload=True)
 
 
 def main():
@@ -26,27 +80,26 @@ def main():
     edit = actions.add_parser("edit")
     edit.add_argument("--version", required=True, type=int)
     edit.add_argument("--text-file", required=True, type=Path)
-    for name in ("approve", "dispatch"):
+    prepare = actions.add_parser("prepare", help="stage the immutable Codex request")
+    prepare.add_argument("--version", required=True, type=int)
+    for name in ("approve", "dispatch", "codex-dispatch"):
         sub = actions.add_parser(name)
         sub.add_argument("--version", required=True, type=int)
-        sub.add_argument("--sha256", required=True, help="digest of the inspected provider request bytes")
+        sub.add_argument("--sha256", required=True, help="digest of the inspected release bytes")
     args = parser.parse_args()
     try:
-        origin = _loopback_origin(args.gateway)
-        if origin is None or not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", args.review_id):
-            parser.error("use a loopback gateway and the opaque review identifier")
-        if os.name == "posix" and args.token_file.stat().st_mode & 0o077:
-            parser.error("token file must be private to the account")
-        token = args.token_file.read_text().strip()
+        if not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", args.review_id):
+            parser.error("use the opaque review identifier")
         if args.action != "inspect" and args.version < 1:
             parser.error("version must be positive")
         path = f"/internal/v1/reviews/{args.review_id}"
-        with httpx.Client(base_url=origin, trust_env=False, follow_redirects=False,
-                          headers={"Authorization": "Bearer " + token}, timeout=45) as client:
+        with local_client(args.gateway, args.token_file) as client:
             if args.action == "inspect":
                 reply = client.get(path)
             elif args.action == "edit":
                 reply = client.put(path, json={"version": args.version, "text": args.text_file.read_text()})
+            elif args.action == "prepare":
+                reply = client.post(path + "/prepare", json={"version": args.version})
             else:
                 if not re.fullmatch(r"[0-9a-f]{64}", args.sha256):
                     parser.error("expected the SHA-256 digest from inspection")
@@ -55,7 +108,7 @@ def main():
                 print(f"Review action returned HTTP {reply.status_code}.", file=sys.stderr)
                 return 1
             data = reply.json()
-            if args.action != "dispatch":
+            if args.action not in {"dispatch", "codex-dispatch"}:
                 if not getattr(args, "show_source", False):
                     data.pop("source", None)
                 encoded = data.get("bytes_b64")

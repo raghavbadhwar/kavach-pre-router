@@ -382,7 +382,7 @@ class Vault:
         except sqlite3.Error:
             raise GatewayError(503, "vault_unavailable") from None
 
-    def _scope_key(self, scope: Scope) -> bytes:
+    def _scope_key(self, scope: Scope, *, release_id: str | None = None) -> bytes:
         assert_active(scope)
         parts = ["scope", scope.tenant, scope.matter, scope.session]
         if scope.qualified:
@@ -392,6 +392,8 @@ class Vault:
             parts += [scope.realm, scope.domain, scope.task]
         if scope.application is not None:
             parts += ["application", scope.application]
+        if release_id is not None:
+            parts += ["codex-release", release_id]
         return _mac(self._lookup_key, _json(parts))
 
     @staticmethod
@@ -543,8 +545,8 @@ class Vault:
         plan = analyze_text(text, protected=protected, structural=not scope.qualified)
         return self.apply_plan(scope, plan, action=action)
 
-    def apply_plan(self, scope: Scope, plan: TextPlan, *, action="tokenize") -> str:
-        owner = self._scope_key(scope)
+    def apply_plan(self, scope: Scope, plan: TextPlan, *, action="tokenize", release_id=None) -> str:
+        owner = self._scope_key(scope, release_id=release_id)
         if not plan.ranges:
             return plan.text
         if action in ("redact", "aliases"):
@@ -583,10 +585,10 @@ class Vault:
 
             return plan.render(tokenize)
 
-    def restore(self, scope: Scope, text: str) -> str:
+    def restore(self, scope: Scope, text: str, *, release_id=None) -> str:
         if scope.qualified:
             require_capability(scope, "reveal")
-        owner = self._scope_key(scope)
+        owner = self._scope_key(scope, release_id=release_id)
         if TOKEN_PREFIX not in text:
             return text
         tokens = _protected_tokens(text)

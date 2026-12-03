@@ -392,3 +392,43 @@ KAVACH_LAB_PYTHON=/workspace/scratch/kavach-gap-review/gateway/.venv/bin/python 
 ```
 
 The current product assessment is 88/100 on the original rubric. Privacy and vault score 24/25, air-gapped deployment 18/20, industry coverage 16/20, workbench 18/20 and performance 12/15. The 95+ gate remains open for file lifecycle and backup deletion, named operator handoff, independent multilingual holdouts, and the intended topology's timed deployment and recovery. [Readiness plan and acceptance checks](../readiness-95.md)
+
+### Hybrid document release through Codex
+
+Runtime `c509660ff6804b48e7024295573f798ed323b900` builds on `origin/main` at `2d541f416d01b62c4b05ff79ce19696f8287e298`. The earlier native Codex feature branch was unavailable in this checkout. Document summaries default to deterministic local processing. A connected release requires a qualified cloud-enabled submitter and a distinct reviewer. The approval binds the exact outgoing JSON, model, destination, and transport fingerprint. The Codex relay rejects altered prompts, repeated attempts, and upstream redirects. Local verification discards extra model output and corrects disagreements. [Operator workflow](../offline-privacy-operations.md#review-a-document-with-codex)
+
+- The Python suite passed 959 tests and 70 subtests. One optional HAProxy check was skipped. The locked MaskFlow check, gateway and workbench demo, qualified review smoke, and routing qualification passed.
+- The workbench passed 38 tests, TypeScript checking, and the production build.
+- The disconnected replay ran four focused tests using Codex CLI `0.172.0-alpha.2` with fictional API-key and ChatGPT login files. The provider received the approved byte sequence only once, including when dispatches raced. The redirect target received no request. Socket tracing recorded zero non-loopback attempts and zero unresolved destinations. Receipt SHA-256 `b2363303d1204e3db3e66e6de50843d6876247ee9fed53457db509ebd0ea5020`.
+- On a short fictional banking document, 100 measured requests per path yielded 4.14 ms p95 for the deterministic summary and 8.49 ms p95 to create the cloud review. The timing excludes human approval and remote inference. Receipt SHA-256 `53ac34c1278f7b23c31cbf28427d41a5881267813691c73eecd30f81403f97ac`.
+
+Live provider acceptance remains open. The lab's direct connection to ChatGPT failed before TLS and the replay used loopback fixtures. The broader structural privacy holdout and intended-site acceptance remain release gates. The owner handles merge and deployment.
+
+Repeat the disconnected native replay from the frozen runtime with dependencies installed.
+
+```sh
+kavach_cli="$(command -v codex)"
+KAVACH_LAB_PYTHON="$(command -v python)" bash evaluation/disconnected.sh \
+  -m evaluation.qualification.egress --phase hybrid-document-native --output /tmp/kavach-hybrid-egress.json -- \
+  -c 'import os, sys, pytest; os.environ["KAVACH_TEST_CODEX_EXECUTABLE"] = sys.argv[1]; raise SystemExit(pytest.main(["-q", "tests/test_hybrid_documents.py"]))' \
+  "$kavach_cli"
+```
+
+### Reviewed masked cloud round trip
+
+Runtime `e6d5dd2bc2e88f520b699bb19ac64d0a92fb73d2` adds a reviewed Codex route for one English prompt or one locally extracted document. An operator policy separately enables reviewed masked text and authorizes the exact fields each typed document task can send. Existing local paths continue to run independently. The original submitter can restore only placeholders found in the exact approved request, and only with a reveal credential. Expired mappings leave the answer masked and unknown placeholders reject the reply.
+
+- The full Python suite passed 966 tests and 70 subtests. One optional HAProxy check was skipped. The MaskFlow check, paired File #8,412 demo, local review smoke and routing qualifications passed.
+- All 11 focused tests passed in a disconnected replay. The installed Codex CLI exercised the masked prompt and reply path using fictional inputs and a loopback Responses provider. The provider received the exact approved JSON. The tests rejected changed payloads, duplicate dispatch, other scopes and tokens from another request. They also exercised known sensitive values, document extraction, typed-field denial and stale disclosure policy. The trace recorded zero non-loopback attempts and zero unresolved destinations. Receipt SHA-256 `34c213ca6b4bfbb84305af154e931b245093600397aed9a68071c3988d595094`.
+
+Live Terra acceptance and the broader English privacy gate remain open. Cloud release still requires explicit operator configuration and per-request review. [Operator workflow](../offline-privacy-operations.md#send-a-masked-prompt-or-document-through-codex)
+
+Run the focused replay against the frozen runtime.
+
+```sh
+kavach_cli="$(command -v codex)"
+KAVACH_LAB_PYTHON="$(command -v python)" bash evaluation/disconnected.sh \
+  -m evaluation.qualification.egress --phase masked-codex-round-trip --output /tmp/kavach-masked-egress.json -- \
+  -c 'import os, sys, pytest; os.environ["KAVACH_TEST_CODEX_EXECUTABLE"] = sys.argv[1]; raise SystemExit(pytest.main(["-q", "tests/test_hybrid_documents.py"]))' \
+  "$kavach_cli"
+```

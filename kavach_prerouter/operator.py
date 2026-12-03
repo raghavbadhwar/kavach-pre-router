@@ -15,7 +15,7 @@ import time
 
 from .errors import GatewayError
 from .keywrap import open_storage_key, seal_storage_key
-from .security import CAPABILITIES, Revocations, Scope, Vault, issue_token
+from .security import CAPABILITIES, POLICIES, Revocations, Scope, Vault, issue_token
 
 
 def _private_input(path: Path, *, code: str) -> None:
@@ -293,6 +293,7 @@ def _parser() -> argparse.ArgumentParser:
     for name in ("tenant", "matter", "session", "domain", "task", "actor"):
         issue.add_argument("--" + name, required=True)
     issue.add_argument("--application", help="Authenticated application namespace.")
+    issue.add_argument("--policy", default="ONPREM_ONLY", choices=sorted(POLICIES))
     issue.add_argument("--capability", action="append", required=True, choices=sorted(CAPABILITIES))
     issue.add_argument("--ttl", type=int, default=1800)
     for name in ("signing-key", "revocations", "output"):
@@ -337,7 +338,7 @@ def _run(args) -> dict:
         identifier = os.urandom(16).hex()
         capabilities = frozenset(args.capability)
         scope = Scope(
-            args.tenant, args.matter, args.session, domain=args.domain, task=args.task,
+            args.tenant, args.matter, args.session, policy=args.policy, domain=args.domain, task=args.task,
             actor=args.actor, jti=identifier, capabilities=capabilities, adviser="advise" in capabilities,
             application=args.application,
         )

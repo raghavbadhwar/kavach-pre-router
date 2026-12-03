@@ -17,7 +17,10 @@ def projected_answer(task, wire, path):
         text = wire.protected_text
     if text is None:
         return None
-    facts = json.loads(text)
+    return answer_from_facts(task, json.loads(text))
+
+
+def answer_from_facts(task, facts):
     if task == "affordability":
         total = facts["existing_payment"] + facts["proposed_payment"]
         answer = {"currency": facts["currency"], "total_payment": total,
@@ -45,6 +48,15 @@ def _unique_fields(pairs):
     return result
 
 
+def answer_matches(text, expected):
+    try:
+        received = json.loads(text, object_pairs_hook=_unique_fields)
+    except (ValueError, RecursionError):
+        return False
+    return (isinstance(received, dict) and received.keys() == expected.keys()
+            and all(type(received[k]) is type(value) and received[k] == value for k, value in expected.items()))
+
+
 def verified_reply(reply, path, task, expected, restore):
     if expected is None:
         reply["kavach_verification"] = {"task": task, "state": "unverified_multiple_sources"}
@@ -67,14 +79,9 @@ def verified_reply(reply, path, task, expected, restore):
     received_text = target.get(key)
     if not isinstance(received_text, str) or not received_text.strip():
         raise GatewayError(502, "incomplete_task_response")
-    try:
-        received = json.loads(received_text, object_pairs_hook=_unique_fields)
-    except (ValueError, RecursionError):
-        received = None
     if "reference" in expected:
         expected = {**expected, "reference": restore(expected["reference"])}
-    confirmed = (isinstance(received, dict) and received.keys() == expected.keys()
-                 and all(type(received[k]) is type(value) and received[k] == value for k, value in expected.items()))
+    confirmed = answer_matches(received_text, expected)
     if not confirmed:
         target[key] = json.dumps(expected, ensure_ascii=False, separators=(",", ":"))
     reply["kavach_verification"] = {"state": "model_confirmed" if confirmed else "locally_corrected", "task": task}

@@ -186,6 +186,8 @@ class ReviewQueue:
                 "content_type": wire.content_type if wire else None,
                 "bytes_b64": packed["bytes_b64"] if packed else None,
             })
+            if "projection" in record["operation"] or "masked_prompt" in record["operation"]:
+                view["model"] = record["operation"]["model"]
             if reveal:
                 view["source"] = {
                     key: value for key, value in record["source"].items() if key in ("text", "filename")

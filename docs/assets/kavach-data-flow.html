@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kavach document data flow</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font: 16px/1.4 system-ui, sans-serif;
+    color: #eef5ff;
+    background: transparent;
+  }
+  main {
+    --border: #31455d;
+    --muted: #bac8d9;
+    --local: #85f3d5;
+    --connected: #ffd28d;
+    max-width: 1120px;
+    margin: auto;
+    padding: 30px;
+    background: #101a29;
+    border: 1px solid var(--border);
+    border-radius: 20px;
+  }
+  h1 { margin: 0 0 20px; font-size: 32px; letter-spacing: -.035em; }
+  h2 { margin: 0 0 16px; font-size: 19px; }
+  h3 { margin: 0; font-size: 19px; line-height: 1.2; }
+  p { margin: 6px 0 0; color: var(--muted); }
+  .diagram {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 118px 190px;
+    align-items: stretch;
+  }
+  .site, .cloud { border-radius: 14px; padding: 18px; }
+  .site { border: 1px solid #398271; background: #142a30; }
+  .site h2 { color: var(--local); }
+  .cloud {
+    border: 1px dashed #a87a42;
+    background: #2c251e;
+    display: flex;
+    justify-content: center;
+    flex-direction: column;
+  }
+  .cloud h2 { color: var(--connected); }
+  .steps {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 26px 22px;
+  }
+  .step {
+    position: relative;
+    padding: 12px;
+    border: 1px solid #395660;
+    border-radius: 10px;
+    background: #182732;
+  }
+  .facts::before, .approval::before, .local::before {
+    position: absolute;
+    content: "→";
+    color: var(--local);
+    font: 700 19px/1 system-ui, sans-serif;
+  }
+  .facts::before, .approval::before { left: -21px; top: calc(50% - 10px); }
+  .approval { border-color: #a87a42; }
+  .approval::before { color: var(--connected); }
+  .local { grid-column: 2; border-color: #398271; }
+  .local::before { content: "↓"; top: -23px; left: calc(50% - 5px); }
+  .local h3 { color: var(--local); }
+  .site-note { font-size: 15px; margin-top: 17px; }
+  .bridge {
+    align-self: start;
+    margin-top: 92px;
+    color: var(--connected);
+    text-align: center;
+    font-weight: 700;
+    font-size: 15px;
+  }
+  .bridge .line {
+    position: relative;
+    display: block;
+    margin-top: 8px;
+    border-top: 2px solid currentColor;
+  }
+  .line::after {
+    content: "";
+    position: absolute;
+    right: 1px;
+    top: -5px;
+    width: 8px;
+    height: 8px;
+    border: solid currentColor;
+    border-width: 2px 2px 0 0;
+    transform: rotate(45deg);
+  }
+  @media (max-width: 700px) {
+    main { padding: 18px; border-radius: 14px; }
+    h1 { font-size: 26px; margin-bottom: 14px; }
+    h2 { font-size: 18px; margin-bottom: 10px; }
+    h3 { font-size: 17px; }
+    .diagram { display: block; }
+    .site, .cloud { padding: 13px; }
+    .steps { grid-template-columns: 1fr 1fr; gap: 19px 14px; }
+    .step { padding: 10px; }
+    .facts::before { left: -15px; font-size: 15px; top: calc(50% - 8px); }
+    .approval { grid-column: 2; grid-row: 2; }
+    .local { grid-column: 1; grid-row: 2; }
+    .approval::before {
+      content: "↓";
+      left: calc(50% - 5px);
+      top: -18px;
+      font-size: 15px;
+    }
+    .local::before {
+      content: "";
+      top: -11px;
+      left: 50%;
+      width: calc(100% + 14px);
+      height: 7px;
+      border: solid var(--local);
+      border-width: 1px 0 0 1px;
+    }
+    .local::after {
+      content: "";
+      position: absolute;
+      top: -10px;
+      left: calc(50% - 2px);
+      width: 6px;
+      height: 6px;
+      border: solid var(--local);
+      border-width: 0 1px 1px 0;
+      transform: rotate(45deg);
+    }
+    .site-note { margin-top: 12px; font-size: 14px; }
+    .cloud { display: block; }
+    .cloud h2 { display: inline; margin-right: 8px; }
+    .cloud h3 { display: inline; }
+    .bridge {
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      gap: 8px;
+      margin: 8px 0;
+    }
+    .bridge .line { margin: 0; width: 9px; height: 13px; border: 0; }
+    .line::after {
+      right: 0;
+      top: 1px;
+      border-width: 0 2px 2px 0;
+    }
+  }
+</style>
+<main>
+  <h1>What can reach the cloud</h1>
+  <div class="diagram">
+    <section class="site" aria-labelledby="site">
+      <h2 id="site">Your environment</h2>
+      <div class="steps">
+        <section class="step">
+          <h3>Prompt or document</h3>
+          <p>Read locally</p>
+        </section>
+        <section class="step facts">
+          <h3>Protect locally</h3>
+          <p>Mask text or select permitted facts</p>
+        </section>
+        <section class="step approval">
+          <h3>Named approval</h3>
+          <p>Bind exact JSON and destination</p>
+        </section>
+        <section class="step local">
+          <h3>Local summary</h3>
+          <p>No model call</p>
+        </section>
+      </div>
+      <p class="site-note">Original prompts, files and vault mappings stay here.</p>
+    </section>
+    <div class="bridge">Approved JSON only <span class="line" aria-hidden="true"></span></div>
+    <section class="cloud" aria-labelledby="cloud">
+      <h2 id="cloud">Optional cloud</h2>
+      <h3>OpenAI Codex</h3>
+      <p>One approved request. Kavach checks the reply locally.</p>
+    </section>
+  </div>
+</main>
+</html>
