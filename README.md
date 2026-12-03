@@ -9,6 +9,21 @@ Run supported workflows inside an air-gapped environment. On a connected Linux h
 > [!IMPORTANT]
 > This checkout is a release candidate. Local and synthetic Codex replays have passed. Live GPT‑6.1 Terra acceptance, broader English privacy qualification, and intended-site acceptance remain open. [Verification record](docs/superpowers/checkpoints.md#hybrid-document-release-through-codex)
 
+## Architecture
+
+<picture>
+  <source media="(max-width: 600px)" srcset="docs/assets/kavach-data-flow-mobile.png">
+  <img src="docs/assets/kavach-data-flow.png" width="100%" alt="Kavach extracts task facts locally. A local summary needs no model. In connected mode a named reviewer approves the exact JSON and destination, then Kavach sends it once to Codex and checks the reply locally. The original file, filename, and vault mappings stay local.">
+</picture>
+
+### How connected approval works
+
+1. **Submit.** Kavach parses one document locally and returns an opaque review ID.
+2. **Approve.** A separate reviewer inspects the exact JSON, model, and destination, then approves that version and SHA-256 digest.
+3. **Dispatch.** The original submitter uses that version and digest. Kavach consumes the approval, sends the approved JSON once, and checks the answer locally. A failed dispatch spends the approval.
+
+The relay rejects altered prompts, repeat dispatches, and redirects. CLI progress and session metadata stay local. [Operator workflow](docs/offline-privacy-operations.md#review-a-document-with-codex)
+
 ## Choose a workflow
 
 | Need | Use | What can leave Kavach |
@@ -57,50 +72,6 @@ of the repository, command output, and chat.
 ```
 
 </details>
-
-## Architecture
-
-```mermaid
-flowchart TD
-    accTitle: Kavach local and connected data paths
-    subgraph SITE["Inside your environment"]
-        INPUT["Document or API request"] --> POLICY["Authenticate scope and apply policy"]
-        POLICY -->|High assurance| FACTS["Extract task-specific facts"]
-        POLICY -->|Structural| MASK["Mask identifiers with the scoped vault"]
-        FACTS -->|No model| VERIFY["Calculate or verify locally"]
-        FACTS -->|Local model| LOOP["Loopback provider"]
-        FACTS -->|Connected Codex| REVIEW["Named approval and one-use dispatch"]
-        MASK --> LOOP
-    end
-    subgraph CLOUD["Optional cloud inference"]
-        MODEL["OpenAI Codex model"]
-    end
-    REVIEW -->|Approved JSON only| MODEL
-    MODEL -->|Model response| VERIFY
-```
-
-### How connected approval works
-
-```mermaid
-sequenceDiagram
-    accTitle: One-use Codex approval and dispatch
-    actor Submitter
-    participant Kavach
-    actor Reviewer
-    participant Cloud as OpenAI Codex model
-    Submitter->>Kavach: Submit one document for Codex review
-    Kavach-->>Submitter: Opaque review ID
-    Reviewer->>Kavach: Prepare and inspect the bound request
-    Kavach-->>Reviewer: Exact JSON, model, destination, version, SHA-256
-    Reviewer->>Kavach: Approve that version and digest
-    Submitter->>Kavach: Dispatch the approved version and digest
-    Kavach->>Kavach: Consume approval and validate the Codex call
-    Kavach->>Cloud: Send the exact approved JSON
-    Cloud-->>Kavach: Model result
-    Kavach-->>Submitter: Independently checked result
-```
-
-The relay rejects changed prompts, repeat dispatches, and upstream redirects. Kavach omits CLI progress and session metadata from the released body and returns only the locally verified result. A failed dispatch spends the approval. [Privacy and file lifecycle controls](docs/offline-privacy-operations.md)
 
 ## Repository guide
 
