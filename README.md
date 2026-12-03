@@ -86,7 +86,7 @@ of the repository, command output, and chat.
 
 ## Verification and release status
 
-At runtime commit `c509660`, **959 Python tests** and **38 workbench tests** passed. The native Codex replay captured the exact approved JSON using synthetic fixtures. On a short fictional document, local summaries took **4.14 ms p95**, and opening a cloud review took **8.49 ms p95**. Those timings exclude human approval and cloud inference. [Measured results and replay commands](docs/superpowers/checkpoints.md#hybrid-document-release-through-codex)
+Runtime commit `e6d5dd2` passed **966 Python tests** and a disconnected Codex replay. The replay captured the exact approved body and exercised request-scoped restoration, expiry, and one-use dispatch. [Measured results and replay commands](docs/superpowers/checkpoints.md#reviewed-masked-cloud-round-trip)
 
 For the paired File #8,412 demo, build the workbench with Node.js 24 and run the bundled replay from the repository root. It verifies the ₹94.2 crore allowed bid, ₹17.8 crore excess, source citations, and ordered approvals. [Fixture and historical verification](evaluation/verification.md)
 

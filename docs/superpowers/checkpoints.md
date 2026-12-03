@@ -413,3 +413,22 @@ KAVACH_LAB_PYTHON="$(command -v python)" bash evaluation/disconnected.sh \
   -c 'import os, sys, pytest; os.environ["KAVACH_TEST_CODEX_EXECUTABLE"] = sys.argv[1]; raise SystemExit(pytest.main(["-q", "tests/test_hybrid_documents.py"]))' \
   "$kavach_cli"
 ```
+
+### Reviewed masked cloud round trip
+
+Runtime `e6d5dd2bc2e88f520b699bb19ac64d0a92fb73d2` adds a reviewed Codex route for one English prompt or one locally extracted document. An operator policy separately enables reviewed masked text and authorizes the exact fields each typed document task can send. Existing local paths continue to run independently. The original submitter can restore only placeholders found in the exact approved request, and only with a reveal credential. Expired mappings leave the answer masked and unknown placeholders reject the reply.
+
+- The full Python suite passed 966 tests and 70 subtests. One optional HAProxy check was skipped. The MaskFlow check, paired File #8,412 demo, local review smoke and routing qualifications passed.
+- All 11 focused tests passed in a disconnected replay. The installed Codex CLI exercised the masked prompt and reply path using fictional inputs and a loopback Responses provider. The provider received the exact approved JSON. The tests rejected changed payloads, duplicate dispatch, other scopes and tokens from another request. They also exercised known sensitive values, document extraction, typed-field denial and stale disclosure policy. The trace recorded zero non-loopback attempts and zero unresolved destinations. Receipt SHA-256 `34c213ca6b4bfbb84305af154e931b245093600397aed9a68071c3988d595094`.
+
+Live Terra acceptance and the broader English privacy gate remain open. Cloud release still requires explicit operator configuration and per-request review. [Operator workflow](../offline-privacy-operations.md#send-a-masked-prompt-or-document-through-codex)
+
+Run the focused replay against the frozen runtime.
+
+```sh
+kavach_cli="$(command -v codex)"
+KAVACH_LAB_PYTHON="$(command -v python)" bash evaluation/disconnected.sh \
+  -m evaluation.qualification.egress --phase masked-codex-round-trip --output /tmp/kavach-masked-egress.json -- \
+  -c 'import os, sys, pytest; os.environ["KAVACH_TEST_CODEX_EXECUTABLE"] = sys.argv[1]; raise SystemExit(pytest.main(["-q", "tests/test_hybrid_documents.py"]))' \
+  "$kavach_cli"
+```
