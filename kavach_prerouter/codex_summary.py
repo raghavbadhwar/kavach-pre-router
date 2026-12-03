@@ -10,6 +10,7 @@ import subprocess
 from tempfile import TemporaryDirectory, TemporaryFile
 
 from . import documents, qualification
+from .codex_privacy import CODEX_PROMPTS, PROMPT_INSTRUCTIONS, DisclosurePolicy
 from .codex_relay import CodexRelay
 from .errors import GatewayError
 from .policy import ReviewRequired, TASKS
@@ -20,6 +21,7 @@ from .task_result import answer_from_facts, answer_matches
 
 DOCUMENT_SUMMARY = "/internal/v1/document-summary"
 CODEX_SUMMARY = DOCUMENT_SUMMARY + "/codex"
+CODEX_ROUTES = {CODEX_SUMMARY, CODEX_PROMPTS}
 BWRAP = "/usr/bin/bwrap"
 _AUTH_LIMIT = 128 * 1024
 _ANSWER_LIMIT = 16 * 1024
@@ -53,11 +55,16 @@ def project(scope, source, vault, policy):
 
 
 def proposal_wire(scope, operation):
-    prompt = json_bytes({
-        "task_id": operation["task_id"], "facts": operation["projection"],
-    }).decode("utf-8")
+    if operation.get("path") == CODEX_PROMPTS:
+        prompt = operation["masked_prompt"]
+        instructions = PROMPT_INSTRUCTIONS
+    else:
+        prompt = json_bytes({
+            "task_id": operation["task_id"], "facts": operation["projection"],
+        }).decode("utf-8")
+        instructions = qualification.task_instruction(scope.task)
     return Wire("application/json", json_bytes({
-        "model": operation["model"], "instructions": qualification.task_instruction(scope.task),
+        "model": operation["model"], "instructions": instructions,
         "input": [{"type": "message", "role": "user", "content": [{"type": "input_text", "text": prompt}]}],
         "stream": True, "store": False, "tools": [], "parallel_tool_calls": False,
     }))
@@ -97,14 +104,16 @@ class CodexSummary:
                     or not executable or not auth_file or not os.access(BWRAP, os.X_OK)
                     or not Path(executable).is_absolute() or not Path(auth_file).is_absolute()):
                 raise ValueError
-            return cls(model, Path(executable).resolve(strict=True), Path(auth_file))
+            disclosure = DisclosurePolicy.load(os.getenv("KAVACH_CODEX_DISCLOSURE_FILE"))
+            return cls(model, Path(executable).resolve(strict=True), Path(auth_file), disclosure)
         except (OSError, ValueError, RecursionError):
-            raise RuntimeError("Configure a Codex model, trusted executable, private file-backed login and Bubblewrap.") from None
+            raise RuntimeError("Check the Codex executable, login, model, disclosure policy and Bubblewrap.") from None
 
-    def __init__(self, model, executable, auth_file):
+    def __init__(self, model, executable, auth_file, disclosure=DisclosurePolicy()):
         self.model = model
         self.executable = executable
         self.auth_file = auth_file
+        self.disclosure = disclosure
         with _open_regular(executable) as stream:
             if not os.access(executable, os.X_OK):
                 raise ValueError
@@ -115,10 +124,10 @@ class CodexSummary:
         auth, mode, _ = self._auth()
         self.auth_digest = hashlib.sha256(auth).hexdigest()
         fingerprint = hashlib.sha256(json_bytes([
-            model, binary_digest, self.auth_digest,
-            *(hashlib.sha256(path.read_bytes()).hexdigest() for path in (
-                Path(__file__), Path(__file__).with_name("codex_relay.py"),
-            )),
+            model, binary_digest, self.auth_digest, disclosure.digest,
+            *(hashlib.sha256(Path(__file__).with_name(module).read_bytes()).hexdigest()
+              for module in ("codex_summary.py", "codex_relay.py", "codex_privacy.py",
+                             "protection.py", "person_context.py", "structural_packs.py")),
         ])).hexdigest()
         self.url = _BASE_URLS[mode] + "/responses"
         self.destination = self.url + "#codex-cli-" + fingerprint
@@ -154,7 +163,14 @@ class CodexSummary:
         return raw, mode, headers
 
     def run(self, scope, wire, facts):
+        result, _ = self.complete(scope, wire)
+        expected = answer_from_facts(scope.task, facts)
+        state = "model_confirmed" if answer_matches(result, expected) else "locally_corrected"
+        return summary(scope, facts, state)
+
+    def complete(self, scope, wire):
         """Use native Codex for one request through the policy-bound sender."""
+        self.disclosure.assert_current()
         try:
             auth, _, headers = self._auth()
             with _open_regular(self.executable) as binary, TemporaryDirectory(prefix="kavach-codex-") as output:
@@ -164,7 +180,7 @@ class CodexSummary:
                 require_capability(scope, "submit")
                 if scope.policy != "CLOUD_ALLOWED":
                     raise GatewayError(403, "external_forbidden")
-                relay = CodexRelay(self.url, headers, wire, scope)
+                relay = CodexRelay(self.url, headers, wire, scope, self.disclosure.assert_current)
                 with relay.listen() as origin, TemporaryFile() as arguments:
                     arguments.write(b"--setenv\0KAVACH_CODEX_SESSION\0" + relay.key.encode("ascii") + b"\0")
                     arguments.seek(0)
@@ -184,9 +200,7 @@ class CodexSummary:
         except (OSError, ValueError, RecursionError, subprocess.SubprocessError):
             raise GatewayError(502, "codex_summary_failed") from None
         assert_active(scope)
-        expected = answer_from_facts(scope.task, facts)
-        state = "model_confirmed" if answer_matches(result, expected) else "locally_corrected"
-        return summary(scope, facts, state)
+        return result, relay.prompt
 
     def _command(self, executable, output, origin, arguments):
         config = (*_CONFIG, f'model_providers.kavach.base_url="{origin}/v1"', f'chatgpt_base_url="{origin}"')

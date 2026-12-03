@@ -11,7 +11,7 @@ from starlette.datastructures import MutableHeaders
 from starlette.responses import JSONResponse, StreamingResponse
 from starlette.types import ASGIApp, Receive, Scope as ASGIScope, Send
 
-from . import codex_summary, documents, protocol, qualification, verified_stream
+from . import codex_privacy, codex_summary, documents, protocol, qualification, verified_stream
 from .admission import Admission, AdmissionMiddleware, SLOT_DIRECTORY_ENV
 from .adviser import advise
 from .dispatch_guard import REVIEW_HEADER, check_review_request
@@ -478,6 +478,26 @@ def create_app() -> FastAPI:
             raise GatewayError(403, "external_forbidden")
         if not policy_ready():
             raise GatewayError(409, "review_policy_stale")
+        if (scope.domain, scope.task) not in policy.enabled:
+            raise GatewayError(403, "task_disabled")
+        codex.disclosure.assert_current()
+
+    def require_codex_operation(scope, path):
+        require_codex(scope)
+        if path == codex_summary.CODEX_SUMMARY:
+            codex.disclosure.require_document_fields(scope)
+        elif path == codex_privacy.CODEX_PROMPTS:
+            if not codex.disclosure.reviewed_masked_text:
+                raise GatewayError(403, "codex_masked_text_denied")
+        else:
+            raise GatewayError(409, "invalid_codex_review")
+
+    async def hold_for_codex(scope, operation, source=None):
+        item = await admission.offload(
+            review.hold, scope, operation=operation, source=source or {},
+            destination=codex.destination, policy_version=policy.version,
+        )
+        return JSONResponse(item, status_code=202)
 
     @app.post(codex_summary.DOCUMENT_SUMMARY)
     @app.post(codex_summary.CODEX_SUMMARY)
@@ -485,7 +505,7 @@ def create_app() -> FastAPI:
         scope = review_scope(request, "submit")
         cloud = request.url.path == codex_summary.CODEX_SUMMARY
         if cloud:
-            await admission.offload(require_codex, scope)
+            await admission.offload(require_codex_operation, scope, codex_summary.CODEX_SUMMARY)
         check_review_request(request.headers.getlist(REVIEW_HEADER))
         facts = await documents.read_task_document(
             request, admission.offload, lambda source: codex_summary.project(scope, source, vault, policy),
@@ -495,11 +515,38 @@ def create_app() -> FastAPI:
             return codex_summary.summary(scope, facts, "local_only")
         operation = {"path": codex_summary.CODEX_SUMMARY, "model": codex.model,
                      "task_id": os.urandom(16).hex(), "projection": facts}
-        item = await admission.offload(
-            review.hold, scope, operation=operation, source={},
-            destination=codex.destination, policy_version=policy.version,
-        )
-        return JSONResponse(item, status_code=202)
+        return await hold_for_codex(scope, operation)
+
+    @app.post(codex_privacy.CODEX_PROMPTS)
+    async def submit_codex_prompt(request: Request):
+        scope = review_scope(request, "submit")
+        await admission.offload(require_codex_operation, scope, codex_privacy.CODEX_PROMPTS)
+        check_review_request(request.headers.getlist(REVIEW_HEADER))
+        release_id = os.urandom(16).hex()
+
+        def protect_document(source):
+            text = source["text"].replace("\f", "\n")
+            masked = codex_privacy.mask_prompt(
+                scope, release_id, text, source["sensitive_values"], vault,
+                csv_source=source["content_type"] == "text/csv",
+            )
+            return text, "Summarize this document in English.\n\n" + masked
+
+        if request.headers.get("content-type", "").split(";", 1)[0].strip().lower() == "multipart/form-data":
+            text, masked = await documents.read_task_document(
+                request, admission.offload, protect_document, allow_sensitive_values=True,
+            )
+        else:
+            payload = await read_json(request)
+            if not {"text"} <= payload.keys() <= {"text", "sensitive_values"}:
+                raise GatewayError(400, "invalid_codex_prompt")
+            text = payload["text"]
+            masked = await admission.offload(
+                codex_privacy.mask_prompt, scope, release_id, text, payload.get("sensitive_values", []), vault,
+            )
+        operation = {"path": codex_privacy.CODEX_PROMPTS, "model": codex.model,
+                     "task_id": release_id, "masked_prompt": masked}
+        return await hold_for_codex(scope, operation, {"text": text})
 
     @app.get("/internal/v1/reviews/{review_id}")
     async def inspect_review(request: Request, review_id: str):
@@ -515,7 +562,7 @@ def create_app() -> FastAPI:
             raise GatewayError(400, "invalid_review_request")
 
         def build(operation):
-            if operation["path"] == codex_summary.CODEX_SUMMARY:
+            if operation["path"] in codex_summary.CODEX_ROUTES:
                 raise GatewayError(409, "immutable_document_projection")
             return qualification.review_wire(operation, text, scope, vault, policy, documents.document_wire)
 
@@ -527,9 +574,7 @@ def create_app() -> FastAPI:
         payload = await review_data(request, {"version"})
 
         def build(operation):
-            require_codex(scope)
-            if operation["path"] != codex_summary.CODEX_SUMMARY:
-                raise GatewayError(409, "invalid_document_review")
+            require_codex_operation(scope, operation["path"])
             return codex_summary.proposal_wire(scope, operation)
 
         return await admission.offload(review.stage, scope, review_id, payload["version"], policy.version, build)
@@ -567,9 +612,13 @@ def create_app() -> FastAPI:
                 policy.version, codex.destination, {codex.model},
             )
             try:
+                require_codex_operation(scope, operation["path"])
+                if operation["path"] == codex_privacy.CODEX_PROMPTS:
+                    result, sent_prompt = codex.complete(scope, wire)
+                    return codex_privacy.check_reply(scope, operation["task_id"], sent_prompt, result, vault)
                 return codex.run(scope, wire, operation["projection"])
             except GatewayError:
-                audit_event("review", "failed", route=codex_summary.CODEX_SUMMARY)
+                audit_event("review", "failed", route=operation["path"])
                 raise
 
         return await admission.offload(send_approved)

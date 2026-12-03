@@ -2,7 +2,7 @@
 
 **A local-first privacy gateway for AI requests and confidential documents.**
 
-Run supported workflows inside an air-gapped environment. On a connected Linux host, send a task's approved facts to an OpenAI model through the installed Codex CLI. Kavach keeps the original document, filename, and vault mappings local.
+Run supported workflows inside an air-gapped environment. On a connected Linux host, Kavach masks a prompt or extracted document locally and sends the reviewed payload through Codex. The original source, filename, and vault mappings stay local. A caller with reveal permission can restore approved placeholders in the reply.
 
 [Quickstart](#quickstart) · [Architecture](#architecture) · [Operator setup](docs/offline-privacy-operations.md) · [API reference](docs/gateway-api.md) · [Verification](#verification-and-release-status)
 
@@ -13,16 +13,16 @@ Run supported workflows inside an air-gapped environment. On a connected Linux h
 
 <picture>
   <source media="(max-width: 600px)" srcset="docs/assets/kavach-data-flow-mobile.png">
-  <img src="docs/assets/kavach-data-flow.png" width="100%" alt="Kavach extracts task facts locally. A local summary needs no model. In connected mode a named reviewer approves the exact JSON and destination, then Kavach sends it once to Codex and checks the reply locally. The original file, filename, and vault mappings stay local.">
+  <img src="docs/assets/kavach-data-flow.png" width="100%" alt="Kavach masks prompts and extracted text locally or selects permitted task facts. A local summary needs no model. In connected mode a reviewer approves the exact JSON and destination, then Kavach sends it once to Codex and checks the reply locally. The original source, filename, and vault mappings stay local.">
 </picture>
 
 ### How connected approval works
 
-1. **Submit.** Kavach parses one document locally and returns an opaque review ID.
+1. **Submit.** Kavach masks one prompt or extracts and protects one document locally, then returns an opaque review ID.
 2. **Approve.** A separate reviewer inspects the exact JSON, model, and destination, then approves that version and SHA-256 digest.
 3. **Dispatch.** The original submitter uses that version and digest. Kavach consumes the approval, sends the approved JSON once, and checks the answer locally. A failed dispatch spends the approval.
 
-The relay rejects altered prompts, repeat dispatches, and redirects. CLI progress and session metadata stay local. [Operator workflow](docs/offline-privacy-operations.md#review-a-document-with-codex)
+The relay rejects altered prompts, repeat dispatches, and redirects. Only placeholders from the approved request can be restored. CLI progress and session metadata stay local. [Operator workflow](docs/offline-privacy-operations.md#send-a-masked-prompt-or-document-through-codex)
 
 ## Choose a workflow
 
@@ -31,7 +31,7 @@ The relay rejects altered prompts, repeat dispatches, and redirects. CLI progres
 | Calculate a result without a model | **Local document summary** under high assurance | No provider request. Kavach extracts and verifies the result locally. |
 | Use a model inside the site | **High-assurance gateway** with a configured loopback provider | Task-specific facts for one of six banking, legal, or personal tasks. Ambiguous inputs enter local review. |
 | Use an existing OpenAI-compatible SDK | **Structural profile** with a configured loopback provider | Supported request shapes with recognized identifiers masked. Unknown sensitive text can remain. |
-| Use cloud reasoning on approved document facts | **Connected Codex review** with two named roles | The exact reviewed JSON body, sent once to the bound destination. |
+| Use cloud reasoning on masked text or permitted document facts | **Connected Codex review** with two named roles | The exact reviewed JSON body, sent once to the bound destination. |
 
 [Task contracts](evaluation/qualification/holdout_contract.md) · [Supported endpoints and file types](docs/gateway-api.md#api-compatibility)
 
@@ -58,6 +58,8 @@ printf '%s\n' 'Proposed payment: INR 1200.' > kavach-data/example-payment.txt
 ```
 
 Use `--review-with-codex` to prepare a connected review after configuring the native Codex executable and its file-backed login. Preparing the review makes no hosted request. A separate reviewer must inspect and approve the payload, and the original submitter must dispatch it. [Start the gateway and issue a token](docs/offline-privacy-operations.md#run-the-gateway-against-your-local-provider) · [Configure and review a Codex release](docs/offline-privacy-operations.md#review-a-document-with-codex)
+
+For open-ended work, use `--submit-prompt prompt.txt --token-file kavach-data/cloud-submitter.token`. To summarize a document through the same masking path, use `--submit-document record.txt --mask-with-codex` with the submit credential. The operator must permit reviewed masked text in the site disclosure policy. [Masked prompt and document setup](docs/offline-privacy-operations.md#send-a-masked-prompt-or-document-through-codex)
 
 <details>
 <summary>Copy a setup prompt for your coding agent</summary>

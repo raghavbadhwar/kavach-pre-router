@@ -85,10 +85,23 @@ The document summary accepts one local file and applies the task on the incoming
 
 Enable Codex on a connected Linux host with Bubblewrap and a trusted native Codex executable. Supply a file-backed Codex login owned by the gateway account, with mode `0600`. Sign in separately using Codex's normal login flow.
 
+Set `KAVACH_CODEX_DISCLOSURE_FILE` to an operator-managed JSON file. The default policy grants neither masked-text release nor typed-field release. Enable only the release paths your site permits. This example allows reviewed masked text, and authorizes the two exact facts required for a banking payment summary.
+
+```json
+{
+  "schema_version": 1,
+  "reviewed_masked_text": true,
+  "document_fields": {"banking": {"payment-summary": ["currency", "proposed_payment"]}}
+}
+```
+
+Each typed task requires permission for every field it needs. A partial grant keeps that task local. A named review is still required for every cloud dispatch. Restart after changing the disclosure file and prepare new reviews under that policy.
+
 ```sh
 export KAVACH_CODEX_MODEL=gpt-6.1-terra
 export KAVACH_CODEX_EXECUTABLE=/absolute/path/to/codex
 export KAVACH_CODEX_AUTH_FILE=/absolute/path/to/auth.json
+export KAVACH_CODEX_DISCLOSURE_FILE=/absolute/path/to/disclosure.json
 .venv/bin/python -m kavach_prerouter --port 3916
 ```
 
@@ -117,6 +130,19 @@ Use the existing signing key and live ledger. Issue two scoped credentials to di
 The reviewed bytes are exactly the HTTPS request body Kavach will send. The body contains fixed instructions, a random task ID, and the typed facts required by the task. Codex runs in a disposable workspace with tools disabled and submits its invocation to a one-use loopback relay. The relay checks the model and prompt, omits Codex's extra session metadata, and sends the approved JSON to the bound HTTPS endpoint with redirects disabled. The gateway keeps provider credentials outside the Codex process and discards CLI progress and raw output. The caller receives the independently checked answer. The gateway uses a direct HTTPS connection and ignores inherited proxy settings.
 
 A failed invocation spends its approval. A login file or executable change requires a gateway restart and a fresh review. Local mode is the default and continues to use the CLI command without `--review-with-codex`.
+
+## Send a masked prompt or document through Codex
+
+With `reviewed_masked_text` enabled, submit one English prompt from a local file. The optional declarations file is a JSON array of literals that must be masked, such as `["Maya Redwood"]`. The detector also protects recognized identifiers and supported dates, times and rupee amounts. The reviewer checks the resulting text before release. Coverage of unmarked sensitive prose remains subject to the English privacy gate.
+
+```sh
+.venv/bin/python -m kavach_prerouter --submit-prompt kavach-data/prompt.txt \
+  --token-file kavach-data/cloud-submitter.token --sensitive-values-file kavach-data/sensitive.json
+```
+
+To summarize a document using masked text, use `--submit-document record.txt --mask-with-codex` with the same submit credential. Kavach extracts one document locally using the existing bounded parser and sends the reviewed text body. Filenames and file bytes stay local. Each text submission is limited to 64 KiB before and after masking. The local review record encrypts the original text so an authorized reviewer can compare it with the staged body. A reviewer credential with `reveal` can use `inspect --show-source` locally.
+
+Use the same `prepare`, `approve` and `codex-dispatch` commands above. A submitter credential with `reveal` can restore known placeholders locally. A submitter without `reveal` gets the masked reply. A mismatched or malformed token rejects the reply. An expired mapping leaves the reply masked with `masked_unavailable`. Kavach redacts newly detected private values in the model reply before restoring any approved tokens. Each new submission gets fresh tokens. Restored replies are returned to the local caller, and any resubmission through Kavach receives a fresh privacy check. The connected workflow uses a single turn without agent tools or background forwarding.
 
 ## Key custody
 

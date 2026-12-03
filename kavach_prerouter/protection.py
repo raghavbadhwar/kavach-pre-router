@@ -69,14 +69,14 @@ class TextPlan:
         return "".join(parts)
 
 
-def analyze_text(text: str, *, protected=(), structural=False, people=None) -> TextPlan:
+def analyze_text(text: str, *, protected=(), structural=False, people=None, extra_spans=()) -> TextPlan:
     if TOKEN_PREFIX in text:
         raise GatewayError(422, "reserved_placeholder")
     public = (
         structural_packs.calendar_spans(text) | structural_packs.operational_name_spans(text) | person_context.public_spans(text)
         if structural else ()
     )
-    ranges, names = [], set()
+    ranges, names = list(extra_spans), set()
     for span in detect_patterns_only(text):
         bounds = (span.start, span.end)
         if span.entity_type == "PERSON_NAME":

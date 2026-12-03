@@ -14,13 +14,14 @@ from .security import assert_active
 
 
 class CodexRelay:
-    def __init__(self, url, headers, wire, scope):
+    def __init__(self, url, headers, wire, scope, check_policy):
         self.url = url
         self.headers = headers
         self.wire = wire
         self.payload = json.loads(wire.content)
         self.prompt = self.payload["input"][0]["content"][0]["text"]
         self.scope = scope
+        self.check_policy = check_policy
         self.key = secrets.token_urlsafe(32)
         self.lock = Lock()
         self.attempted = False
@@ -79,6 +80,7 @@ class CodexRelay:
                 return
             self.attempted = True
         assert_active(self.scope)
+        self.check_policy()
         with httpx.Client(follow_redirects=False, trust_env=False, timeout=httpx.Timeout(28, connect=5)) as client:
             with client.stream("POST", self.url, headers=self.headers, content=self.wire.content) as upstream:
                 if upstream.status_code != 200 or not upstream.headers.get("content-type", "").startswith(

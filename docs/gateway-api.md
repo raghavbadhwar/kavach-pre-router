@@ -23,6 +23,7 @@ The operator can set `--application` when issuing a credential. A mapping, file,
 | `POST /internal/v1/advice` | Workbench-authorized, closed verifier projection for a configured optional adviser |
 | `POST /internal/v1/document-summary` | High-assurance multipart submission for a deterministic local summary |
 | `POST /internal/v1/document-summary/codex` | High-assurance multipart submission that creates an immutable review for the connected Codex workflow |
+| `POST /internal/v1/codex/prompts` | Reviewed masked text for one prompt or one extracted document, with request-scoped restoration |
 
 Automatic high-assurance Chat and Responses requests take one task source. Use one user message with a single text item or an owned file reference, or submit a string directly to Responses. System, developer, assistant and tool history stays local. Multiple user messages or multiple parts in the user message require local review to select the operative record.
 
@@ -35,3 +36,9 @@ The public SDK routes use the policy-checked local sender. The separately approv
 ## Connected document review
 
 The document summary endpoints use the same multipart `file` and `purpose` fields as file upload. The local route returns the calculated result. The Codex route returns HTTP 202 and a review ID without contacting a hosted provider. A separate reviewer prepares and approves the bound request. The original submitter dispatches the approved version and digest once. [Operator commands and response boundaries](offline-privacy-operations.md#review-a-document-with-codex)
+
+## Reviewed masking through Codex
+
+Use `POST /internal/v1/codex/prompts` with JSON `{"text":"Draft a reminder for Maya Redwood.","sensitive_values":["Maya Redwood"]}`. Omit `sensitive_values` when there are no additional literals to protect. For one document, send multipart `file`, `purpose`, and optionally `sensitive_values` as a JSON array encoded in a form field. The document route requests a summary of the extracted text. The application enforces the site's reviewed-text policy and accepts neither tool definitions nor conversation history on this endpoint.
+
+HTTP 202 returns a review ID. Use the existing prepare, approve and Codex dispatch endpoints. The dispatch response contains `answer` plus a `kavach_verification.state` of `masked`, `restored`, or `masked_unavailable`. These states refer to privacy handling. A free-form answer still needs the caller's review for factual accuracy. [CLI and site setup](offline-privacy-operations.md#send-a-masked-prompt-or-document-through-codex)

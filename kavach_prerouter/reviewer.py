@@ -11,8 +11,11 @@ from pathlib import Path
 
 import httpx
 
+from .codex_privacy import CODEX_PROMPTS, MAX_PROMPT_BYTES
 from .codex_summary import CODEX_SUMMARY, DOCUMENT_SUMMARY
+from .documents import MAX_SENSITIVE_VALUES_BYTES
 from .errors import GatewayError
+from .json_input import strict_loads
 from .security import _loopback_origin
 
 
@@ -25,22 +28,45 @@ def local_client(gateway, token_file):
                         headers={"Authorization": "Bearer " + token}, timeout=45)
 
 
-def submit_document(gateway, token_file, document, *, cloud):
+def submit_file(gateway, token_file, source, route, *, upload, sensitive_file=None):
     try:
-        with local_client(gateway, token_file) as client, document.open("rb") as stream:
-            reply = client.post(CODEX_SUMMARY if cloud else DOCUMENT_SUMMARY,
-                                files={"file": ("document" + document.suffix, stream, "application/octet-stream")},
-                                data={"purpose": "user_data"})
-        result = reply.json()
+        sensitive_values = []
+        if sensitive_file is not None:
+            with sensitive_file.open("rb") as stream:
+                raw = stream.read(MAX_SENSITIVE_VALUES_BYTES + 1)
+            if len(raw) > MAX_SENSITIVE_VALUES_BYTES:
+                raise ValueError
+            sensitive_values = strict_loads(raw.decode("utf-8"))
+            if type(sensitive_values) is not list:
+                raise ValueError
+        with local_client(gateway, token_file) as client, source.open("rb") as stream:
+            if upload:
+                data = {"purpose": "user_data"}
+                if sensitive_values:
+                    data["sensitive_values"] = json.dumps(sensitive_values, ensure_ascii=False)
+                reply = client.post(route, data=data,
+                                    files={"file": ("document" + source.suffix, stream, "application/octet-stream")})
+            else:
+                raw = stream.read(MAX_PROMPT_BYTES + 1)
+                if len(raw) > MAX_PROMPT_BYTES:
+                    raise ValueError
+                reply = client.post(route, json={"text": raw.decode("utf-8"), "sensitive_values": sensitive_values})
         if not reply.is_success:
-            print(f"Document summary returned HTTP {reply.status_code}.", file=sys.stderr)
+            code = reply.json().get("error", {}).get("code", "")
+            if not isinstance(code, str) or not re.fullmatch(r"[a-z_]{1,64}", code):
+                code = "gateway_error"
+            print(f"Submission returned HTTP {reply.status_code} ({code}).", file=sys.stderr)
             return 1
-        print(json.dumps(result, indent=2, ensure_ascii=False))
+        print(json.dumps(reply.json(), indent=2, ensure_ascii=False))
         return 0
-    except (ValueError, OSError, httpx.HTTPError, GatewayError):
-        print("Document submission requires a readable local file, private token file and loopback gateway.",
+    except (ValueError, OSError, httpx.HTTPError, GatewayError, RecursionError):
+        print("Submission requires a readable local file, valid declarations, a private token file and a loopback gateway.",
               file=sys.stderr)
         return 2
+
+
+def submit_document(gateway, token_file, document, *, cloud):
+    return submit_file(gateway, token_file, document, CODEX_SUMMARY if cloud else DOCUMENT_SUMMARY, upload=True)
 
 
 def main():
@@ -54,7 +80,7 @@ def main():
     edit = actions.add_parser("edit")
     edit.add_argument("--version", required=True, type=int)
     edit.add_argument("--text-file", required=True, type=Path)
-    prepare = actions.add_parser("prepare", help="stage the immutable Codex document projection")
+    prepare = actions.add_parser("prepare", help="stage the immutable Codex request")
     prepare.add_argument("--version", required=True, type=int)
     for name in ("approve", "dispatch", "codex-dispatch"):
         sub = actions.add_parser(name)

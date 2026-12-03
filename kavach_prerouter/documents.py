@@ -24,12 +24,14 @@ from starlette.responses import JSONResponse, Response
 from . import structural_packs
 from .document_worker import MAX_UPLOAD_BYTES, main as document_worker_main, validate_text
 from .errors import GatewayError
+from .json_input import strict_loads
 from .policy import ReviewRequired, TASKS
 from .protection import Declarations, analyze_text, require_hidden
 from .review import Wire
 
 
 MAX_REQUEST_BYTES = MAX_UPLOAD_BYTES + 32 * 1024
+MAX_SENSITIVE_VALUES_BYTES = 16 * 1024
 MAX_MASKED_BYTES = 4 * 1024 * 1024
 DOCX_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 PURPOSES = {"user_data", "assistants"}
@@ -63,7 +65,7 @@ async def _bounded_body(request: Request):
         yield chunk
 
 
-async def _read_upload(request: Request):
+async def _read_upload(request: Request, *, allow_sensitive_values=False):
     if request.headers.get("content-type", "").split(";", 1)[0].strip().lower() != "multipart/form-data":
         raise GatewayError(415, "multipart_required")
     if request.headers.get("content-encoding", "identity").strip().lower() != "identity":
@@ -75,7 +77,9 @@ async def _read_upload(request: Request):
         if int(size) > MAX_REQUEST_BYTES:
             raise GatewayError(413, "file_too_large")
     parser = InMemoryMultipartParser(
-        request.headers, _bounded_body(request), max_files=1, max_fields=1, max_part_size=64,
+        request.headers, _bounded_body(request), max_files=1,
+        max_fields=2 if allow_sensitive_values else 1,
+        max_part_size=MAX_SENSITIVE_VALUES_BYTES if allow_sensitive_values else 64,
     )
     try:
         form = await parser.parse()
@@ -86,8 +90,11 @@ async def _read_upload(request: Request):
             raise GatewayError(400, "invalid_multipart")
         file = form.get("file")
         purpose = form.get("purpose")
+        fields = {"file", "purpose"}
+        if allow_sensitive_values and "sensitive_values" in form:
+            fields.add("sensitive_values")
         if (
-            set(form) != {"file", "purpose"}
+            set(form) != fields or len(form.multi_items()) != len(fields)
             or not isinstance(file, UploadFile)
             or not isinstance(purpose, str)
             or purpose not in PURPOSES
@@ -113,7 +120,11 @@ async def _read_upload(request: Request):
         raw = await file.read(MAX_UPLOAD_BYTES + 1)
         if len(raw) > MAX_UPLOAD_BYTES:
             raise GatewayError(413, "file_too_large")
-        return filename, suffix, allowed_types[0], purpose, raw
+        try:
+            sensitive_values = strict_loads(form.get("sensitive_values", "[]"))
+        except (ValueError, TypeError, RecursionError):
+            raise GatewayError(400, "invalid_sensitive_values") from None
+        return filename, suffix, allowed_types[0], purpose, raw, sensitive_values
     finally:
         await form.close()
 
@@ -145,10 +156,9 @@ def _parse_document(suffix: str, raw: bytes, *, allow_ocr: bool = False) -> str:
         raise GatewayError(422, "unreadable_document") from None
 
 
-def _protect_document(suffix, text, vault, scope):
-    declarations = Declarations()
+def document_values(text, declarations, *, csv_source=False):
     required = set(declarations.text_values(text))
-    if suffix == ".csv":
+    if csv_source:
         rows = csv.reader(io.StringIO(text, newline=""), strict=True)
         columns = [(index, kind) for index, label in enumerate(next(rows, ()))
                    if (kind := structural_packs.protected_field(label))]
@@ -158,6 +168,12 @@ def _protect_document(suffix, text, vault, scope):
                     raise GatewayError(422, "unverified_protected_value")
                 for index, kind in columns:
                     required.add(structural_packs.validated_value(row[index], kind))
+    return required
+
+
+def _protect_document(suffix, text, vault, scope):
+    declarations = Declarations()
+    required = document_values(text, declarations, csv_source=suffix == ".csv")
     people = declarations.people(text)
     protected = vault.apply_plan(scope, analyze_text(text, protected=required, structural=True, people=people))
     require_hidden(protected, required, people)
@@ -165,7 +181,7 @@ def _protect_document(suffix, text, vault, scope):
 
 
 async def upload(request: Request, scope, vault, sender) -> dict:
-    filename, suffix, content_type, purpose, raw = await _read_upload(request)
+    filename, suffix, content_type, purpose, raw, _ = await _read_upload(request)
     text = await run_in_threadpool(_parse_document, suffix, raw)
     protected = await run_in_threadpool(_protect_document, suffix, text, vault, scope)
     masked_bytes = protected.encode("utf-8")
@@ -182,7 +198,7 @@ async def upload(request: Request, scope, vault, sender) -> dict:
 
 
 async def read_qualified_upload(request, offload):
-    filename, suffix, content_type, purpose, raw = await _read_upload(request)
+    filename, suffix, content_type, purpose, raw, _ = await _read_upload(request)
     text = await offload(lambda: _parse_document(suffix, raw, allow_ocr=True))
     return {"path": "/v1/files", "purpose": purpose}, {
         "text": text, "filename": filename, "content_type": content_type, "bytes": len(raw),
@@ -190,12 +206,14 @@ async def read_qualified_upload(request, offload):
     }
 
 
-async def read_task_document(request, offload, project):
-    _, suffix, content_type, _, raw = await _read_upload(request)
+async def read_task_document(request, offload, project, *, allow_sensitive_values=False):
+    _, suffix, content_type, _, raw, sensitive_values = await _read_upload(
+        request, allow_sensitive_values=allow_sensitive_values,
+    )
 
     def parse_and_project():
         text = _parse_document(suffix, raw, allow_ocr=True)
-        return project({"text": text, "content_type": content_type})
+        return project({"text": text, "content_type": content_type, "sensitive_values": sensitive_values})
 
     return await offload(parse_and_project)
 
