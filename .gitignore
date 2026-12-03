@@ -5,3 +5,4 @@ local-agentcloak.env
 .env
 .pytest_cache/
 kavach-data/
+kavach-authority/

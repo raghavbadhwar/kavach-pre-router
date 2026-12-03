@@ -24,6 +24,8 @@ ClearVault uses Decider as a typed adviser after deterministic verification. Its
 
 ## Codex CLI frontier demo
 
+The ClearVault adapter below handles built-in fictional dossiers. The gateway has a separate approval workflow for a single document with task-specific facts. [Gateway Codex review](../../docs/offline-privacy-operations.md#review-a-document-with-codex)
+
 Set `KAVACH_CODEX_DEMO=true` when starting ClearVault. The server uses a recent `codex` executable on PATH and the workstation's existing file-backed ChatGPT CLI login. `KAVACH_CODEX_BIN` and `KAVACH_CODEX_MODEL` can select the installed executable and model. The default model is `gpt-6.2-sol`.
 
 With **Cloud allowed**, the two built-in synthetic dossiers send one batch of three advisory tasks through Codex. **On-prem only** and every custom dossier bypass this adapter. The request contains check statuses, unit categories, counts and opaque evidence IDs. The subprocess runs in a temporary workspace with shell, web, personal plugins and hooks disabled. The server validates the JSON and binds the returned IDs to local evidence. Codex token usage appears in the advisory trace separately from the routing cost estimates.

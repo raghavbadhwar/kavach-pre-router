@@ -1,5 +1,45 @@
 # Offline privacy operations
 
+## Run the gateway against your local provider
+
+From a prepared Python 3.12 environment, initialize a new installation once. The operator commands create private files exclusively. Back up the encrypted state and retain the authoritative revocation ledger separately. A local document summary works with the gateway running and the model provider offline.
+
+```sh
+export KAVACH_GATEWAY_SIGNING_KEY_FILE="$PWD/kavach-data/signing.key"
+export KAVACH_STORAGE_KEY_FILE="$PWD/kavach-data/storage.key"
+export KAVACH_REVOCATION_DB="$PWD/kavach-authority/ledger.db"
+export KAVACH_DB="$PWD/kavach-data/vault.db"
+export KAVACH_LOCAL_URL=http://127.0.0.1:3917
+export KAVACH_MODELS=kavach-echo
+.venv/bin/python -m kavach_prerouter.operator keygen --output "$KAVACH_GATEWAY_SIGNING_KEY_FILE"
+.venv/bin/python -m kavach_prerouter.operator keygen --output "$KAVACH_STORAGE_KEY_FILE"
+.venv/bin/python -m kavach_prerouter.operator init-ledger --revocations "$KAVACH_REVOCATION_DB"
+.venv/bin/python -m kavach_prerouter.operator issue \
+  --signing-key "$KAVACH_GATEWAY_SIGNING_KEY_FILE" --revocations "$KAVACH_REVOCATION_DB" \
+  --tenant local-bank --matter credit-case --session first-review --domain banking \
+  --task payment-summary --actor analyst --capability submit --output kavach-data/analyst.token
+.venv/bin/python -m kavach_prerouter --port 3916
+```
+
+Set the origin and model allowlist to match your installed local provider. A client uses the issued token and the SDK base URL `http://127.0.0.1:3916/v1`. The default vault TTL and client credential lifetime are 1,800 seconds. `KAVACH_TTL_SECONDS` sets the vault TTL, and the operator's `--ttl` sets the credential lifetime. The provider read timeout defaults to 15 seconds. Operators can set `KAVACH_PROVIDER_READ_TIMEOUT_SECONDS` between 1 and 300 for a slower offline model.
+
+The gateway starts one process by default. On Linux, `--workers 2` or `--workers 4` uses a Uvicorn supervisor and one shared admission limit (`KAVACH_MAX_IN_FLIGHT`, default 16) per launch. Run the supervisor with local storage for the temporary slot directory and the configured state databases. A killed worker releases its slots automatically. During saturation, incoming requests receive HTTP 429 with `Retry-After` and `GET /readyz` continues to check readiness.
+
+High assurance supports six closed tasks across the three domains. The server chooses the projection from the signed credential. An optional `KAVACH_POLICY_FILE` restricts the enabled tasks, for example `{"schema_version":1,"enabled":{"legal":["deadline"]}}`. Restart to activate the edited policy. A completed single-text task includes the verification state described below. A hold returns HTTP 202 and an opaque review ID. Keep the reviewer's credential separate from the submitter's credential. Inspected and approved bytes are bound to the destination, process policy version, matter and task. After an ambiguous delivery failure, inspect the audit trail and create a new review before another attempted send. [Task contract](../evaluation/qualification/holdout_contract.md) · [Credential and recovery commands](../evaluation/qualification/RECOVERY.md)
+
+```sh
+.venv/bin/python -m kavach_prerouter.reviewer --token-file kavach-data/reviewer.token "$review_id" inspect
+.venv/bin/python -m kavach_prerouter.reviewer --token-file kavach-data/reviewer.token "$review_id" edit --version 1 --text-file corrected.txt
+.venv/bin/python -m kavach_prerouter.reviewer --token-file kavach-data/reviewer.token "$review_id" approve --version "$version" --sha256 "$digest"
+.venv/bin/python -m kavach_prerouter.reviewer --token-file kavach-data/analyst.token "$review_id" dispatch --version "$version" --sha256 "$digest"
+```
+
+Use the version and SHA returned by each operation. The client prints original source only for an authorized reviewer who requests `inspect --show-source`. Deterministic checks verify single-text arithmetic, dates and times after model inference. The response's `kavach_verification` records whether the model agreed or local calculation corrected it. Verified text streams wait for the complete provider response. Qualified single-file projections can also produce verified results. Older file records without a stored projection keep their earlier verification status.
+
+`/livez` reports process liveness. `/readyz` checks the vault and active policy locally. An operator with `operate` permission can call `/internal/v1/diagnostics` to probe the configured model list. The process log contains fixed-vocabulary audit events. Raw requests and credentials stay out of those events.
+
+For the existing workbench integration, explicitly set `KAVACH_PROFILE=structural` and issue the legacy credential with `python -m kavach_prerouter --issue-token TENANT MATTER SESSION`. Use a separate state directory and signing key for distinct trust profiles. The compatibility profile supports the documented SDK surfaces. High assurance minimizes the task across those surfaces and enforces the review contract. [API compatibility](gateway-api.md)
+
 ## File deletion and retention
 
 Issue a dedicated `delete` credential for the upload's tenant, matter, session, application, domain and task. Keep it separate from the submit, reveal and named approval credentials. Send `DELETE /v1/files/{id}` using the gateway-visible ID. A persistent intent immediately blocks new content reads and file references. The response tracks the local original, any linked upload review, provider derivative and backup media independently. The local provider must support the bound Files API and maintain stable media identifiers.
@@ -58,20 +98,20 @@ Use the existing signing key and live ledger. Issue two scoped credentials to di
 .venv/bin/python -m kavach_prerouter.operator issue \
   --signing-key "$KAVACH_GATEWAY_SIGNING_KEY_FILE" --revocations "$KAVACH_REVOCATION_DB" \
   --tenant local-bank --matter credit-case --session first-review --domain banking \
-  --task payment-summary --policy CLOUD_ALLOWED --actor analyst --capability submit --output submitter.token
+  --task payment-summary --policy CLOUD_ALLOWED --actor analyst --capability submit --output kavach-data/cloud-submitter.token
 .venv/bin/python -m kavach_prerouter.operator issue \
   --signing-key "$KAVACH_GATEWAY_SIGNING_KEY_FILE" --revocations "$KAVACH_REVOCATION_DB" \
   --tenant local-bank --matter credit-case --session first-review --domain banking \
-  --task payment-summary --policy CLOUD_ALLOWED --actor approver --capability review --output reviewer.token
+  --task payment-summary --policy CLOUD_ALLOWED --actor approver --capability review --output kavach-data/cloud-reviewer.token
 ```
 
 ```sh
-.venv/bin/python -m kavach_prerouter --submit-document record.txt --token-file submitter.token --review-with-codex
+.venv/bin/python -m kavach_prerouter --submit-document record.txt --token-file kavach-data/cloud-submitter.token --review-with-codex
 # Set review_id to the opaque review ID returned above.
-.venv/bin/python -m kavach_prerouter.reviewer --token-file reviewer.token "$review_id" prepare --version 1
+.venv/bin/python -m kavach_prerouter.reviewer --token-file kavach-data/cloud-reviewer.token "$review_id" prepare --version 1
 # Inspect provider_bytes_utf8, model, and destination. Use the returned version and SHA-256.
-.venv/bin/python -m kavach_prerouter.reviewer --token-file reviewer.token "$review_id" approve --version "$version" --sha256 "$digest"
-.venv/bin/python -m kavach_prerouter.reviewer --token-file submitter.token "$review_id" codex-dispatch --version "$version" --sha256 "$digest"
+.venv/bin/python -m kavach_prerouter.reviewer --token-file kavach-data/cloud-reviewer.token "$review_id" approve --version "$version" --sha256 "$digest"
+.venv/bin/python -m kavach_prerouter.reviewer --token-file kavach-data/cloud-submitter.token "$review_id" codex-dispatch --version "$version" --sha256 "$digest"
 ```
 
 The reviewed bytes are exactly the HTTPS request body Kavach will send. The body contains fixed instructions, a random task ID, and the typed facts required by the task. Codex runs in a disposable workspace with tools disabled and submits its invocation to a one-use loopback relay. The relay checks the model and prompt, omits Codex's extra session metadata, and sends the approved JSON to the bound HTTPS endpoint with redirects disabled. The gateway keeps provider credentials outside the Codex process and discards CLI progress and raw output. The caller receives the independently checked answer. The gateway uses a direct HTTPS connection and ignores inherited proxy settings.
