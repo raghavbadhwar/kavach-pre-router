@@ -11,7 +11,7 @@ from starlette.datastructures import MutableHeaders
 from starlette.responses import JSONResponse, StreamingResponse
 from starlette.types import ASGIApp, Receive, Scope as ASGIScope, Send
 
-from . import documents, protocol, qualification, verified_stream
+from . import codex_summary, documents, protocol, qualification, verified_stream
 from .admission import Admission, AdmissionMiddleware, SLOT_DIRECTORY_ENV
 from .adviser import advise
 from .dispatch_guard import REVIEW_HEADER, check_review_request
@@ -118,6 +118,7 @@ def create_app() -> FastAPI:
     if profile not in {"high-assurance", "structural"}:
         raise RuntimeError("Use KAVACH_PROFILE=high-assurance or structural.")
     qualified = profile == "high-assurance"
+    codex = codex_summary.CodexSummary.from_env() if qualified else None
     field_policy = FieldPolicy.load(None if qualified else os.getenv("KAVACH_STRUCTURAL_POLICY_FILE"))
     signing_key = read_key("KAVACH_GATEWAY_SIGNING_KEY_FILE")
     wrapper = os.getenv("KAVACH_STORAGE_KEY_WRAPPING_FILE")
@@ -470,6 +471,36 @@ def create_app() -> FastAPI:
             raise GatewayError(400, "invalid_review_request")
         return payload
 
+    def require_codex(scope):
+        if codex is None:
+            raise GatewayError(404, "codex_summary_unavailable")
+        if scope.policy != "CLOUD_ALLOWED":
+            raise GatewayError(403, "external_forbidden")
+        if not policy_ready():
+            raise GatewayError(409, "review_policy_stale")
+
+    @app.post(codex_summary.DOCUMENT_SUMMARY)
+    @app.post(codex_summary.CODEX_SUMMARY)
+    async def summarize_document(request: Request):
+        scope = review_scope(request, "submit")
+        cloud = request.url.path == codex_summary.CODEX_SUMMARY
+        if cloud:
+            await admission.offload(require_codex, scope)
+        check_review_request(request.headers.getlist(REVIEW_HEADER))
+        facts = await documents.read_task_document(
+            request, admission.offload, lambda source: codex_summary.project(scope, source, vault, policy),
+        )
+        if not cloud:
+            await admission.offload(assert_active, scope)
+            return codex_summary.summary(scope, facts, "local_only")
+        operation = {"path": codex_summary.CODEX_SUMMARY, "model": codex.model,
+                     "task_id": os.urandom(16).hex(), "projection": facts}
+        item = await admission.offload(
+            review.hold, scope, operation=operation, source={},
+            destination=codex.destination, policy_version=policy.version,
+        )
+        return JSONResponse(item, status_code=202)
+
     @app.get("/internal/v1/reviews/{review_id}")
     async def inspect_review(request: Request, review_id: str):
         scope = review_scope(request, "review")
@@ -482,11 +513,26 @@ def create_app() -> FastAPI:
         text = payload["text"]
         if not isinstance(text, str) or not 1 <= len(text) <= 65536:
             raise GatewayError(400, "invalid_review_request")
-        return await admission.offload(
-            review.stage, scope, review_id, payload["version"], policy.version,
-            lambda operation: qualification.review_wire(
-                operation, text, scope, vault, policy, documents.document_wire),
-        )
+
+        def build(operation):
+            if operation["path"] == codex_summary.CODEX_SUMMARY:
+                raise GatewayError(409, "immutable_document_projection")
+            return qualification.review_wire(operation, text, scope, vault, policy, documents.document_wire)
+
+        return await admission.offload(review.stage, scope, review_id, payload["version"], policy.version, build)
+
+    @app.post("/internal/v1/reviews/{review_id}/prepare")
+    async def prepare_document_review(request: Request, review_id: str):
+        scope = review_scope(request, "review")
+        payload = await review_data(request, {"version"})
+
+        def build(operation):
+            require_codex(scope)
+            if operation["path"] != codex_summary.CODEX_SUMMARY:
+                raise GatewayError(409, "invalid_document_review")
+            return codex_summary.proposal_wire(scope, operation)
+
+        return await admission.offload(review.stage, scope, review_id, payload["version"], policy.version, build)
 
     @app.post("/internal/v1/reviews/{review_id}/approve")
     async def approve_review(request: Request, review_id: str):
@@ -508,5 +554,24 @@ def create_app() -> FastAPI:
         except GatewayError:
             audit_event("review", "failed", route=operation["path"])
             raise
+
+    @app.post("/internal/v1/reviews/{review_id}/codex-dispatch")
+    async def dispatch_codex_review(request: Request, review_id: str):
+        scope = review_scope(request, "submit")
+        payload = await review_data(request, {"version", "sha256"})
+
+        def send_approved():
+            require_codex(scope)
+            operation, _, wire = review.consume(
+                scope, review_id, payload["version"], payload["sha256"],
+                policy.version, codex.destination, {codex.model},
+            )
+            try:
+                return codex.run(scope, wire, operation["projection"])
+            except GatewayError:
+                audit_event("review", "failed", route=codex_summary.CODEX_SUMMARY)
+                raise
+
+        return await admission.offload(send_approved)
 
     return app

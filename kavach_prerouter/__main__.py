@@ -8,6 +8,7 @@ import uvicorn
 
 from .admission import SLOT_DIRECTORY_ENV, initialize_process_slots
 from .app import create_app, read_key
+from .reviewer import submit_document
 from .security import Scope, issue_token
 
 
@@ -19,7 +20,18 @@ def main():
     parser.add_argument("--issue-token", nargs=3, metavar=("TENANT", "MATTER", "SESSION"),
                         help="Issue a local on-premises credential to an authorized caller.")
     parser.add_argument("--application", help="Application namespace for an issued credential.")
+    parser.add_argument("--submit-document", type=Path, help="Summarize one document through a local gateway.")
+    parser.add_argument("--token-file", type=Path, help="Private submit credential file for a document summary.")
+    parser.add_argument("--gateway", help="Loopback gateway origin for a document summary.")
+    parser.add_argument("--review-with-codex", action="store_true", help="Hold the typed summary for cloud review.")
     args = parser.parse_args()
+    if args.submit_document is not None:
+        if args.token_file is None or args.issue_token or args.application is not None:
+            parser.error("--submit-document requires --token-file and cannot issue a token.")
+        sys.exit(submit_document(args.gateway or "http://127.0.0.1:3916", args.token_file,
+                                 args.submit_document, cloud=args.review_with_codex))
+    if args.token_file is not None or args.gateway is not None or args.review_with_codex:
+        parser.error("Document options require --submit-document.")
     if args.issue_token:
         print(issue_token(read_key("KAVACH_GATEWAY_SIGNING_KEY_FILE"),
                           Scope(*args.issue_token, application=args.application)))

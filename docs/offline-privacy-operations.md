@@ -39,6 +39,45 @@ Qualified single-file references use the encrypted projection bound to the origi
 
 Text-only DOCX extraction includes body text, tables, headers, footers, footnotes, endnotes and comments. Embedded media, active content and excessive archives are rejected. For high-assurance scans, provision Poppler and Tesseract at the documented host paths, set `KAVACH_OCR_TESSDATA_DIR` to the absolute local language-data directory and optionally set `KAVACH_OCR_LANGUAGE`, such as `eng`. Image-only pages contain a bounded local OCR path. Qualified extraction rejects ambiguous raster and text layers when OCR is enabled and rejects the tested non-rendered, zero-opacity and off-page text. The path does not certify every PDF graphics or layout technique. Unsupported or unprocessable sources are rejected before provider dispatch.
 
+## Review a document with Codex
+
+The document summary accepts one local file and applies the task on the incoming high-assurance credential. The existing UTF-8 text, Markdown, single-record CSV, text DOCX and qualified PDF parsers apply. Local mode returns the deterministic result without starting a model. A missing, conflicting, or ambiguous fact returns HTTP 422. Resolve it in the local source before preparing a new submission. The summary endpoint does not retain the original file or extracted text in the review queue.
+
+Enable Codex on a connected Linux host with Bubblewrap and a trusted native Codex executable. Supply a file-backed Codex login owned by the gateway account, with mode `0600`. Sign in separately using Codex's normal login flow.
+
+```sh
+export KAVACH_CODEX_MODEL=gpt-6.1-terra
+export KAVACH_CODEX_EXECUTABLE=/absolute/path/to/codex
+export KAVACH_CODEX_AUTH_FILE=/absolute/path/to/auth.json
+.venv/bin/python -m kavach_prerouter --port 3916
+```
+
+Use the existing signing key and live ledger. Issue two scoped credentials to distinct people. Match the tenant, matter, session, domain, task, and application (when assigned) on both.
+
+```sh
+.venv/bin/python -m kavach_prerouter.operator issue \
+  --signing-key "$KAVACH_GATEWAY_SIGNING_KEY_FILE" --revocations "$KAVACH_REVOCATION_DB" \
+  --tenant local-bank --matter credit-case --session first-review --domain banking \
+  --task payment-summary --policy CLOUD_ALLOWED --actor analyst --capability submit --output submitter.token
+.venv/bin/python -m kavach_prerouter.operator issue \
+  --signing-key "$KAVACH_GATEWAY_SIGNING_KEY_FILE" --revocations "$KAVACH_REVOCATION_DB" \
+  --tenant local-bank --matter credit-case --session first-review --domain banking \
+  --task payment-summary --policy CLOUD_ALLOWED --actor approver --capability review --output reviewer.token
+```
+
+```sh
+.venv/bin/python -m kavach_prerouter --submit-document record.txt --token-file submitter.token --review-with-codex
+# Set review_id to the opaque review ID returned above.
+.venv/bin/python -m kavach_prerouter.reviewer --token-file reviewer.token "$review_id" prepare --version 1
+# Inspect provider_bytes_utf8, model, and destination. Use the returned version and SHA-256.
+.venv/bin/python -m kavach_prerouter.reviewer --token-file reviewer.token "$review_id" approve --version "$version" --sha256 "$digest"
+.venv/bin/python -m kavach_prerouter.reviewer --token-file submitter.token "$review_id" codex-dispatch --version "$version" --sha256 "$digest"
+```
+
+The reviewed bytes are exactly the HTTPS request body Kavach will send. The body contains fixed instructions, a random task ID, and the typed facts required by the task. Codex runs in a disposable workspace with tools disabled and submits its invocation to a one-use loopback relay. The relay checks the model and prompt, omits Codex's extra session metadata, and sends the approved JSON to the bound HTTPS endpoint with redirects disabled. The gateway keeps provider credentials outside the Codex process and discards CLI progress and raw output. The caller receives the independently checked answer. The gateway uses a direct HTTPS connection and ignores inherited proxy settings.
+
+A failed invocation spends its approval. A login file or executable change requires a gateway restart and a fresh review. Local mode is the default and continues to use the CLI command without `--review-with-codex`.
+
 ## Key custody
 
 Create a wrapped storage-key file from an existing private key with `python -m kavach_prerouter.operator wrap-storage-key --storage-key STORAGE --wrapping-key CUSTODIAN --output ENVELOPE`. Set `KAVACH_STORAGE_KEY_FILE` to the envelope and `KAVACH_STORAGE_KEY_WRAPPING_FILE` to the private custodian key. Keep the two custody files under separate site controls. Existing ciphertext and lookup bindings survive the wrapping change. Vault lifecycle commands accept `--wrapping-key` and compatible rotation and recovery wrapping-key options. Hardware custody and remote deployment require site qualification.

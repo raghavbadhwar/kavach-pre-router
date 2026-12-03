@@ -69,6 +69,16 @@ Use the version and SHA returned by each operation. The client prints original s
 
 For the existing workbench integration, explicitly set `KAVACH_PROFILE=structural` and issue the legacy credential with `python -m kavach_prerouter --issue-token TENANT MATTER SESSION`. Use a separate state directory and signing key for distinct trust profiles. The compatibility profile supports the protocol surfaces below. High assurance minimizes the task across those surfaces and enforces the review contract.
 
+## Summarize a private document
+
+Run a deterministic local summary with your existing high-assurance submit credential. This works with the gateway running and all model providers offline.
+
+```sh
+.venv/bin/python -m kavach_prerouter --submit-document record.txt --token-file kavach-data/analyst.token
+```
+
+On a connected Linux host, you can send the task's approved facts to OpenAI through the installed Codex CLI. Use `--review-with-codex` and have a named reviewer inspect and approve the exact Codex input, then dispatch with your submit credential. The original file, filename, extracted text and vault mappings stay local. [Set up and review a Codex release](docs/offline-privacy-operations.md#review-a-document-with-codex)
+
 ## Industry identifier handling
 
 Structural mode applies the pinned MaskFlow common and Indian recognizers alongside versioned healthcare and employee identifier rules. Use explicit labels or matching structured keys for lab record codes, health plan member IDs, employee IDs, and payroll IDs. The gateway withholds malformed labeled identifiers before dispatch. Explicit operational month fields preserve the calendar value without releasing a matching protected identifier. Unlabelled free-form health facts and payroll details fall outside this pack's field coverage.

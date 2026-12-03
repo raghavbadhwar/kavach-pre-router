@@ -18,7 +18,7 @@ _EVENTS = {
 }
 _ROUTES = frozenset({
     "/v1/chat/completions", "/v1/responses", "/v1/embeddings", "/v1/files",
-    "/v1/models", "/api/generate", "/v1/decisions",
+    "/v1/models", "/api/generate", "/v1/decisions", "/internal/v1/document-summary/codex",
 })
 
 

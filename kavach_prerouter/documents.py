@@ -190,6 +190,16 @@ async def read_qualified_upload(request, offload):
     }
 
 
+async def read_task_document(request, offload, project):
+    _, suffix, content_type, _, raw = await _read_upload(request)
+
+    def parse_and_project():
+        text = _parse_document(suffix, raw, allow_ocr=True)
+        return project({"text": text, "content_type": content_type})
+
+    return await offload(parse_and_project)
+
+
 def qualification_input(source, domain):
     """Keep the original file for its owner and prepare evidence for the task policy."""
     text = source["text"]

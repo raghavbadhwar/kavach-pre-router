@@ -31,6 +31,13 @@ _INSTRUCTIONS = {
 }
 
 
+def task_instruction(task):
+    return (
+        "Use only the supplied JSON facts. Return one JSON object without markdown. "
+        + _INSTRUCTIONS[task]
+    )
+
+
 _REFERENCE = re.compile(
     r"(?:^|(?<=[\n;।!])|(?<=\.)(?=\s))"
     r"(?P<cue>[ \t]*(?:reference|संदर्भ)[ \t]*[:=][ \t]*)"
@@ -119,10 +126,7 @@ def model_wire(operation, source, files, scope, vault, policy, *, file_projectio
             projection = None
         else:
             projection = task_text(source, scope, vault, policy)
-        instruction = (
-            "Use only the supplied JSON facts. Return one JSON object without markdown. "
-            + _INSTRUCTIONS[scope.task]
-        )
+        instruction = task_instruction(scope.task)
         # Text-only streams are framed only after the complete upstream
         # result is checked. Fix the provider mode before computing any digest.
         if payload.get("stream") is True and (not files or file_projection is not None):
