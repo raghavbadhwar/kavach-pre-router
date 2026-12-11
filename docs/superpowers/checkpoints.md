@@ -432,3 +432,48 @@ KAVACH_LAB_PYTHON="$(command -v python)" bash evaluation/disconnected.sh \
   -c 'import os, sys, pytest; os.environ["KAVACH_TEST_CODEX_EXECUTABLE"] = sys.argv[1]; raise SystemExit(pytest.main(["-q", "tests/test_hybrid_documents.py"]))' \
   "$kavach_cli"
 ```
+
+## Assistant V1 through V3
+
+Verified on 11 December 2026 UTC against runtime `4f90ec3580420e533c60a23f7ad717ffc4a32cb4` on `feat/kavach-v3`. The [assistant guide](../assistant.md) defines the supported interfaces. This is development evidence. The owner retains release and deployment control.
+
+- Base `a9f7e9ef70f2290f8d787232dc689c4fb452afcf` passed 963 Python tests and 70 subtests with four skips. The candidate passed 1,006 tests and 70 subtests across three disjoint shards (336, 335, 335), with no skips using the verified HAProxy files and installed Codex CLI. The earlier comparison used different optional fixtures.
+- The pinned MaskFlow smoke, review and routing checks and paired workbench demo passed. The unchanged workbench passed its 38 Node.js 24 tests, type check and production build.
+- All 36 focused tests passed in a loopback-only namespace. The simulated OpenRouter route exercised the serialized request, provider restrictions, document privacy, tool arguments, response validation, conversation binding and veto decisions. The trace recorded zero non-loopback attempts and zero unresolved destinations. Receipt SHA-256 `adae9d492265742ad5bb4f7d8401a87d0ef7470d6d9cfd78225ca95e23d709b5`.
+- The managed Qwen2.5-0.5B CPU replay passed alongside all three test shards after increasing the managed read timeout. The CLI restored the fictional contact, MCP kept it masked, and the gateway log omitted it. Neither the managed replay nor a separate SDK capture recorded any non-loopback attempts or unresolved destinations. The SDK capture showed a token in both requests to llama.cpp. Only the reveal-enabled reply contained the original address. Managed receipt SHA-256 `6237cbd0e84a9d086797fdf22e5e61ac633f74769068751957c11bc3423780b2`. SDK capture receipt SHA-256 `ea8a06648888e77193115f18adc2bb2a4eac5ada02f986146d7a4d6a7867434e`.
+- For one short fictional email prompt, 100 alternating pairs after ten warmups measured 4.24 ms median and 5.21 ms p95 extra time through the gateway compared with sending the same masked body directly to a local echo server. This is a warm single-client microbenchmark. It excludes model generation, WAN delay and document parsing.
+
+### Public sample diagnostic
+
+The existing industry rubric passed **7 of 9** public English examples on the assistant route. Six requests were dispatched exactly once, all six echoed exactly after restoration (previously four), and three expected holds made no provider request. The scorer counted zero whole-value misses and one fragment match. In the fictional patient example, `Y.` also occurs at the end of the public station code `IVORY.`. The patient field in the capture is a placeholder. The finance example loses two monetary facts because this profile conceals amounts. One neutral batch label was also masked. The diagnostic retains the original rubric, prints the fictional masked projections for failed rows and exits 1. These examples do not estimate sealed English accuracy.
+
+### Reproduce the checks
+
+Run from the runtime checkout with the locked Python 3.12 environment and a built workbench. Set `KAVACH_TEST_HAPROXY_ROOT` to the verified installation and `KAVACH_TEST_CODEX_EXECUTABLE` to the native executable. The measured paths follow.
+
+```sh
+export KAVACH_TEST_HAPROXY_ROOT=/tmp/v3-proxy/verified
+export KAVACH_TEST_CODEX_EXECUTABLE=/opt/codex/bin/codex
+for shard in 1 2 3; do
+  .venv/bin/python -m pytest -q -rs -p evaluation.pytest_shards --kavach-test-shard "$shard/3" || exit 1
+done
+.venv/bin/python evaluation/maskflow_smoke.py
+.venv/bin/python -m evaluation.demo --workbench workbench
+out="$(mktemp -d)"
+.venv/bin/python -m evaluation.qualification.review_smoke --output "$out/review.json"
+.venv/bin/python -m evaluation.qualification.routing --output "$out/routing.json"
+bash evaluation/disconnected.sh -m evaluation.qualification.egress --phase assist-v3 \
+  --output "$out/assist.json" -- -m pytest -q tests/test_assist_sdk.py tests/test_assist_cloud.py \
+  tests/test_privacy_client.py tests/test_connected_provider.py tests/test_context_privacy.py tests/test_privacy_decider.py
+./setup-kavach.sh --data-dir "$out/local"
+bash evaluation/disconnected.sh -m evaluation.qualification.egress --phase assist-real \
+  --output "$out/managed.json" -- -m evaluation.assist_replay --managed-dir "$out/local"
+```
+
+After any privacy or utility change, rerun the diagnostic with the original scorer.
+
+```sh
+bash evaluation/disconnected.sh -m evaluation.assist_replay
+```
+
+Live OpenRouter, live privacy Decider calibration, independent sealed English evaluation and target-site acceptance remain open. The automatic cloud route covers only operator-approved templates. General free-form cloud release still needs review.

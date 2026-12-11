@@ -97,12 +97,14 @@ For open-ended work, use `--submit-prompt prompt.txt --token-file kavach-data/cl
 <summary>Copy a setup prompt for your coding agent</summary>
 
 ```text
-Set up Kavach Pre-Router from this checkout. Read README.md and
-docs/offline-privacy-operations.md. Create a Python 3.12 virtual environment,
-install the hash-locked requirements, and run the fictional loopback demo.
-Report the observed result and tell me how to start the local gateway.
-Keep cloud dispatch disabled. Use fictional data and keep credentials out
-of the repository, command output, and chat.
+Set up the Kavach assistant locally from this checkout. Read docs/assistant.md.
+On a new Linux x86-64 installation run ./setup-kavach.sh to install the locked
+dependencies and pinned CPU model. Preserve any existing installation and
+policy. Keep cloud dispatch off. Start ./kavach-data/assist/kavach serve on
+loopback, then check the kavach_ask MCP tool with a fictional contact and
+confirm that the reply stays masked. Use the agent credential only. Show me
+the absolute MCP command, the human CLI command, and how to renew credentials.
+Keep keys, tokens, vault contents and real documents out of chat and logs.
 ```
 
 </details>
@@ -118,7 +120,7 @@ of the repository, command output, and chat.
 
 ## Verification and release status
 
-Runtime commit `e6d5dd2` passed **966 Python tests** and a disconnected Codex replay. The replay captured the exact approved body and exercised request-scoped restoration, expiry, and one-use dispatch. [Measured results and replay commands](docs/superpowers/checkpoints.md#reviewed-masked-cloud-round-trip)
+Runtime `4f90ec3` passed **1,006 Python tests**. In a disconnected test, Qwen received a placeholder, the CLI restored the fictional email, and MCP kept it masked. The public English diagnostic passed **7 of 9 cases** under the existing industry rubric. Live OpenRouter and independent privacy qualification remain open. [Results and replay commands](docs/superpowers/checkpoints.md#assistant-v1-through-v3)
 
 For the paired File #8,412 demo, build the workbench with Node.js 24 and run the bundled replay from the repository root. It verifies the ₹94.2 crore allowed bid, ₹17.8 crore excess, source citations, and ordered approvals. [Fixture and historical verification](evaluation/verification.md)
 

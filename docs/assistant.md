@@ -22,6 +22,8 @@ printf '%s\n' 'Draft a reminder for avery.fixture@example.invalid.' | "$KAVACH" 
 
 Use stdin for sensitive prompts to keep them out of shell history. The assistant extracts UTF-8 text, Markdown, CSV, text PDF and text DOCX locally. Scanned PDF support requires the [configured OCR environment](offline-privacy-operations.md). The combined input limit is 64 KiB across at most 24 messages, with a 2 MiB original file limit and a 16 KiB document instruction limit. The selected model may have a smaller context window.
 
+The managed runtime waits up to 90 seconds for a provider read by default. This accommodates buffered CPU generation on a busy host. The CLI and MCP client use a 100-second read timeout. The gateway checks the complete reply before displaying any text.
+
 For an existing OpenAI-compatible local server, use `./setup-kavach.sh --external-local`, set `local_model` in the private policy to its model ID, and export `KAVACH_LOCAL_URL` as its loopback origin before starting the gateway. For offline provisioning, stage locked wheels for the target platform and the four verified model assets in advance. Place the assets in the data directory's `assets/` folder and set `KAVACH_WHEELHOUSE` to the absolute wheel directory. The installer then uses pip in no-index mode and verifies the staged assets. Follow the [signed transfer procedure](../evaluation/qualification/offline-operator.md) for site acceptance.
 
 ## Authorize automatic cloud requests
