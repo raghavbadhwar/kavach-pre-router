@@ -81,6 +81,22 @@ def test_sdk_chat_and_responses_restore_only_with_reveal(tmp_path):
                 captured(local)
 
 
+def test_operational_labels_do_not_split_private_values_or_corrupt_echoes(tmp_path):
+    with assist(tmp_path) as (url, key, ledger, local):
+        with sdk(url, credential(key, ledger, reveal=True)) as client:
+            for source, secret in (
+                ('Station AMBER. Patient name: "R. Linden". Follow-up in 4 days.', "R. Linden"),
+                ("MRN: BXT-5JMZ-28L. Echo BXT-5JMZ-28L. Station AMBER. Follow-up in 4 days.", "BXT-5JMZ-28L"),
+            ):
+                response = client.chat.completions.create(model=MODEL, messages=[message(source)])
+                assert response.choices[0].message.content == source
+                wire_token(local, secret)
+                wire = captured(local)["messages"][-1]["content"]
+                assert "Station AMBER." in wire
+                if "Patient name" in source:
+                    assert 'Patient name: "<KAVACH_' in wire and "Linden" not in wire
+
+
 def test_sdk_buffered_streams_protect_wire_and_restore_after_completion(tmp_path):
     with assist(tmp_path) as (url, key, ledger, local):
         auth = credential(key, ledger, reveal=True)

@@ -141,10 +141,13 @@ _SERIAL_FIELDS = frozenset({"employee_id", "health_claim_id", "lab_record_code",
 _QUOTED_END = re.compile(r"(?=[\s.,;!?।|)\]}]|$)")
 _QUOTES = {'"': '"', "'": "'", "`": "`", "“": "”", "‘": "’", "«": "»", "「": "」", "『": "』"}
 _UNTYPED_NAME = re.compile(r"[^.,;!?।|\r\n]+")
-_QUEUE_LABEL = re.compile(r"(?<![\w-])(?:[Ss]tation|[Ww]orksheet|[Qq]ueue|[Cc]laim queue code|[Ss]hift code)"
-                          r"[ \t]*:?[ \t]+(?P<code>[A-Z0-9][A-Z0-9-]{3,31})"
-                          r"\.[ \t]+(?:Follow|Reconcile|Due|Contents|Review)\b")
-_OPERATIONAL_INITIAL = re.compile(r"[A-Z]\.[ \t]+(?:Follow|Reconcile|Due|Contents|Review)")
+_QUEUE_LABEL = re.compile(
+    r"(?P<label>(?<![\w-])(?:[Ss]tation|[Ww]orksheet|[Qq]ueue|[Cc]laim queue code|[Ss]hift code))"
+    r"[ \t]*:?[ \t]+[A-Z0-9][A-Z0-9-]{2,30}"
+    r"(?P<boundary>[A-Z]\.[ \t]+(?:Follow|Reconcile|Due|Contents|Review|"
+    r"(?:Patient|Employee|Customer|Member)(?=[ \t]+name[ \t]*[:=])))\b"
+)
+_SERIAL_END = re.compile(r"[0-9](?P<boundary>[A-Z]\.[ \t]+)$")
 _OPERATIONAL_HEADER = re.compile(
     r"^[ \t]*(?:(?P<tax>Tax)[ \t]+reconciliation[ \t]*\||(?P<ledger>Ledger)[ \t]+status[ \t]*[:：])",
     re.IGNORECASE | re.MULTILINE,
@@ -187,8 +190,13 @@ def protected_field(label: str) -> str | None:
 
 def operational_name_spans(text: str) -> set[tuple[int, int]]:
     """Recognize public header tokens and sentence boundaries after operational codes."""
-    spans = {(label.end("code") - 1, label.end()) for label in _QUEUE_LABEL.finditer(text)
-             if _OPERATIONAL_INITIAL.fullmatch(text[label.end("code") - 1:label.end()])}
+    spans = set()
+    for label in _QUEUE_LABEL.finditer(text):
+        spans.add(label.span("boundary"))
+        # An apparent initial can also straddle a serial number and the next header.
+        serial = _SERIAL_END.search(text, max(0, label.start() - 32), label.start())
+        if serial:
+            spans.add((serial.start("boundary"), label.end("label")))
     spans.update(header.span(header.lastgroup) for header in _OPERATIONAL_HEADER.finditer(text))
     return spans
 

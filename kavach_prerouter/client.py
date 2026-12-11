@@ -90,6 +90,7 @@ def _request(client, prompt, model, document=None, *, require_masked=False):
 
 def _client(gateway, token_file, mcp=False):
     client = local_client(gateway, token_file)
+    client.timeout = httpx.Timeout(100, connect=5)
     if mcp:
         client.headers["X-Kavach-Agent"] = "1"
     return client

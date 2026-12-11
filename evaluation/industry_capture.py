@@ -145,11 +145,11 @@ def grade_case(case, status, echo, attempts, error_code=None):
     }
 
 
-def observe(url, auth, original):
+def observe(url, auth, original, *, model='kavach-echo'):
     with sdk(url, auth) as client:
         try:
             response = client.chat.completions.with_raw_response.create(
-                model='kavach-echo', messages=[{'role': 'user', 'content': original}],
+                model=model, messages=[{'role': 'user', 'content': original}],
             )
         except APIStatusError as error:
             code = error.code

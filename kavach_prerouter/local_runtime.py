@@ -51,6 +51,8 @@ def serve(assets):
                 else:
                     raise SystemExit("The verified local model could not start.")
             os.environ["KAVACH_LOCAL_URL"] = url
+            # CPU generation is buffered, so the first response byte can take a full turn.
+            os.environ.setdefault("KAVACH_PROVIDER_READ_TIMEOUT_SECONDS", "90")
             main()
         finally:
             process.terminate()
