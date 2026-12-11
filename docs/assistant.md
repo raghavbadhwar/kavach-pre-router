@@ -1,0 +1,112 @@
+# Kavach assistant
+
+The `kavach-private` model serves English text through the CLI, Chat Completions, Responses, and a prompt-only MCP tool. The first release uses three layers.
+
+| Layer | Implemented behavior | Check |
+| --- | --- | --- |
+| V1 | Mask the task and document locally, send once per HTTP request, validate the reply, and restore permitted placeholders | Compare the fictional provider capture with the SDK answer |
+| V2 | Restrict applications, model, destination and public wording. Mask private fields. Optionally require a local privacy assessment | Exercise held, malformed, expired, changed-policy and wrong-scope requests |
+| V3 | Recheck conversation history and named tool calls, buffer text streams, and give agents submit-only credentials | Replay across users and verify the CLI, MCP and SDK paths |
+
+## Run locally
+
+Use the [setup commands](../README.md#try-the-assistant) with Linux x86-64, Python 3.12, Bash, curl and flock. Setup writes keys, policy, revocation ledger, short-lived credentials, a virtual environment and a launcher under `kavach-data/assist`. Choose a private directory with `--data-dir`. Setup preserves the keys and policy on rerun and revokes the previous credentials. Restart the gateway after a policy change and restart long-lived clients after token rotation.
+
+The default install stages approximately 515 MB of [pinned weights, runtime and licenses](../evaluation/qualification/model-assets.json) plus Python dependencies. The launcher verifies the assets at startup and starts llama.cpp on loopback. The small Qwen2.5 model handles local generation. It can omit or change placeholders. Kavach rejects unknown placeholders, and restores only those present in the submitted context. A restored answer still needs factual review.
+
+```sh
+KAVACH=./kavach-data/assist/kavach
+printf '%s\n' 'Draft a reminder for avery.fixture@example.invalid.' | "$KAVACH" ask
+"$KAVACH" ask --file ./example.txt 'Summarize this document.'
+```
+
+Use stdin for sensitive prompts to keep them out of shell history. The assistant extracts UTF-8 text, Markdown, CSV, text PDF and text DOCX locally. Scanned PDF support requires the [configured OCR environment](offline-privacy-operations.md). The combined input limit is 64 KiB across at most 24 messages, with a 2 MiB original file limit and a 16 KiB document instruction limit. The selected model may have a smaller context window.
+
+For an existing OpenAI-compatible local server, use `./setup-kavach.sh --external-local`, set `local_model` in the private policy to its model ID, and export `KAVACH_LOCAL_URL` as its loopback origin before starting the gateway. For offline provisioning, stage locked wheels for the target platform and the four verified model assets in advance. Place the assets in the data directory's `assets/` folder and set `KAVACH_WHEELHOUSE` to the absolute wheel directory. The installer then uses pip in no-index mode and verifies the staged assets. Follow the [signed transfer procedure](../evaluation/qualification/offline-operator.md) for site acceptance.
+
+## Authorize automatic cloud requests
+
+Use a separate private directory for this example. Run `./setup-kavach.sh --cloud --data-dir kavach-data/connected`. The command issues cloud-scoped credentials. The initial policy denies cloud traffic. An operator must add a matching model, provider, application and approved templates in `kavach-data/connected/policy.json`. This example uses illustrative provider IDs. Select an actual endpoint that supports the required data policy.
+
+```json
+{
+  "schema_version": 1,
+  "local_model": "kavach-local",
+  "applications": ["personal"],
+  "private_terms": ["Project Orchid"],
+  "hold_terms": ["privileged"],
+  "tools": ["lookup"],
+  "decider": false,
+  "cloud": {
+    "applications": ["personal"],
+    "provider": "example",
+    "model": "example/fixture",
+    "templates": [
+      "Draft a note for {private} about {private}.",
+      "Make it shorter.",
+      "Summarize this.",
+      "Contact: {private}",
+      "Lookup {private}",
+      "Status: {private}"
+    ]
+  }
+}
+```
+
+```sh
+export KAVACH_OPENROUTER_KEY_FILE=/private/openrouter.key
+export KAVACH_OPENROUTER_PROVIDER=example
+export KAVACH_OPENROUTER_MODEL=example/fixture
+./kavach-data/connected/kavach serve
+```
+
+Use owner-only mode 0600 on the policy and raw API key file. The transport targets OpenRouter Chat Completions over HTTPS. It pins the configured provider, requests zero data retention, denies provider data collection, disables fallback and sends `store: false`. The hosting agreement and endpoint availability are external dependencies. The launcher uses the model configured by the operator. SDK callers request the alias `kavach-private`. Renew the connected credentials using the same directory with `--no-install --cloud`.
+
+From a second terminal, try `./kavach-data/connected/kavach ask 'Draft a note for Saffron Elm about USD 28471.'`. Both field values become opaque tokens. The model sees the approved surrounding text. Keep public literals and tool names free of secrets. Templates match case, whitespace and punctuation exactly. Each field must be nonempty. Use distinct literal separators. The gateway compares the final public portions of each masked input with the allowed templates. Document instructions and extracted text are checked independently. If the cloud needs a fact for calculation, hiding it in a slot will remove its utility. Use the local verifier or the [reviewed task projection](offline-privacy-operations.md#review-a-document-with-codex) for that work.
+
+A 422 `privacy_review_required` stops the request before model dispatch. It creates no review record. For an individual free-form release, use the separately configured [reviewed Codex workflow](offline-privacy-operations.md#send-a-masked-prompt-or-document-through-codex) with its own eligible task credentials. Each new client attempt is a separate request. Set SDK retries to zero to avoid duplicate inference.
+
+The optional `decider` flag requires a loopback `KAVACH_DECIDER_URL` serving the Decisions API for `pplx-decider-flash-v1.2`. This separate runtime receives masked context only after static checks pass. A missing answer, abstention, malformed probabilities, risk finding or score below 0.90 for the safe choice holds the request. The threshold is experimental. The assessment can only restrict an existing permission. The workbench's disposition adviser continues to use its original evidence contract.
+
+## Connect an agent
+
+Use this stdio configuration with an absolute path to the generated launcher. The host must restrict an untrusted agent's filesystem access to the client and its submit-only credential. The single-user bootstrap directory also holds the operator's keys and human credential. For an isolated agent account, run `python -m kavach_prerouter.client mcp --token-file /private/agent.token` from a client installation with only that credential available.
+
+```json
+{
+  "mcpServers": {
+    "kavach": {
+      "command": "/absolute/path/to/kavach-data/assist/kavach",
+      "args": ["mcp"]
+    }
+  }
+}
+```
+
+The only MCP tool, `kavach_ask`, accepts a string `prompt`. Route the agent's model calls through Kavach to cover those calls. Independent network requests and MCP hosts that send source material to other providers fall outside the gateway.
+
+```python
+from pathlib import Path
+from openai import OpenAI
+
+client = OpenAI(
+    base_url="http://127.0.0.1:3916/v1",
+    api_key=Path("kavach-data/assist/agent.token").read_text().strip(),
+    max_retries=0,
+)
+response = client.responses.create(
+    model="kavach-private",
+    input="Repeat this contact exactly: avery.fixture@example.invalid",
+)
+print(response.output_text)
+```
+
+- Chat takes text messages. Responses accepts a string or text messages. The gateway converts both to Chat for the provider. Text streaming is buffered until the response passes validation. The client supplies history each turn. Provider-managed conversation IDs are rejected.
+- Reuse the same authenticated application, tenant, matter, session, actor, policy and destination. Cloud assistant history must exactly match a checked reply to the same conversation prefix. Kavach recovers the masked version from encrypted local storage. It rejects changed, expired and foreign replies. Return only role and content when replaying an assistant text message.
+- Non-streaming Chat supports an operator-allowed function with the exact schema below. Only submit-only clients can request tools. Each call has one string value, one call per assistant message, and one matching tool result. The gateway remaps IDs, validates arguments and masks the result before its next dispatch. Cloud arguments and results must also fit the templates. The application owns tool execution and authorization.
+
+```json
+{"type":"function","function":{"name":"lookup","parameters":{"type":"object","properties":{"value":{"type":"string"}},"required":["value"],"additionalProperties":false}}}
+```
+
+The local recognizers cover selected identifiers and contextual patterns. They can miss unlabelled facts. The automatic cloud path depends on the approved literals and private slots, with the model's own previously checked replies permitted for the bound conversation. Broader English accuracy and live provider qualification require separate evidence.

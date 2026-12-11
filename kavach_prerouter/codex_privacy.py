@@ -1,6 +1,6 @@
 """Operator disclosure policy and per-request protection for connected Codex."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import hashlib
 import json
 from pathlib import Path
@@ -24,6 +24,29 @@ _CLOCK = re.compile(
     r"(?::[0-5][0-9](?:\.[0-9]+)?)?(?:[ \t]*(?:am|pm)|Z|[+-][0-9]{2}:[0-9]{2})?(?![\w:]|\.[0-9])"
     r"|(?<![\w:])(?:0?[1-9]|1[0-2])[ \t]*(?:a\.?m\.?|p\.?m\.?)(?!\w)",
     re.IGNORECASE,
+)
+# Explicit currencies and narrowly signaled private facts are protected in free text.
+_FOREIGN_AMOUNT = re.compile(
+    r"(?<![\w])(?:(?:USD|GBP|EUR|CAD|AUD|CHF|JPY)[ \t]*|[$£€¥][ \t]*)"
+    r"(?P<amount>[0-9]+(?:[,.][0-9]+)*)(?![\w/]|[.,][0-9])"
+    r"|(?<![\w])(?P<suffix_amount>[0-9]+(?:[,.][0-9]+)*)[ \t]+"
+    r"(?:USD|GBP|EUR|CAD|AUD|CHF|JPY|dollars?|euros?|pounds?)(?!\w)", re.IGNORECASE,
+)
+_FINANCIAL_AMOUNT = re.compile(
+    r"\b(?:salary|revenue|profit|budget|invoice|balance|payment|payroll|price|valuation|"
+    r"cost|debt|fee|margin)(?:[ \t]+(?:is|was|of)|[ \t]*[:=])[ \t]*"
+    r"(?P<amount>[0-9]+(?:[,.][0-9]+)*)(?![\w/]|[.,][0-9])", re.IGNORECASE,
+)
+_PRIVATE_VALUE = re.compile(
+    r"(?i:\b(?:private|confidential|secret|internal)[ \t]+"
+    r"(?:alias|codename|code[ \t]+name|project[ \t]+name|client[ \t]+name|"
+    r"customer[ \t]+name|supplier[ \t]+name|business[ \t]+fact)[ \t]*"
+    r"(?:is|was|:|=)[ \t]*)(?P<value>[A-Za-z][A-Za-z0-9_'-]*(?:[ \t]+[A-Z][A-Za-z0-9_'-]*){0,3})",
+)
+_CONTEXT_NAME = re.compile(
+    r"(?i:\b(?:patient|employee|applicant|claimant|client|customer)[ \t]+"
+    r"(?:name[ \t]*(?:is|:|=)[ \t]*|named[ \t]+))"
+    r"(?P<value>[A-Z][a-z]+(?:[ \t]+[A-Z][a-z]+){1,2})"
 )
 PROMPT_INSTRUCTIONS = (
     "Answer the task in plain text. Preserve any <KAVACH_...> placeholder you use exactly as supplied. "
@@ -108,23 +131,50 @@ def _fact_spans(text):
         yield date.span()
     for time in _CLOCK.finditer(text):
         yield time.span()
+    for amount in _FOREIGN_AMOUNT.finditer(text):
+        yield amount.span("amount" if amount["amount"] else "suffix_amount")
+    for amount in _FINANCIAL_AMOUNT.finditer(text):
+        yield amount.span("amount")
+    values = {match["value"] for pattern in (_PRIVATE_VALUE, _CONTEXT_NAME) for match in pattern.finditer(text)}
+    if len(values) > 128:
+        raise GatewayError(422, "too_many_protected_spans")
+    for value in values:
+        for occurrence in re.finditer(r"(?<!\w)" + re.escape(value) + r"(?!\w)", text, re.IGNORECASE):
+            yield occurrence.span()
     for amount in AMOUNT.finditer(text):
         if any(amount[group] for group in ("currency_in", "currency_out")):
             yield amount.span("amount")
 
 
-def mask_prompt(scope, release_id, text, sensitive_values, vault, *, csv_source=False):
+def mask_prompt(scope, release_id, text, sensitive_values, vault, *, csv_source=False,
+                extra_spans=(), allow_history=False):
     text = _prompt_text(text)
+    history = list(TOKEN.finditer(text))
     if "KAVACH_" in text.upper():
-        raise GatewayError(422, "reserved_placeholder")
+        if not allow_history or text.upper().count("KAVACH_") != len(history):
+            raise GatewayError(422, "reserved_placeholder")
+        vault.validate_tokens(scope, text, release_id=release_id)
+    # Preserve source offsets while keeping approved placeholders outside detectors.
+    analysis_text = TOKEN.sub(lambda match: " " * len(match.group()), text) if history else text
+    try:
+        extra_spans = tuple(extra_spans)
+        if (len(extra_spans) > structural_packs.MAX_PROTECTED_SPANS or
+                any(not isinstance(span, (tuple, list)) or len(span) != 2 or
+                    type(span[0]) is not int or type(span[1]) is not int or
+                    not 0 <= span[0] < span[1] <= len(text) or
+                    any(span[0] < token.end() and token.start() < span[1] for token in history)
+                    for span in extra_spans)):
+            raise ValueError
+    except (TypeError, ValueError):
+        raise GatewayError(422, "invalid_protected_spans") from None
     if (type(sensitive_values) is not list or len(sensitive_values) > 64
             or any(type(value) is not str or not value.strip() or len(value) > 256
                    for value in sensitive_values)):
         raise GatewayError(400, "invalid_sensitive_values")
 
-    explicit = []
+    explicit = list(extra_spans)
     for value in set(sensitive_values):
-        matches = list(re.finditer(re.escape(value), text, re.IGNORECASE))
+        matches = list(re.finditer(re.escape(value), analysis_text, re.IGNORECASE))
         if not matches:
             raise GatewayError(422, "unverified_protected_value")
         explicit.extend(match.span() for match in matches)
@@ -132,11 +182,13 @@ def mask_prompt(scope, release_id, text, sensitive_values, vault, *, csv_source=
             raise GatewayError(422, "too_many_protected_values")
 
     declarations = Declarations()
-    required, people = declarations.request_values({"input": text})
-    required |= documents.document_values(text, declarations, csv_source=csv_source)
-    people |= declarations.people(text)
-    explicit.extend(_fact_spans(text))
-    plan = analyze_text(text, protected=required, structural=True, people=people, extra_spans=explicit)
+    required, people = declarations.request_values({"input": analysis_text})
+    required |= documents.document_values(analysis_text, declarations, csv_source=csv_source)
+    people |= declarations.people(analysis_text)
+    explicit.extend(_fact_spans(analysis_text))
+    plan = analyze_text(analysis_text, protected=required, structural=True, people=people, extra_spans=explicit)
+    if history:
+        plan = replace(plan, text=text)
     masked = vault.apply_plan(scope, plan, release_id=release_id)
     _prompt_text(masked)
     require_hidden(masked, required, people)
@@ -151,7 +203,7 @@ def mask_prompt(scope, release_id, text, sensitive_values, vault, *, csv_source=
     return masked
 
 
-def check_reply(scope, release_id, sent_prompt, text, vault):
+def check_reply(scope, release_id, sent_prompt, text, vault, *, private_terms=(), remember=None):
     """Restore only tokens from the exact approved prompt in this request's vault."""
     try:
         validate_text(text)
@@ -166,10 +218,14 @@ def check_reply(scope, release_id, sent_prompt, text, vault):
     for index in range(0, len(parts), 2):
         part = parts[index]
         if part:
-            parts[index] = analyze_text(part, structural=True, extra_spans=_fact_spans(part)).render(
+            spans = list(_fact_spans(part))
+            for term in private_terms:
+                spans.extend(m.span() for m in re.finditer(re.escape(term), part, re.IGNORECASE))
+            parts[index] = analyze_text(part, structural=True, extra_spans=spans).render(
                 lambda _value, _is_name: "[REDACTED]",
             )
     text = "".join(parts)
+    masked = text
     state = "masked"
     if tokens and "reveal" in scope.capabilities:
         try:
@@ -179,4 +235,6 @@ def check_reply(scope, release_id, sent_prompt, text, vault):
             if error.code != "invalid_vault_token":
                 raise
             state = "masked_unavailable"
+    if remember is not None and state != "masked_unavailable":
+        remember(text, masked)
     return {"answer": text, "kavach_verification": {"state": state}}

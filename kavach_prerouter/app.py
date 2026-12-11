@@ -11,7 +11,7 @@ from starlette.datastructures import MutableHeaders
 from starlette.responses import JSONResponse, StreamingResponse
 from starlette.types import ASGIApp, Receive, Scope as ASGIScope, Send
 
-from . import codex_privacy, codex_summary, documents, protocol, qualification, verified_stream
+from . import assist, codex_privacy, codex_summary, documents, protocol, qualification, verified_stream
 from .admission import Admission, AdmissionMiddleware, SLOT_DIRECTORY_ENV
 from .adviser import advise
 from .dispatch_guard import REVIEW_HEADER, check_review_request
@@ -158,12 +158,17 @@ def create_app() -> FastAPI:
         read_timeout=float(os.getenv("KAVACH_PROVIDER_READ_TIMEOUT_SECONDS", "15")),
     )
 
+    assist_file = os.getenv("KAVACH_ASSIST_POLICY_FILE")
+    assistant = assist.Assistant(assist_file, sender, vault, admission.offload) if qualified and assist_file else None
+
     @asynccontextmanager
     async def lifetime(_app):
         try:
             yield
         finally:
             try:
+                if assistant and assistant.cloud:
+                    await assistant.cloud.aclose()
                 await sender.aclose()
             finally:
                 if revocations is not None:
@@ -193,6 +198,8 @@ def create_app() -> FastAPI:
         if not qualified:
             return True
         revocations.assert_current()
+        if assistant:
+            assistant.policy.assert_current()
         return Policy.from_env().version == policy.version
 
     def diagnostic_operator(request):
@@ -326,12 +333,34 @@ def create_app() -> FastAPI:
             lambda file_id: documents.resolve_file(scope, file_id, vault),
         )
 
+    def require_assist(request, scope):
+        if assistant is None:
+            raise GatewayError(403, "assist_disabled")
+        if "x-kavach-agent" in request.headers and "reveal" in scope.capabilities:
+            raise GatewayError(403, "agent_reveal_denied")
+
+    @app.post(assist.DOCUMENT)
+    async def assist_document(request: Request):
+        scope = scope_for(request)
+        require_assist(request, scope)
+        check_review_request(request.headers.getlist(REVIEW_HEADER))
+        await admission.offload(assistant.policy.authorize, scope)
+        model, prompt, source, csv = await documents.read_assist_document(request, admission.offload)
+        body = {"model": model, "messages": [{"role": "user", "content": prompt}]}
+        return await assistant.run(scope, protocol.CHAT, body, document=(source, csv))
+
     async def model_request(request: Request):
         scope = scope_for(request)
         check_review_request(request.headers.getlist(REVIEW_HEADER))
         path = request.url.path
         payload = await read_json(request)
         model = payload.get("model")
+        if (scope.domain, scope.task) == ("privacy", "assist"):
+            require_assist(request, scope)
+            reply = await assistant.run(scope, path, payload)
+            if payload.get("stream"):
+                return await buffered_reply(scope, path, reply)
+            return reply
         if not isinstance(model, str) or model not in models:
             raise GatewayError(400, "unsupported_model")
         if qualified:
@@ -351,6 +380,12 @@ def create_app() -> FastAPI:
     @app.get("/v1/models")
     async def list_models(request: Request):
         scope = scope_for(request)
+        if (scope.domain, scope.task) == ("privacy", "assist"):
+            require_assist(request, scope)
+            await admission.offload(assistant.policy.authorize, scope)
+            return {"object": "list", "data": [
+                {"id": assist.MODEL, "object": "model", "created": 0, "owned_by": "kavach"}
+            ]}
         if qualified:
             require_capability(scope, "submit")
             return {"object": "list", "data": [

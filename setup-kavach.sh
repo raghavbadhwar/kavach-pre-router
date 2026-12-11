@@ -1,0 +1,142 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+DATA_DIR=${KAVACH_DATA_DIR:-"$ROOT/kavach-data/assist"}
+PYTHON=${KAVACH_PYTHON:-python3.12}
+INSTALL=1
+MANAGED=1
+umask 077
+POLICY=ONPREM_ONLY
+while (($#)); do
+  case "$1" in
+    --data-dir) [[ $# -ge 2 ]] || { echo "Missing value for --data-dir" >&2; exit 2; }; DATA_DIR=$2; shift 2 ;;
+    --python) [[ $# -ge 2 ]] || { echo "Missing value for --python" >&2; exit 2; }; PYTHON=$2; shift 2 ;;
+    --no-install) INSTALL=0; MANAGED=0; shift ;;
+    --external-local) MANAGED=0; shift ;;
+    --cloud) POLICY=CLOUD_ALLOWED; MANAGED=0; shift ;;
+    -h|--help) echo "Usage: setup-kavach.sh [--data-dir DIR] [--python PYTHON3.12] [--no-install] [--external-local] [--cloud]"; exit 0 ;;
+    *) echo "Unknown option: $1" >&2; exit 2 ;;
+  esac
+done
+[[ $(uname -s) == Linux ]] || { echo "Kavach setup requires Linux." >&2; exit 1; }
+NEW_DATA_DIR=0
+[[ -d "$DATA_DIR" ]] || NEW_DATA_DIR=1
+DATA_DIR=$(mkdir -p -- "$DATA_DIR" && cd -- "$DATA_DIR" && pwd -P)
+if ((NEW_DATA_DIR)); then chmod 700 "$DATA_DIR"; fi
+[[ $(stat -c '%a' "$DATA_DIR") == 700 ]] || {
+  echo "Data directory must be private (mode 700): $DATA_DIR" >&2
+  exit 1
+}
+exec 9<"$DATA_DIR"
+flock -n 9 || { echo "Setup is already running for this directory." >&2; exit 1; }
+VENV="$DATA_DIR/.venv"
+if ((INSTALL)); then
+  command -v "$PYTHON" >/dev/null || { echo "Python 3.12 is required (use --python)."; exit 1; }
+  "$PYTHON" -c 'import sys; assert sys.version_info[:2] == (3, 12), "Python 3.12 required"'
+  if [[ ! -x "$VENV/bin/python" ]]; then "$PYTHON" -m venv "$VENV"; fi
+  [[ $("$VENV/bin/python" -c 'import sys; print("%d.%d" % sys.version_info[:2])') == 3.12 ]] || { echo "Existing data venv is not Python 3.12." >&2; exit 1; }
+  PIP_ARGS=(--require-hashes -r "$ROOT/requirements.lock")
+  if [[ -n ${KAVACH_WHEELHOUSE:-} ]]; then PIP_ARGS=(--no-index --find-links "$KAVACH_WHEELHOUSE" "${PIP_ARGS[@]}"); fi
+  "$VENV/bin/python" -m pip install "${PIP_ARGS[@]}"
+else
+  if [[ ! -x "$VENV/bin/python" ]]; then VENV=${KAVACH_VENV:-"${VIRTUAL_ENV:-}"}; fi
+  [[ -n "$VENV" && -x "$VENV/bin/python" ]] || { echo "--no-install requires KAVACH_VENV or an active virtualenv." >&2; exit 1; }
+fi
+PY="$VENV/bin/python"
+OP=("$PY" -m kavach_prerouter.operator)
+export PYTHONPATH="$ROOT"
+export PYTHONSAFEPATH=1
+
+if ((MANAGED)); then
+  [[ $(uname -m) == x86_64 ]] || { echo "Use --external-local outside Linux x86_64." >&2; exit 1; }
+  ACTION=stage
+  if [[ -n ${KAVACH_WHEELHOUSE:-} ]]; then ACTION=verify; fi
+  "$PY" -m evaluation.qualification.model "$ACTION" --asset-dir "$DATA_DIR/assets" >/dev/null
+fi
+for key in signing-key storage-key; do
+  file="$DATA_DIR/$key"
+  if [[ ! -e "$file" ]]; then "${OP[@]}" keygen --output "$file" >/dev/null; fi
+  [[ -f "$file" && ! -L "$file" ]] || { echo "Invalid key file: $key" >&2; exit 1; }
+  chmod 600 "$file"
+done
+REVOCATIONS="$DATA_DIR/revocations.sqlite"
+if [[ ! -e "$REVOCATIONS" ]]; then "${OP[@]}" init-ledger --revocations "$REVOCATIONS" >/dev/null; fi
+[[ -f "$REVOCATIONS" && ! -L "$REVOCATIONS" ]] || { echo "Invalid revocation ledger." >&2; exit 1; }
+chmod 600 "$REVOCATIONS"
+POLICY_FILE="$DATA_DIR/policy.json"
+if [[ ! -e "$POLICY_FILE" ]]; then
+  (umask 077; printf '%s\n' '{"schema_version":1,"local_model":"kavach-local","applications":["personal"]}' > "$POLICY_FILE")
+fi
+[[ -f "$POLICY_FILE" && ! -L "$POLICY_FILE" ]] || { echo "Invalid policy file." >&2; exit 1; }
+chmod 600 "$POLICY_FILE"
+
+revoke_file() {
+  local tokenfile=$1 id
+  [[ -f "$tokenfile" ]] || return 0
+  id=$("$PY" - "$tokenfile" <<'PY'
+import base64, json, pathlib, sys
+try:
+    payload = pathlib.Path(sys.argv[1]).read_text().strip().split('.')[1]
+    payload += '=' * (-len(payload) % 4)
+    print(json.loads(base64.urlsafe_b64decode(payload))['jti'])
+except Exception:
+    raise SystemExit(1)
+PY
+  ) || { echo "Cannot safely rotate an existing credential." >&2; exit 1; }
+  "${OP[@]}" revoke --revocations "$REVOCATIONS" --credential-id "$id" >/dev/null
+}
+STAGING=$(mktemp -d "$DATA_DIR/.rotate.XXXXXXXX")
+trap 'rm -rf -- "$STAGING"' EXIT
+issue() {
+  local actor=$1 caps=(); shift
+  while (($#)); do caps+=(--capability "$1"); shift; done
+  "${OP[@]}" issue --tenant local --matter default --session default --domain privacy --task assist \
+    --application personal --actor "$actor" --policy "$POLICY" --ttl 900 \
+    "${caps[@]}" --signing-key "$DATA_DIR/signing-key" --revocations "$REVOCATIONS" --output "$STAGING/$actor.token" >/dev/null
+}
+issue human submit reveal
+issue agent submit
+for actor in human agent; do
+  revoke_file "$DATA_DIR/$actor.token"
+  mv -T -- "$STAGING/$actor.token" "$DATA_DIR/$actor.token"
+done
+
+cat > "$STAGING/kavach" <<'LAUNCHER'
+#!/usr/bin/env bash
+set -euo pipefail
+DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+ROOT=$(cat "$DIR/repository.path")
+PY="$DIR/.venv/bin/python"
+[[ -x "$PY" ]] || PY=${KAVACH_VENV:?Set KAVACH_VENV to the setup environment}/bin/python
+export PYTHONPATH="$ROOT"
+export PYTHONSAFEPATH=1
+case "${1:-serve}" in
+  ask) shift; exec "$PY" -m kavach_prerouter.client ask --token-file "$DIR/human.token" "$@" ;;
+  mcp) shift; exec "$PY" -m kavach_prerouter.client mcp --token-file "$DIR/agent.token" "$@" ;;
+  serve) shift || : ;;
+  *) echo 'Usage: kavach [serve [args] | ask [args] | mcp [args]]' >&2; exit 2 ;;
+esac
+export KAVACH_PROFILE=high-assurance
+export KAVACH_GATEWAY_SIGNING_KEY_FILE="$DIR/signing-key"
+export KAVACH_STORAGE_KEY_FILE="$DIR/storage-key"
+export KAVACH_REVOCATION_DB="$DIR/revocations.sqlite"
+export KAVACH_DB="$DIR/vault.sqlite"
+export KAVACH_REVIEW_DB="$DIR/reviews.sqlite"
+export KAVACH_ASSIST_POLICY_FILE="$DIR/policy.json"
+if [[ -e "$DIR/managed" ]]; then
+  export KAVACH_MANAGED_ASSETS="$DIR/assets"
+  exec "$PY" -m kavach_prerouter.local_runtime "$@"
+fi
+exec "$PY" -m kavach_prerouter "$@"
+LAUNCHER
+if ((MANAGED)); then
+  touch "$DATA_DIR/managed"
+elif ((INSTALL)); then
+  rm -f -- "$DATA_DIR/managed"
+fi
+chmod 700 "$STAGING/kavach"
+printf '%s\n' "$ROOT" > "$STAGING/repository.path"
+mv -T -- "$STAGING/repository.path" "$DATA_DIR/repository.path"
+mv -T -- "$STAGING/kavach" "$DATA_DIR/kavach"
+echo "Kavach setup complete. Run: $DATA_DIR/kavach serve"

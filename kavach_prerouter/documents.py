@@ -65,7 +65,7 @@ async def _bounded_body(request: Request):
         yield chunk
 
 
-async def _read_upload(request: Request, *, allow_sensitive_values=False):
+async def _read_upload(request: Request, *, allow_sensitive_values=False, assist=False):
     if request.headers.get("content-type", "").split(";", 1)[0].strip().lower() != "multipart/form-data":
         raise GatewayError(415, "multipart_required")
     if request.headers.get("content-encoding", "identity").strip().lower() != "identity":
@@ -78,8 +78,8 @@ async def _read_upload(request: Request, *, allow_sensitive_values=False):
             raise GatewayError(413, "file_too_large")
     parser = InMemoryMultipartParser(
         request.headers, _bounded_body(request), max_files=1,
-        max_fields=2 if allow_sensitive_values else 1,
-        max_part_size=MAX_SENSITIVE_VALUES_BYTES if allow_sensitive_values else 64,
+        max_fields=3 if assist else 1 + int(allow_sensitive_values),
+        max_part_size=MAX_SENSITIVE_VALUES_BYTES if allow_sensitive_values or assist else 64,
     )
     try:
         form = await parser.parse()
@@ -91,6 +91,8 @@ async def _read_upload(request: Request, *, allow_sensitive_values=False):
         file = form.get("file")
         purpose = form.get("purpose")
         fields = {"file", "purpose"}
+        if assist:
+            fields.update(("model", "prompt"))
         if allow_sensitive_values and "sensitive_values" in form:
             fields.add("sensitive_values")
         if (
@@ -120,6 +122,8 @@ async def _read_upload(request: Request, *, allow_sensitive_values=False):
         raw = await file.read(MAX_UPLOAD_BYTES + 1)
         if len(raw) > MAX_UPLOAD_BYTES:
             raise GatewayError(413, "file_too_large")
+        if assist:
+            return suffix, raw, form["model"], form["prompt"]
         try:
             sensitive_values = strict_loads(form.get("sensitive_values", "[]"))
         except (ValueError, TypeError, RecursionError):
@@ -204,6 +208,14 @@ async def read_qualified_upload(request, offload):
         "text": text, "filename": filename, "content_type": content_type, "bytes": len(raw),
         "original": base64.b64encode(raw).decode("ascii"),
     }
+
+
+async def read_assist_document(request, offload):
+    suffix, raw, model, prompt = await _read_upload(request, assist=True)
+    if not isinstance(prompt, str) or not prompt.strip():
+        raise GatewayError(400, "invalid_assist_prompt")
+    text = await offload(_parse_document, suffix, raw, allow_ocr=True)
+    return model, prompt, text.replace("\f", "\n"), suffix == ".csv"
 
 
 async def read_task_document(request, offload, project, *, allow_sensitive_values=False):

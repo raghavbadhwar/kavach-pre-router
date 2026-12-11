@@ -585,6 +585,30 @@ class Vault:
 
             return plan.render(tokenize)
 
+    def assistant_history(self, scope, release_id, prefix, displayed, *, masked=None):
+        """Bind a checked cloud reply to the preceding conversation, storing only masked text."""
+        owner = self._scope_key(scope, release_id=release_id)
+        identifier = _mac(self._lookup_key, owner + _json([prefix, displayed])).hex()
+        now = _now()
+        if masked is None:
+            with self._connection() as db:
+                content = self._retrieve(db, owner, "assistant", identifier, now).decode("utf-8")
+            self.validate_tokens(scope, content, release_id=release_id)
+            return content
+        with self._connection(write=True) as db:
+            self._prune_expired(db, now)
+            db.execute("DELETE FROM entries WHERE scope=? AND kind='assistant' AND identifier=?",
+                       (owner, identifier))
+            self._persist(db, owner, "assistant", identifier, masked.encode("utf-8"), now + self.ttl)
+
+    def validate_tokens(self, scope: Scope, text: str, *, release_id: str) -> None:
+        """Verify agent history without granting the caller reveal permission."""
+        owner = self._scope_key(scope, release_id=release_id)
+        with self._connection() as connection:
+            now = _now()
+            for token in _protected_tokens(text):
+                self._retrieve(connection, owner, "text", token, now)
+
     def restore(self, scope: Scope, text: str, *, release_id=None) -> str:
         if scope.qualified:
             require_capability(scope, "reveal")
@@ -748,6 +772,7 @@ class Sender:
             "local": _loopback_origin(local_url),
             "local-structured": _loopback_origin(ollama_url),
             "local-decider": _loopback_origin(decider_url),
+            "privacy-decider": _loopback_origin(decider_url),
             "synthetic-external": _loopback_origin(external_url),
         }
         external = self._origins["synthetic-external"]
@@ -766,7 +791,8 @@ class Sender:
 
     async def request(self, scope: Scope, method: str, path: str, *, json=None,
                       files=None, data=None, stream: bool = False, backend: str = "local",
-                      content: bytes | None = None, content_type: str | None = None) -> httpx.Response:
+                      content: bytes | None = None, content_type: str | None = None,
+                      check_policy=None) -> httpx.Response:
         assert_active(scope)
         file_delete = method == "DELETE" and backend == "local" and re.fullmatch(
             r"/v1/files/file-[A-Za-z0-9_-]{1,120}", path,
@@ -777,6 +803,11 @@ class Sender:
             if ((method, path) not in LOCAL_ROUTES and not file_delete
                     and not (method == "GET" and FILE_PATH.fullmatch(path))):
                 audit_event("dispatch", "denied", route=path)
+                raise GatewayError(403, "destination_denied")
+        elif backend == "privacy-decider":
+            require_capability(scope, "submit", domain="privacy", task="assist")
+            if (method != "POST" or path != "/v1/decisions" or not isinstance(json, dict)
+                    or any(item is not None for item in (files, data, content, content_type)) or stream):
                 raise GatewayError(403, "destination_denied")
         elif (not scope.adviser or method != "POST" or path != ADVISER_ROUTES.get(backend)
               or files is not None or data is not None or stream):
@@ -809,6 +840,8 @@ class Sender:
                                                  json=json, files=files, data=data)
             if scope.qualified:
                 assert_active(scope)
+            if check_policy is not None:
+                check_policy()
             audit_event("dispatch", "attempt", route=path)
             response = await self._client.send(request, stream=stream)
         except httpx.HTTPError:

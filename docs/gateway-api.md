@@ -2,6 +2,8 @@
 
 Point OpenAI-compatible clients at the loopback base URL `http://127.0.0.1:3916/v1`. Use a scoped Kavach bearer credential and an operator-allowlisted model. Choose high assurance for closed task projections or structural mode for supported identifier protection. [Gateway setup](offline-privacy-operations.md#run-the-gateway-against-your-local-provider)
 
+An optional [assistant policy](assistant.md) enables the dedicated `privacy/assist` credential and `kavach-private` model. Its Chat, Responses and document contracts are described separately. The table below applies to the original task and structural profiles.
+
 ## Industry identifier handling
 
 Structural mode applies the pinned MaskFlow common and Indian recognizers alongside versioned healthcare and employee identifier rules. Use explicit labels or matching structured keys for lab record codes, health plan member IDs, employee IDs, and payroll IDs. The gateway withholds malformed labeled identifiers before dispatch. Explicit operational month fields preserve the calendar value without releasing a matching protected identifier. Unlabelled free-form health facts and payroll details fall outside this pack's field coverage.

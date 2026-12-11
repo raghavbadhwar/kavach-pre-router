@@ -2,21 +2,52 @@
 
 **A local-first privacy gateway for AI requests and confidential documents.**
 
-Run supported workflows inside an air-gapped environment. On a connected Linux host, Kavach masks a prompt or extracted document locally and sends the reviewed payload through Codex. The original source, filename, and vault mappings stay local. A caller with reveal permission can restore approved placeholders in the reply.
+Use a local model offline or send approved English requests to a cloud model. Kavach protects the prompt and extracted document text locally, checks the answer, and restores placeholders for authorized users. Agents get masked answers. The optional OpenRouter path automates operator-approved templates. Codex supports individual review of free-form requests.
 
 [Quickstart](#quickstart) · [Architecture](#architecture) · [Operator setup](docs/offline-privacy-operations.md) · [API reference](docs/gateway-api.md) · [Verification](#verification-and-release-status)
 
 > [!IMPORTANT]
-> This checkout is a release candidate. Local and synthetic Codex replays have passed. Live GPT‑6.1 Terra acceptance, broader English privacy qualification, and intended-site acceptance remain open. [Verification record](docs/superpowers/checkpoints.md#hybrid-document-release-through-codex)
+> This checkout is a release candidate. Live cloud acceptance, broader English privacy qualification, and target-site acceptance remain open. [Verification record](docs/superpowers/checkpoints.md)
+
+## Try the assistant
+
+On Linux x86-64 with Python 3.12, curl and Bash, install the locked environment and checksum-verified Qwen2.5 CPU model. The first setup needs package and model access. Setup also supports [offline installation, OpenRouter, the SDK and MCP](docs/assistant.md).
+
+```sh
+./setup-kavach.sh
+./kavach-data/assist/kavach serve
+```
+
+In a second terminal, try a fictional contact.
+
+```sh
+./kavach-data/assist/kavach ask 'Repeat this contact exactly: avery.fixture@example.invalid'
+```
+
+The launcher issues separate 15-minute human and agent credentials. Renew local credentials with `./setup-kavach.sh --no-install`.
 
 ## Architecture
+
+```mermaid
+flowchart LR
+    A[CLI · SDK · MCP] --> B[Local masking and policy]
+    B -->|Local credential| C[Local model]
+    B -->|Approved template| D[OpenRouter]
+    B -->|Uncertain| E[Hold locally]
+    C --> F[Check reply locally]
+    D --> F
+    F --> G[Masked agent reply]
+    F -->|Reveal permission| H[Restored user reply]
+```
+
+### Reviewed Codex and document workflows
 
 <picture>
   <source media="(max-width: 600px)" srcset="docs/assets/kavach-data-flow-mobile.png">
   <img src="docs/assets/kavach-data-flow.png" width="100%" alt="Kavach masks prompts and extracted text locally or selects permitted task facts. A local summary needs no model. In connected mode a reviewer approves the exact JSON and destination, then Kavach sends it once to Codex and checks the reply locally. The original source, filename, and vault mappings stay local.">
 </picture>
 
-### How connected approval works
+### How Codex approval works
 
 1. **Submit.** Kavach masks one prompt or extracts and protects one document locally, then returns an opaque review ID.
 2. **Approve.** A separate reviewer inspects the exact JSON, model, and destination, then approves that version and SHA-256 digest.
@@ -28,6 +59,7 @@ The relay rejects altered prompts, repeat dispatches, and redirects. Only placeh
 
 | Need | Use | What can leave Kavach |
 | --- | --- | --- |
+| Ask about text or a document, or connect an agent | **Assistant** with a scoped credential | Masked local requests or approved templates, scoped conversation history and permitted tool data through OpenRouter. [Policy and limits](docs/assistant.md) |
 | Calculate a result without a model | **Local document summary** under high assurance | No provider request. Kavach extracts and verifies the result locally. |
 | Use a model inside the site | **High-assurance gateway** with a configured loopback provider | Task-specific facts for one of six banking, legal, or personal tasks. Ambiguous inputs enter local review. |
 | Use an existing OpenAI-compatible SDK | **Structural profile** with a configured loopback provider | Supported request shapes with recognized identifiers masked. Unknown sensitive text can remain. |
