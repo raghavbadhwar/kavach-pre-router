@@ -35,6 +35,12 @@ Unknown fields, remote media or URLs, provider-native conversation state, unsupp
 
 The public SDK routes use the policy-checked local sender. The separately approved Codex workflow uses its own pinned relay. Both disable redirects and ignore inherited environment proxies. Optional adviser modes use local structured Ollama output or the typed Decisions API from a configured loopback runtime. Set `KAVACH_OLLAMA_URL` or `KAVACH_DECIDER_URL` only for an installed local runtime. The simulated external test listener receives explicitly authorized synthetic projections only. The workbench verifier and approval sequence run with advisers off.
 
+## Reviewed assistant requests
+
+With [reviewed OpenRouter enabled](assistant.md#review-a-free-form-openrouter-request), use `POST /internal/v1/assist/reviews` with JSON `{"model":"kavach-private","prompt":"Email Alex Rowan.","sensitive_values":["Alex Rowan"]}`. The literal array is optional. For a document, send multipart `model`, `prompt`, `purpose=assistants` and `file`. Both forms return HTTP 202 and a local review ID. This route accepts one task without conversation history or tools.
+
+A separate reviewer uses the existing prepare and approve endpoints. The submitter posts the approved `version` and `sha256` to `/internal/v1/reviews/{review_id}/assist-dispatch`. The response uses the Chat Completions shape. The gateway matches the final body to the staged bytes, checks policy and restores only eligible placeholders from this request.
+
 ## Connected document review
 
 The document summary endpoints use the same multipart `file` and `purpose` fields as file upload. The local route returns the calculated result. The Codex route returns HTTP 202 and a review ID without contacting a hosted provider. A separate reviewer prepares and approves the bound request. The original submitter dispatches the approved version and digest once. [Operator commands and response boundaries](offline-privacy-operations.md#review-a-document-with-codex)

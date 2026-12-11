@@ -2,7 +2,7 @@
 
 **A local-first privacy gateway for AI requests and confidential documents.**
 
-Use a local model offline or send approved English requests to a cloud model. Kavach protects the prompt and extracted document text locally, checks the answer, and restores placeholders for authorized users. Agents get masked answers. The optional OpenRouter path automates operator-approved templates. Codex supports individual review of free-form requests.
+Use a local model offline or send approved English requests to a cloud model. Kavach protects the prompt and extracted document text locally, checks the answer, and restores placeholders for authorized users. Agents get masked answers. OpenRouter supports automated templates and [one-time review for free-form requests](docs/assistant.md#review-a-free-form-openrouter-request). Codex has a separate review workflow.
 
 [Quickstart](#quickstart) · [Architecture](#architecture) · [Operator setup](docs/offline-privacy-operations.md) · [API reference](docs/gateway-api.md) · [Verification](#verification-and-release-status)
 
@@ -33,6 +33,8 @@ flowchart LR
     A[CLI · SDK · MCP] --> B[Local masking and policy]
     B -->|Local credential| C[Local model]
     B -->|Approved template| D[OpenRouter]
+    B -->|Submit for review| R[Inspect exact JSON]
+    R -->|Approved once| D
     B -->|Uncertain| E[Hold locally]
     C --> F[Check reply locally]
     D --> F
@@ -60,6 +62,7 @@ The relay rejects altered prompts, repeat dispatches, and redirects. Only placeh
 | Need | Use | What can leave Kavach |
 | --- | --- | --- |
 | Ask about text or a document, or connect an agent | **Assistant** with a scoped credential | Masked local requests or approved templates, scoped conversation history and permitted tool data through OpenRouter. [Policy and limits](docs/assistant.md) |
+| Send one free-form task through OpenRouter | **[Reviewed assistant](docs/assistant.md#review-a-free-form-openrouter-request)** | A separate reviewer approves the exact masked request. The original submitter can send it once. |
 | Calculate a result without a model | **Local document summary** under high assurance | No provider request. Kavach extracts and verifies the result locally. |
 | Use a model inside the site | **High-assurance gateway** with a configured loopback provider | Task-specific facts for one of six banking, legal, or personal tasks. Ambiguous inputs enter local review. |
 | Use an existing OpenAI-compatible SDK | **Structural profile** with a configured loopback provider | Supported request shapes with recognized identifiers masked. Unknown sensitive text can remain. |
@@ -120,7 +123,7 @@ Keep keys, tokens, vault contents and real documents out of chat and logs.
 
 ## Verification and release status
 
-Runtime `4f90ec3` passed **1,006 Python tests**. In a disconnected test, Qwen received a placeholder, the CLI restored the fictional email, and MCP kept it masked. The public English diagnostic passed **7 of 9 cases** under the existing industry rubric. Live OpenRouter and independent privacy qualification remain open. [Results and replay commands](docs/superpowers/checkpoints.md#assistant-v1-through-v3)
+Runtime `d5035ec` passed **1,032 Python tests**. The disconnected CLI review sent the approved body exactly once to a simulated OpenRouter endpoint. The real local Qwen replay restored the fictional contact for the CLI and kept it masked for MCP. The industry diagnostic remains at **7 of 9 cases**. The separate public development set improved on contextual masking. Live OpenRouter and independent privacy qualification remain open. [Measurements and limits](docs/superpowers/checkpoints.md#assistant-v31)
 
 For the paired File #8,412 demo, build the workbench with Node.js 24 and run the bundled replay from the repository root. It verifies the ₹94.2 crore allowed bid, ₹17.8 crore excess, source citations, and ordered approvals. [Fixture and historical verification](evaluation/verification.md)
 

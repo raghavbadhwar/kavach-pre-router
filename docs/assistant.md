@@ -10,7 +10,7 @@ The `kavach-private` model serves English text through the CLI, Chat Completions
 
 ## Run locally
 
-Use the [setup commands](../README.md#try-the-assistant) with Linux x86-64, Python 3.12, Bash, curl and flock. Setup writes keys, policy, revocation ledger, short-lived credentials, a virtual environment and a launcher under `kavach-data/assist`. Choose a private directory with `--data-dir`. Setup preserves the keys and policy on rerun and revokes the previous credentials. Restart the gateway after a policy change and restart long-lived clients after token rotation.
+Use the [setup commands](../README.md#try-the-assistant) with Linux x86-64, Python 3.12, Bash, curl and flock. Setup writes keys, policy, revocation ledger, short-lived credentials, a virtual environment and a launcher under `kavach-data/assist`. Choose a private directory with `--data-dir`. Setup preserves the keys and policy on rerun and revokes the previous credentials. Restart the gateway after a policy change. The MCP process reloads the private credential file before each call. Other long-lived clients must refresh their credentials after rotation.
 
 The default install stages approximately 515 MB of [pinned weights, runtime and licenses](../evaluation/qualification/model-assets.json) plus Python dependencies. The launcher verifies the assets at startup and starts llama.cpp on loopback. The small Qwen2.5 model handles local generation. It can omit or change placeholders. Kavach rejects unknown placeholders, and restores only those present in the submitted context. A restored answer still needs factual review.
 
@@ -66,9 +66,31 @@ Use owner-only mode 0600 on the policy and raw API key file. The transport targe
 
 From a second terminal, try `./kavach-data/connected/kavach ask 'Draft a note for Saffron Elm about USD 28471.'`. Both field values become opaque tokens. The model sees the approved surrounding text. Keep public literals and tool names free of secrets. Templates match case, whitespace and punctuation exactly. Each field must be nonempty. Use distinct literal separators. The gateway compares the final public portions of each masked input with the allowed templates. Document instructions and extracted text are checked independently. If the cloud needs a fact for calculation, hiding it in a slot will remove its utility. Use the local verifier or the [reviewed task projection](offline-privacy-operations.md#review-a-document-with-codex) for that work.
 
-A 422 `privacy_review_required` stops the request before model dispatch. It creates no review record. For an individual free-form release, use the separately configured [reviewed Codex workflow](offline-privacy-operations.md#send-a-masked-prompt-or-document-through-codex) with its own eligible task credentials. Each new client attempt is a separate request. Set SDK retries to zero to avoid duplicate inference.
+A 422 `privacy_review_required` stops the request before cloud dispatch. It creates no review record. Free-form releases use an explicit submission below or the separately configured [reviewed Codex workflow](offline-privacy-operations.md#send-a-masked-prompt-or-document-through-codex). Each new client attempt is a separate request. Set SDK retries to zero to avoid duplicate inference.
 
 The optional `decider` flag requires a loopback `KAVACH_DECIDER_URL` serving the Decisions API for `pplx-decider-flash-v1.2`. This separate runtime receives masked context only after static checks pass. A missing answer, abstention, malformed probabilities, risk finding or score below 0.90 for the safe choice holds the request. The threshold is experimental. The assessment can only restrict an existing permission. The workbench's disposition adviser continues to use its original evidence contract.
+
+## Review a free-form OpenRouter request
+
+To allow manual review, set `"reviewed_text": true` inside the `cloud` object and restart the gateway. Set `"templates": []` for review-only operation. The provider, model and application must still match. This option is disabled by default. The standard Chat, Responses and MCP paths always enforce the automatic template policy.
+
+The following example uses the cloud directory above. A trusted operator issues a short-lived credential for a different reviewer and delivers it privately. Keep the signing key and human credential inaccessible to the reviewer and to agents. On a shared host use separate accounts and a client installation for the reviewer.
+
+```sh
+D="$PWD/kavach-data/connected"
+K="$D/kavach"
+"$D/.venv/bin/python" -m kavach_prerouter.operator issue \
+  --tenant local --matter default --session default --domain privacy --task assist \
+  --actor reviewer --application personal --policy CLOUD_ALLOWED --capability review --ttl 900 \
+  --signing-key "$D/signing-key" --revocations "$D/revocations.sqlite" --output /private/reviewer.token
+```
+
+1. The submitter runs `"$K" submit --file ./example.txt 'Summarize the delivery schedule.'` or pipes a prompt into `"$K" submit`. Kavach stores an encrypted local review and returns its ID and version. There is no cloud call.
+2. The separate reviewer runs `"$K" review --token-file /private/reviewer.token "$ID" prepare --version 1`. Check the destination, model and the entire `provider_bytes_utf8`. If the masking misses anything or removes too much, stop and request a corrected submission. The proposal is immutable.
+3. With the returned version and SHA-256 digest, the reviewer runs `"$K" review --token-file /private/reviewer.token "$ID" approve --version "$VERSION" --sha256 "$DIGEST"`.
+4. The original submitter runs `"$K" dispatch "$ID" --version "$VERSION" --sha256 "$DIGEST"`. Kavach consumes the approval before the attempt. A decision-model veto, changed serialization or failed provider request cannot trigger an automatic retry. Verified answers follow the submitter’s reveal permission.
+
+The automatic hold terms also block manual submission. Keep confidential project names and business terms in `private_terms`. The English recognizers mask selected credentials, names, codenames and sensitive events. An event can hide its whole clause, including useful details. They can miss unfamiliar language. Never approve a proposal on the strength of the placeholder count alone.
 
 ## Connect an agent
 

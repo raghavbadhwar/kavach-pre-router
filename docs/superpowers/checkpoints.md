@@ -477,3 +477,53 @@ bash evaluation/disconnected.sh -m evaluation.assist_replay
 ```
 
 Live OpenRouter, live privacy Decider calibration, independent sealed English evaluation and target-site acceptance remain open. The automatic cloud route covers only operator-approved templates. General free-form cloud release still needs review.
+
+## Assistant V3.1
+
+Verified on 11 December 2026 UTC. Baseline `2a3d93163efd8dde0666d72fbfd150138df614c9`, runtime `d5035ecaa66b14adc3d37ee28f74ccd941ec8c19`. Owner release and deployment remain separate. See the [review workflow](../assistant.md#review-a-free-form-openrouter-request).
+
+### Behavior and release limits
+
+- The full Python run passed 1,032 tests across three shards of 344 and 70 subtests without skips. The MaskFlow smoke and paired workbench demo passed. The 62 focused disconnected tests passed. The corpus diagnostic is separate from the test suite.
+- A real launcher, gateway, reviewer and CLI used a simulated OpenRouter transport with an empty template list and explicit review permission. No provider call occurred before approval. The single captured request matched the inspected bytes, concealed the filename and fictional email, and restored the email in the human reply. Reusing the approval failed. A separate disconnected replay on the pinned Qwen runtime passed CLI restoration, masked MCP output and log checks.
+- All three socket traces had zero non-loopback attempts and zero unresolved destinations. SHA-256 receipts for the focused suite, CLI review and managed model are `4ed0b65a1bbd3d3e8d401b84e084320b9ee01d1dce1969bce0db2d478cf06ff2`, `accc0989e2dc1043134ba77ee98803e8ce85d3bdb12c3f5014b179a2ffe789ae` and `9737dbd765e9209d811a3a8c3a44bc2d67470a7ace1ef39ba2b3cd734b0f61ae`.
+- On the six ASCII examples from the public development file `evaluation/privacy_cases.json`, the original direct span diagnostic fully masked 0 of 12 contextual occurrences, partly masking six. The new version fully masked all 12. Both versions masked all 13 labeled identifiers, retained all 12 neutral controls and restored six exact echoes. These were inspected during development. The additional context rules deliberately conceal some entire clauses. The figures describe labeled spans only and cannot establish task utility, recall on unseen data or a production privacy guarantee.
+- The unchanged public industry rubric still passed **7/9**. All three expected holds and six exact echoes passed. The original fragment collision in `IVORY.`, one overmasked batch label and two intentionally masked currency values remain. The scorer exits 1. Live OpenRouter inference, real Decider calibration, sealed English qualification and independent air-gapped site acceptance have not been completed.
+
+### Language and performance decision
+
+Keep Python 3.12 for orchestration, the existing native AES-GCM backend and SQLite vault, llama.cpp for CPU inference, and TypeScript for the existing workbench. Profiling highlighted character validation and repeated pattern matching. ASCII checks now use compiled patterns with the Unicode path preserved. Reply fragments are reused only within the current reply. Token membership, authorization and vault restoration remain mandatory. The existing [vault experiment](../readiness-95.md#rust-decision) documents writer contention. No Rust, Go or C++ gateway prototype was benchmarked in this pass. A narrow Rust scanner would merit comparison if distinct-text replay still dominates on deployment hardware. Check Unicode offsets, exact spans, encrypted-row compatibility and offline packaging before adoption.
+
+The table shows wall-clock medians in milliseconds for a warm local vault. Each version used two runs of 30 samples per scenario in baseline, candidate, candidate, baseline order. These timings exclude network and model inference.
+
+| Synthetic input | Mask before | Mask after | Check reply before | Check reply after |
+| --- | ---: | ---: | ---: | ---: |
+| One email | 0.657 | 0.611 | 0.434 | 0.575 |
+| 32 distinct emails, repeated wording | 4.913 | 4.737 | 4.295 | 1.003 |
+| 128 repeats of one email and wording | 16.515 | 14.191 | 14.709 | 0.937 |
+| 128 distinct emails, repeated wording | 18.092 | 15.953 | 16.081 | 1.926 |
+| 128 distinct emails, varied wording | 20.629 | 18.858 | 19.022 | 18.940 |
+
+The largest gain applies to the repeated reply scan. Varied text gained little. The short-request loopback comparison used 200 alternating gateway/direct pairs per version, with ten warmups per run. Added median time rose from 4.04 to 4.25 ms and added p95 from 5.20 to 5.40 ms. These are local observations without a statistical significance claim.
+
+### Replay
+
+Use the [V3 commands](#reproduce-the-checks) for the three shards, paired demo and managed replay. The expanded focused command uses a fresh receipt path. Run the benchmark script in the current checkout with each code root on `PYTHONPATH`. The public industry replay below retains its nonzero status.
+
+```sh
+out="$(mktemp -d)"
+bash evaluation/disconnected.sh -m evaluation.qualification.egress --phase assist-31 \
+  --output "$out/assist.json" -- -m pytest -q tests/test_assist_sdk.py tests/test_assist_cloud.py \
+  tests/test_privacy_client.py tests/test_connected_provider.py tests/test_context_privacy.py \
+  tests/test_privacy_decider.py tests/test_submit_review_cli.py tests/test_text_validation.py
+git worktree add --detach "$out/base" 2a3d931
+for run in before1 after1 after2 before2; do
+  case "$run" in
+    before*) src="$out/base" ;;
+    after*) src=. ;;
+  esac
+  PYTHONPATH="$src" .venv/bin/python evaluation/assist_bench.py --samples 30 > "$out/$run.json"
+done
+git worktree remove "$out/base"
+bash evaluation/disconnected.sh -m evaluation.assist_replay
+```
