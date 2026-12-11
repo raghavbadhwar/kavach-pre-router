@@ -72,6 +72,17 @@ def test_history_is_scoped_and_extra_spans_use_source_offsets():
     ('{"api_key":"orchard_4719_secret"}', "orchard_4719_secret"),
     ('{"password":"violet\\u002dharbor\\u002d471"}', "violet\\u002dharbor\\u002d471"),
     ("Created sk-proj-abcdefghijklmnopqrstuvwx1234", "sk-proj-abcdefghijklmnopqrstuvwx1234"),
+    ("PIN - 8706 and the CVV is 829", "8706"),
+    ('{"otp":"019245"}', "019245"),
+    ("CVV is 829. Please check 829.", "829"),
+    ("Payment via account number 93218476 tomorrow.", "93218476"),
+    ("Use card 4000088844442323", "4000088844442323"),
+    ("VIN 1M8GDM9AXKP042788", "1M8GDM9AXKP042788"),
+    ("Use the password mockpassword27 today", "mockpassword27"),
+    ("New password for the internal portal: sample93X", "sample93X"),
+    ("Reach me on +33-61 234 5678.", "+33-61 234 5678"),
+    ("Interface 02:42:AC:11:00:02", "02:42:AC:11:00:02"),
+    ("Coordinates [47.1234, -122.9876]", "[47.1234, -122.9876]"),
 ])
 def test_credentials_are_masked_on_both_paths(source, secret):
     vault = FakeVault()

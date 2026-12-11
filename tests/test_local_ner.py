@@ -4,7 +4,13 @@ import os
 import pytest
 
 from kavach_prerouter.errors import GatewayError
-from kavach_prerouter.local_ner import MAX_CHARS, load_ner
+from kavach_prerouter.local_ner import MAX_CHARS, _complete_spans, load_ner
+
+
+def test_partial_wordpieces_cover_whole_handles_and_compound_names():
+    text = "Report: Kai.Alpha_47 and O’Malley-Jones."
+    found = [(text.index(s), text.index(s) + len(s)) for s in ("Kai", "Alpha", "Malley")]
+    assert [text[a:b] for a, b in _complete_spans(text, found)] == ["Kai.Alpha_47", "O’Malley-Jones"]
 
 
 def test_missing_and_corrupt_assets_fail_closed(tmp_path):

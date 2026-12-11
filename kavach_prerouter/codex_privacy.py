@@ -70,7 +70,7 @@ _PRIVATE_EVENT = re.compile(
 _CLAUSE = re.compile(r"[^.!?;\r\n]+")
 _CREDENTIAL_LABEL = (
     r"(?:api[ _-]?key|access[ _-]?token|refresh[ _-]?token|client[ _-]?secret|"
-    r"password|passwd|passphrase|authorization|auth[ _-]?token|secret[ _-]?key)"
+    r"password|passwd|passphrase|passcode|pin|cvv2?|cvc2?|otp|authorization|auth[ _-]?token|secret[ _-]?key)"
 )
 _CREDENTIAL = re.compile(
     r"(?i:(?<![\w])" + _CREDENTIAL_LABEL + r"[\"']?[ \t]*(?:[:=]|[ \t]+(?:is|was))[ \t]*"
@@ -84,9 +84,33 @@ _GENERATED_SECRET = re.compile(
 )
 _CREDENTIAL_KEY = re.compile(r"^" + _CREDENTIAL_LABEL + r"$", re.IGNORECASE)
 
+# Protect complete identifiers even when an earlier detector sees only one
+# component (for example a time inside a hardware address).
+_IDENTIFIER = re.compile(
+    r"(?<!\w)(?:[a-fA-F0-9]{2}[:-]){5}[a-fA-F0-9]{2}(?!\w)"
+    r"|(?<!\w)\+\d{1,3}(?:[ .-]?\d){7,13}(?!\w)"
+    r"|(?<!\w)\d{13,19}(?!\w)"
+    r"|\[[ \t]*[+-]?\d{1,2}\.\d{3,12}[ \t]*,[ \t]*[+-]?\d{1,3}\.\d{3,12}[ \t]*\]"
+    r"|(?<!\w)0x[0-9a-fA-F]{40}(?!\w)"
+)
+_LABELED_ID = re.compile(
+    r"(?i:\b(?:account|acct|card|pin|cvv2?|cvc2?|security code|otp|vin)\b"
+    r"[ \t]*(?:[-(]?[ \t]*(?:number|no\.?|id)\b)?[ \t]*(?:is\b|[:=#-])?[ \t]*[\"']?)"
+    r"(?P<value>\d{3,19}|[A-HJ-NPR-Z0-9]{17})(?!\w)"
+)
+_PASSWORD_VALUE = re.compile(
+    r"(?i:\b(?:password|passwd|passcode|passphrase)\b[ \t]+(?:for[ \t]+[^:.\r\n]{1,64}:[ \t]*)?)"
+    r"(?=[^\s,;]{0,127}\d)(?P<value>[^\s,;]{6,128})(?![^\s,;])"
+)
+
 
 def _credential_spans(text):
     secrets = set()
+    for pattern in (_LABELED_ID, _PASSWORD_VALUE):
+        for match in pattern.finditer(text):
+            secrets.add(match["value"])
+            if len(secrets) > 128:
+                raise GatewayError(422, "too_many_protected_spans")
     for match in _CREDENTIAL.finditer(text):
         secret = match[match.lastgroup]
         if len(secret) < 4:
@@ -210,6 +234,8 @@ def contextual_values(text):
 
 
 def _fact_spans(text):
+    for identifier in _IDENTIFIER.finditer(text):
+        yield identifier.span()
     for date in DATE_VALUE.finditer(text):
         yield date.span()
     for time in _CLOCK.finditer(text):

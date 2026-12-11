@@ -10,6 +10,10 @@ from .protection import TOKEN
 _EMAIL = re.compile(r"(?i)(?<![\w.+-])[\w.+-]+@[\w-]+(?:\.[\w-]+)+\b")
 _PHONE = re.compile(r"(?<!\w)(?:\+\d{1,3}[ .()-]+)?(?:\(\d{3}\)|\d{3})[ .-]\d{3}[ .-]\d{4}(?!\w)")
 _SSN = re.compile(r"(?<!\d)(?!000|666|9\d\d)\d{3}-(?!00)\d{2}-(?!0000)\d{4}(?!\d)")
+_FINANCIAL = re.compile(
+    r"(?i)\b(?:pin|cvc2?|cvv2?|account|acct|card)\b[\"']?\s*"
+    r"(?:number|no\.?)?\s*(?:[:=#-]|is\b)?\s*[\"']?\d{3,19}\b"
+)
 _CARD = re.compile(r"(?<!\d)(?:\d[ -]?){12,18}\d(?!\d)")
 _SECRET = re.compile(r"(?i)(?<![\w-])(?:sk-(?:proj-|or-v1-)?[\w-]{20,}|gh[pousr]_[a-z0-9]{20,}|xox[baprs]-[a-z0-9-]{20,}|AKIA[A-Z0-9]{16})(?![\w-])")
 _LABELED = re.compile(r"(?i)\b(?:api[ _-]?key|access[ _-]?token|refresh[ _-]?token|client[ _-]?secret|password|passwd|passphrase|authorization|secret[ _-]?key)\b[\"']?\s*(?:[:=]|\bis\b)\s*[\"']?(?:(?:bearer|basic)\s+)?+[^\s,;\]}\"']{4,}")
@@ -80,7 +84,7 @@ def check_egress(content, private_terms=()):
                 folded = visible.casefold()
                 if ("kavach_" in visible.casefold() or re.search(r"<\s*kavach\b", visible, re.I)
                         or _EMAIL.search(visible) or _PHONE.search(visible) or _SSN.search(visible) or _card(visible)
-                        or _SECRET.search(visible) or _LABELED.search(visible)
+                        or _SECRET.search(visible) or _LABELED.search(visible) or _FINANCIAL.search(visible)
                         or any(term in folded for term in terms)):
                     _hold()
                 # Arguments and embedded JSON carry another layer of escaped strings.

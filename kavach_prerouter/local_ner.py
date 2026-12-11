@@ -1,6 +1,7 @@
 """Opt-in, offline English entity detection using pinned local ONNX assets."""
 
 import hashlib
+import re
 from pathlib import Path
 
 from .errors import GatewayError
@@ -11,6 +12,25 @@ MAX_CHARS = 65536
 MAX_TOKENS = 8192
 _WINDOW = 510
 _STEP = 446
+_WORD = re.compile(r"\w+(?:[.'’\-]\w+)*")
+
+
+def _complete_spans(text, found):
+    """Cover a whole name or handle when the model tags only some wordpieces."""
+    if not found:
+        return ()
+    edges = {i for a, b in found for i in (a, b - 1)}
+    words = {i: match.span() for match in _WORD.finditer(text)
+             for i in range(*match.span()) if i in edges}
+    merged = []
+    for a, b in sorted(found):
+        a = words.get(a, (a, b))[0]
+        b = words.get(b - 1, (a, b))[1]
+        if merged and a <= merged[-1][1]:
+            merged[-1] = (merged[-1][0], max(merged[-1][1], b))
+        else:
+            merged.append((a, b))
+    return tuple(merged)
 
 
 def _hold():
@@ -93,13 +113,7 @@ def load_ner(directory):
                     found.append(current)
                 if end == len(ids):
                     break
-            merged = []
-            for a, b in sorted(found):
-                if merged and a <= merged[-1][1]:
-                    merged[-1] = (merged[-1][0], max(merged[-1][1], b))
-                else:
-                    merged.append((a, b))
-            return tuple(merged)
+            return _complete_spans(text, found)
         except Exception:
             raise _hold() from None
 
