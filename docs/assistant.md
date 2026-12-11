@@ -1,12 +1,13 @@
 # Kavach assistant
 
-The `kavach-private` model serves English text through the CLI, Chat Completions, Responses, and a prompt-only MCP tool. The first release uses three layers.
+The `kavach-private` model serves English text through the CLI, Chat Completions, Responses, and a prompt-only MCP tool.
 
 | Layer | Implemented behavior | Check |
 | --- | --- | --- |
 | V1 | Mask the task and document locally, send once per HTTP request, validate the reply, and restore permitted placeholders | Compare the fictional provider capture with the SDK answer |
 | V2 | Restrict applications, model, destination and public wording. Mask private fields. Optionally require a local privacy assessment | Exercise held, malformed, expired, changed-policy and wrong-scope requests |
 | V3 | Recheck conversation history and named tool calls, buffer text streams, and give agents submit-only credentials | Replay across users and verify the CLI, MCP and SDK paths |
+| V4 | Check outgoing OpenRouter bytes and sign checked exchanges. Optionally add English entity recognition, expiring corrections and typed aliases | Compare the signed digests with captured bytes and reject a changed alias |
 
 ## Run locally
 
@@ -25,6 +26,22 @@ Use stdin for sensitive prompts to keep them out of shell history. The assistant
 The managed runtime waits up to 90 seconds for a provider read by default. This accommodates buffered CPU generation on a busy host. The CLI and MCP client use a 100-second read timeout. The gateway checks the complete reply before displaying any text.
 
 For an existing OpenAI-compatible local server, use `./setup-kavach.sh --external-local`, set `local_model` in the private policy to its model ID, and export `KAVACH_LOCAL_URL` as its loopback origin before starting the gateway. For offline provisioning, stage locked wheels for the target platform and the four verified model assets in advance. Place the assets in the data directory's `assets/` folder and set `KAVACH_WHEELHOUSE` to the absolute wheel directory. The installer then uses pip in no-index mode and verifies the staged assets. Follow the [signed transfer procedure](../evaluation/qualification/offline-operator.md) for site acceptance.
+
+## V4 privacy controls
+
+Add these optional top-level fields to the private policy and restart the gateway. Each boolean defaults to false. Test each change on fictional inputs first.
+
+| Setting | Behavior and tradeoff |
+| --- | --- |
+| `ner` | Require the [pinned English detector](local-ner.md) for input and generated text. Setting `KAVACH_ASSIST_NER_DIR` also enables it. Unavailable assets stop startup. Inference adds CPU time and can mask public names. |
+| `context_memory` | Collect terms across the current task and document, then keep up to 128 encrypted terms across requests within the same scope, application, actor and policy. The vault lifetime defaults to 1,800 seconds. Reading a term does not renew it. Matching is literal and case-insensitive. |
+| `semantic_aliases` | Expose heuristic categories such as `[EMAIL_1_1234abcd]` on the provider wire. A category reveals some information and can be wrong. Only issued aliases can be decoded. The agent still gets opaque vault tokens. |
+| `ordered_reply` | Require the exact placeholder sequence across all messages for a text reply. Useful for copying and transcription. Summaries often omit tokens and will fail. Tool calls are disabled in this mode. |
+| `decider_threshold` | Set a minimum from 0.90 to 1 when `decider` is enabled. Risk cues and tool output raise the minimum. See [calibration](../evaluation/privacy-decider-calibration.md). |
+
+The final OpenRouter check looks for residual identifiers, credentials, malformed tokens and configured private terms. A match stops dispatch. It cannot recognize every sensitive fact. No model can override the policy. The separate reviewed Codex relay retains its own controls.
+
+For text replies, `kavach_verification.placeholders` reports counts, omissions, additions and whether the sequence was preserved. An unchanged sequence cannot prove the model assigned the right role or fact to each person. The [signed receipt](assistant-disclosure-receipts.md) covers the checked masked answer before any authorized restoration.
 
 ## Authorize automatic cloud requests
 
@@ -92,7 +109,20 @@ K="$D/kavach"
 
 The automatic hold terms also block manual submission. Keep confidential project names and business terms in `private_terms`. The English recognizers mask selected credentials, names, codenames and sensitive events. An event can hide its whole clause, including useful details. They can miss unfamiliar language. Never approve a proposal on the strength of the placeholder count alone.
 
+### Correct a missed phrase
+
+With `context_memory` enabled, a different reviewer with both `review` and `reveal` can retire a pending proposal. Save a JSON array of 1–16 exact source phrases, each 3–256 characters, in a private mode-0600 file. Use the current review version.
+
+```sh
+"$K" review --token-file /private/reviewer.token "$ID" correct \
+  --version "$VERSION" --terms-file /private/terms.json
+```
+
+This calls `POST /internal/v1/reviews/{id}/correct`. The old review becomes terminal. Submit a fresh request and inspect the new bytes. The correction adds local masking terms for the original actor. It never approves a release or trains a model. Remove the private terms file when finished.
+
 ## Connect an agent
+
+[Register a local MCP tool](agent-setup.md) or configure it manually below. Registration does not intercept the host's other traffic.
 
 Use this stdio configuration with an absolute path to the generated launcher. The host must restrict an untrusted agent's filesystem access to the client and its submit-only credential. The single-user bootstrap directory also holds the operator's keys and human credential. For an isolated agent account, run `python -m kavach_prerouter.client mcp --token-file /private/agent.token` from a client installation with only that credential available.
 

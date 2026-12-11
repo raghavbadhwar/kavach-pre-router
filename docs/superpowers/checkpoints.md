@@ -527,3 +527,38 @@ done
 git worktree remove "$out/base"
 bash evaluation/disconnected.sh -m evaluation.assist_replay
 ```
+
+## Assistant V4
+
+11 December 2026 UTC. Runtime `ef569ce694cd18a11fc08ac4bf9cab6971bb0454` on `feat/kavach-assistant-v4`. Workbench tree `75e2151272632468b2d7655e4adc76cd5c53b465` in the same repository. The following documentation commit changes no runtime files.
+
+- Python 3.12.14 passed all 1,095 collected tests in three non-overlapping CI shards of 365. MaskFlow smoke and the paired File #8,412 demo passed. Node 24.22.3 passed 38 workbench tests, type checking and production build.
+- A separate loopback-only namespace run passed 119 assistant checks. A second trace verified the real CLI submission, review, exact-byte delivery to simulated OpenRouter, restoration, blocked reuse and clean logs. A third trace used the installed Qwen CPU model and English NER, restored the CLI contact and kept it masked through MCP. All three reported zero non-loopback attempts and zero unresolved destinations. The 119 checks are a subset of the full suite.
+- Installed into a fresh private directory with staged model assets. Verified Codex registration and token rotation using a temporary TOML config. A separate online install with `--external-local --with-ner` downloaded and verified both NER artifacts and created a temporary Claude Code config. Hermes exports a snippet. These tests did not launch the agent hosts or intercept their native traffic.
+- [English diagnostic and two-sample comparison](../assistant-v4-evaluation.md). The public replay exits 1 with 7/9 in both configurations. The independent sealed release benchmark was not rerun. The 99.9% recall and 98% utility targets remain open.
+- A short synthetic email echo used 100 warm paired HTTP measurements after 10 warmups per configuration. Direct loopback time was subtracted from the gateway path in alternating order. Median / p95 added latency was 4.32 / 5.35 ms by default and 25.08 / 61.46 ms with local NER. Only the default met the 10 ms target here. The test excludes generation, WAN latency, cold starts and concurrency. See [native validation experiment](../native-benchmark.md) for the decision to keep the Python runtime.
+- Live OpenRouter service, local Decisions model calibration, target-site signed replay and independent operational acceptance remain open. Only use operator-approved templates or inspect every proposed free-form release. The owner handles merge and deployment.
+
+Reproduce with a prepared checkout, staged model assets and the verified test tools. Set `NER`, `HAPROXY_ROOT`, `CODEX`, `NATIVE` and `MANAGED` to the local paths. The managed directory must contain a local test installation with current credentials. Use a shell with the locked environment activated.
+
+```sh
+python evaluation/maskflow_smoke.py
+for shard in 1 2 3; do
+  KAVACH_TEST_NER_DIR="$NER" KAVACH_NATIVE_LIB="$NATIVE" \
+  KAVACH_TEST_HAPROXY_ROOT="$HAPROXY_ROOT" KAVACH_TEST_CODEX_EXECUTABLE="$CODEX" \
+  python -m pytest -q -rs -p evaluation.pytest_shards --kavach-test-shard "$shard/3"
+done
+(cd workbench && npm run typecheck && npm test && NEXT_TELEMETRY_DISABLED=1 npm run build)
+python -m evaluation.demo --workbench workbench
+out="$(mktemp -d)"
+bash evaluation/disconnected.sh -m evaluation.qualification.egress --phase assist-v4 \
+  --output "$out/assist.json" -- -c 'import os,pytest,sys;os.environ["KAVACH_TEST_NER_DIR"]=sys.argv[1];raise SystemExit(pytest.main("-q tests/test_assist_sdk.py tests/test_assist_cloud.py tests/test_assistant_v4.py tests/test_assistant_receipts.py tests/test_egress_guard.py tests/test_local_ner.py tests/test_privacy_decider.py tests/test_connected_provider.py tests/test_context_privacy.py tests/test_privacy_client.py tests/test_agent_setup.py".split()))' "$NER"
+bash evaluation/disconnected.sh -m evaluation.qualification.egress --phase assist-real \
+  --output "$out/managed.json" -- -m evaluation.assist_replay --managed-dir "$MANAGED"
+```
+
+Next diagnostic command, expected to report two failures until the remaining public fixture conflicts are resolved.
+
+```sh
+bash evaluation/disconnected.sh -m evaluation.assist_replay
+```

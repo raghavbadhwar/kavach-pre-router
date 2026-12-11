@@ -26,15 +26,30 @@ In a second terminal, try a fictional contact.
 
 The launcher issues separate 15-minute human and agent credentials. Renew local credentials with `./setup-kavach.sh --no-install`.
 
+### Assistant V4
+
+For a new Codex installation with the optional local English name detector, run the following from the checkout.
+
+```sh
+./setup-kavach.sh --agent codex --with-ner
+./kavach-data/assist/kavach serve
+```
+
+The installer registers the `kavach_ask` MCP tool. **Only requests sent through Kavach are protected.** A host agent may still send its own chat, files and tool calls directly to a provider. Keep raw documents out of the agent's chat and use the local CLI for sensitive input. See [agent setup](docs/agent-setup.md) for Claude Code, Hermes and offline options.
+
+[V4 controls](docs/assistant.md#v4-privacy-controls) include expiring corrections across turns, optional typed placeholders and strict reply ordering. Kavach checks the serialized OpenRouter request before sending and signs the request and checked masked reply digests. [Verify a receipt](docs/assistant-disclosure-receipts.md) · [English detector](docs/local-ner.md) · [Rust experiment](docs/native-benchmark.md)
+
 ## Architecture
 
 ```mermaid
 flowchart LR
     A[CLI · SDK · MCP] --> B[Local masking and policy]
     B -->|Local credential| C[Local model]
-    B -->|Approved template| D[OpenRouter]
+    B -->|Approved template| S[Check outgoing JSON]
     B -->|Submit for review| R[Inspect exact JSON]
-    R -->|Approved once| D
+    R -->|Approved once| S
+    S -->|Pass| D[OpenRouter]
+    S -->|Fail| E
     B -->|Uncertain| E[Hold locally]
     C --> F[Check reply locally]
     D --> F
@@ -101,8 +116,10 @@ For open-ended work, use `--submit-prompt prompt.txt --token-file kavach-data/cl
 
 ```text
 Set up the Kavach assistant locally from this checkout. Read docs/assistant.md.
-On a new Linux x86-64 installation run ./setup-kavach.sh to install the locked
-dependencies and pinned CPU model. Preserve any existing installation and
+Read docs/agent-setup.md and identify your host. On a new Linux x86-64
+installation run ./setup-kavach.sh --with-ner and append --agent codex,
+--agent claude or --agent hermes for the matching host. For any other host,
+leave out --agent and show the MCP entry. Preserve existing installation and
 policy. Keep cloud dispatch off. Start ./kavach-data/assist/kavach serve on
 loopback, then check the kavach_ask MCP tool with a fictional contact and
 confirm that the reply stays masked. Use the agent credential only. Show me
@@ -123,7 +140,9 @@ Keep keys, tokens, vault contents and real documents out of chat and logs.
 
 ## Verification and release status
 
-Runtime `d5035ec` passed **1,032 Python tests**. The disconnected CLI review sent the approved body exactly once to a simulated OpenRouter endpoint. The real local Qwen replay restored the fictional contact for the CLI and kept it masked for MCP. The industry diagnostic remains at **7 of 9 cases**. The separate public development set improved on contextual masking. Live OpenRouter and independent privacy qualification remain open. [Measurements and limits](docs/superpowers/checkpoints.md#assistant-v31)
+Runtime `ef569ce` passed **1,095 Python tests** and **38 workbench tests**. The disconnected CLI review sent the approved body exactly once to simulated OpenRouter. Local Qwen restored the fictional contact for the CLI and kept it masked for MCP.
+
+**Known limit.** On 100 additional synthetic English records, V4 with local NER fully covered 177 of 296 labeled spans, up from 116 with V3.1. Some phone numbers and a government identifier remained visible at the masking stage. The industry diagnostic remains at 7 of 9 cases. Keep free-form cloud use under review. [Accuracy breakdown](docs/assistant-v4-evaluation.md) · [Test commands and release gates](docs/superpowers/checkpoints.md#assistant-v4)
 
 For the paired File #8,412 demo, build the workbench with Node.js 24 and run the bundled replay from the repository root. It verifies the ₹94.2 crore allowed bid, ₹17.8 crore excess, source citations, and ordered approvals. [Fixture and historical verification](evaluation/verification.md)
 
