@@ -585,6 +585,35 @@ class Vault:
 
             return plan.render(tokenize)
 
+    def assistant_terms(self, scope, namespace, additions=()):
+        """Encrypted literal corrections. Reads never renew the lifetime of a term."""
+        owner = self._scope_key(scope, release_id=namespace)
+        with self._connection(write=bool(additions)) as db:
+            now = _now()
+            if additions:
+                self._prune_expired(db, now)
+            rows = db.execute(
+                "SELECT identifier, expires, lookup, ciphertext FROM entries "
+                "WHERE scope=? AND kind='term' AND expires>? LIMIT 129", (owner, now),
+            )
+            terms = {self._open_entry(owner, "term", *row).decode("utf-8") for row in rows}
+            added = set(additions) - terms
+            if len(terms) + len(added) > 128:
+                raise GatewayError(422, "assist_memory_capacity")
+            for term in added:
+                value = term.encode("utf-8")
+                identifier = _mac(self._lookup_key, owner + value).hex()
+                self._persist(db, owner, "term", identifier, value, now + self.ttl)
+            return tuple(sorted(terms | added))
+
+    def token_categories(self, scope, release_id, tokens, categorize):
+        """Use scoped token values only inside the gateway to classify substitutions."""
+        owner = self._scope_key(scope, release_id=release_id)
+        with self._connection() as db:
+            now = _now()
+            return {token: categorize(self._retrieve(db, owner, "text", token, now).decode("utf-8"))
+                    for token in tokens}
+
     def assistant_history(self, scope, release_id, prefix, displayed, *, masked=None):
         """Bind a checked cloud reply to the preceding conversation, storing only masked text."""
         owner = self._scope_key(scope, release_id=release_id)

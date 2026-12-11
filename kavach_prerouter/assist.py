@@ -7,15 +7,17 @@ import time
 
 import httpx
 
-from . import protocol
+from . import assist_context, protocol, substitutions
 from .assist_policy import AssistPolicy
 from .codex_privacy import MAX_PROMPT_BYTES, PROMPT_INSTRUCTIONS, check_reply, mask_prompt
 from .connected_provider import ConnectedProvider
+from .egress_guard import check_egress
 from .errors import GatewayError
 from .json_input import strict_loads
 from .observability import audit_event
 from .privacy_decider import require_safe_context
-from .review import Wire
+from .receipts import ReceiptSigner
+from .review import Wire, json_bytes
 from .security import assert_active
 
 MODEL = "kavach-private"
@@ -79,13 +81,18 @@ def _text(content):
     return content
 
 
-def _prepare(scope, policy, vault, release, path, body, document):
+def _prepare(scope, policy, vault, release, path, body, document, ner):
     cloud = scope.policy == "CLOUD_ALLOWED"
     items = _messages(path, body)
+    sources = [_text(item.get("content")) for item in items if type(item) is dict and item.get("role") == "user"]
+    if document:
+        sources.append(document[0])
+    context = assist_context.Context(policy, vault, scope, sources, ner)
+    policy = context.policy
     tools = body.get("tools", [])
     if type(tools) is not list or len(tools) > 16:
         _invalid()
-    if tools and (path != protocol.CHAT or body.get("stream") or "reveal" in scope.capabilities):
+    if tools and (path != protocol.CHAT or body.get("stream") or policy.ordered_reply or "reveal" in scope.capabilities):
         raise GatewayError(403, "tool_not_allowed")
     names = [_tool_name(tool, policy.tools) for tool in tools]
     if len(set(names)) != len(names):
@@ -97,7 +104,7 @@ def _prepare(scope, policy, vault, release, path, body, document):
         total += len(text.encode("utf-8"))
         if total > MAX_PROMPT_BYTES:
             raise GatewayError(413, "assist_request_too_large")
-        spans = policy.spans(text, cloud)
+        spans = context.spans(text, cloud)
         masked = mask_prompt(scope, release, text, [], vault, csv_source=csv,
                              extra_spans=spans, allow_history=True)
         if cloud:
@@ -149,10 +156,11 @@ def _prepare(scope, policy, vault, release, path, body, document):
     if tools:
         payload["tools"] = [{"type": "function", "function": {"name": name, "parameters": _TOOL_PARAMETERS}}
                             for name in names]
-    return payload, names
+    context.commit(scope, vault)
+    return payload, names, policy
 
 
-def _answer(scope, path, release, outbound, names, reply, vault, policy):
+def _answer(scope, path, release, outbound, names, reply, vault, policy, ner, aliases):
     """Discard upstream metadata. Only checked content can appear in an SDK response."""
     assert_active(scope)
     choices = reply["choices"]
@@ -171,39 +179,54 @@ def _answer(scope, path, release, outbound, names, reply, vault, policy):
         def checked_argument(value):
             if len(value.encode("utf-8")) > MAX_PROMPT_BYTES:
                 _invalid()
-            return check_reply(scope, release, sent, value, vault, private_terms=policy.private_terms)["answer"]
+            value = substitutions.decode(value, aliases)
+            return check_reply(scope, release, sent, value, vault, private_terms=policy.private_terms, ner=ner)["answer"]
 
         call = _tool_call(calls[0], names, checked_argument)
         call["id"] = "call_" + os.urandom(12).hex()
         result = {"role": "assistant", "content": None, "tool_calls": [call]}
         verification = {"state": "masked"}
+        checked_bytes = json_bytes(call["function"])
     elif reason == "stop" and not message.get("tool_calls"):
         text = message["content"]
         if not isinstance(text, str) or len(text.encode("utf-8")) > MAX_PROMPT_BYTES:
             _invalid()
+        text = substitutions.decode(text, aliases)
+        details = substitutions.fidelity(sent, text, policy.ordered_reply)
         def remember(displayed, masked):
             vault.assistant_history(scope, release, outbound["messages"], displayed, masked=masked)
 
-        checked = check_reply(scope, release, sent, text, vault, private_terms=policy.private_terms,
-                              remember=remember if scope.policy == "CLOUD_ALLOWED" and path != REVIEWS else None)
+        checked, masked = check_reply(
+            scope, release, sent, text, vault, private_terms=policy.private_terms, ner=ner, include_masked=True,
+            remember=remember if scope.policy == "CLOUD_ALLOWED" and path != REVIEWS else None,
+        )
+        checked_bytes = masked.encode("utf-8")
         result = {"role": "assistant", "content": checked["answer"]}
-        verification = checked["kavach_verification"]
+        verification = {**checked["kavach_verification"], "placeholders": details}
     else:
         _invalid()
     uid = os.urandom(16).hex()
     metadata = {"model": MODEL, "kavach_verification": verification}
     if path in (protocol.CHAT, REVIEWS):
         return {**metadata, "object": "chat.completion", "created": int(time.time()), "id": "chatcmpl-" + uid,
-                "choices": [{"index": 0, "message": result, "finish_reason": reason}]}
+                "choices": [{"index": 0, "message": result, "finish_reason": reason}]}, checked_bytes
     part = {"type": "output_text", "text": result["content"], "annotations": []}
     return {**metadata, "object": "response", "id": "resp_" + uid, "created_at": int(time.time()),
             "status": "completed", "output": [{"id": "msg_" + uid, "role": "assistant",
-                                              "type": "message", "status": "completed", "content": [part]}]}
+                                              "type": "message", "status": "completed", "content": [part]}]}, checked_bytes
 
 
 class Assistant:
     def __init__(self, filename, sender, vault, offload):
         self.policy = AssistPolicy.load(filename)
+        self.signer = ReceiptSigner(vault.review_key())
+        self.ner = None
+        directory = os.getenv("KAVACH_ASSIST_NER_DIR")
+        if self.policy.ner:
+            from .local_ner import load_ner
+            if not directory:
+                raise GatewayError(500, "local_ner_unavailable")
+            self.ner = load_ner(directory)
         self.cloud = ConnectedProvider.from_env() if self.policy.cloud_apps else None
         if self.policy.cloud_apps and (self.cloud is None or self.cloud.model != self.policy.model
                                        or self.cloud.provider != self.policy.provider):
@@ -221,19 +244,22 @@ class Assistant:
 
         def protect(text, csv=False, values=None):
             return mask_prompt(scope, release, text, values if values is not None else [], self.vault,
-                               csv_source=csv, extra_spans=self.policy.spans(text, True, reviewed=True))
+                               csv_source=csv, extra_spans=context.spans(text, True, reviewed=True))
 
         text = prompt
         if document:
             text += "\n\n" + document[0]
         if len(text.encode("utf-8")) > MAX_PROMPT_BYTES:
             raise GatewayError(413, "assist_request_too_large")
+        sources = [prompt, document[0]] if document else [prompt]
+        context = assist_context.Context(self.policy, self.vault, scope, sources, self.ner)
         masked = protect(prompt, values=sensitive_values)
         if document:
             masked += "\n\n" + protect(*document)
         if len(masked.encode("utf-8")) > MAX_PROMPT_BYTES:
             raise GatewayError(413, "assist_request_too_large")
-        operation = {"path": REVIEWS, "model": self.cloud.model, "task_id": release,
+        context.commit(scope, self.vault)
+        operation = {"path": REVIEWS, "model": self.cloud.model, "task_id": release, "actor": scope.actor,
                      "masked_prompt": masked, "policy": self.policy.digest}
         return queue.hold(scope, operation=operation, source={"text": text},
                           destination=self.cloud.destination, policy_version=version)
@@ -249,7 +275,16 @@ class Assistant:
 
     def proposal(self, scope, operation):
         self.policy.require_review_route(scope, "review")
-        return Wire("application/json", self.cloud.serialize(self._review_payload(operation)))
+        payload = self._review_payload(operation)
+        if self.policy.semantic_aliases:
+            payload, _ = substitutions.encode(payload, scope, operation["task_id"], self.vault)
+        content = self.cloud.serialize(payload)
+        terms = self.policy.private_terms
+        if self.policy.context_memory:
+            namespace = assist_context.namespace(scope, self.policy, operation["actor"])
+            terms += self.vault.assistant_terms(scope, namespace)
+        check_egress(content, terms)
+        return Wire("application/json", content)
 
     async def dispatch_review(self, scope, queue, version, identifier, approval):
         await self.offload(self.policy.require_review_route, scope)
@@ -260,33 +295,45 @@ class Assistant:
         payload = self._review_payload(operation)
         release = operation["task_id"]
         await self.offload(self.vault.validate_tokens, scope, operation["masked_prompt"], release_id=release)
-        return await self._dispatch(scope, REVIEWS, release, payload, [], approved=wire.content)
+        context = await self.offload(assist_context.Context, self.policy, self.vault, scope, (), self.ner)
+        return await self._dispatch(scope, REVIEWS, release, payload, [], context.policy, approved=wire.content)
 
     async def run(self, scope, path, body, *, document=None):
         await self.offload(self.policy.authorize, scope)
         # Stable across a conversation, disjoint across actors, destinations and policy changes.
         release = f"assist/{scope.actor}/{scope.policy}/{self.policy.digest}"
         try:
-            payload, names = await self.offload(_prepare, scope, self.policy, self.vault, release, path, body, document)
+            payload, names, policy = await self.offload(
+                _prepare, scope, self.policy, self.vault, release, path, body, document, self.ner,
+            )
         except (ValueError, TypeError, RecursionError):
             _invalid()
-        return await self._dispatch(scope, path, release, payload, names)
+        return await self._dispatch(scope, path, release, payload, names, policy)
 
-    async def _dispatch(self, scope, path, release, payload, names, *, approved=None):
+    async def _dispatch(self, scope, path, release, payload, names, policy, *, approved=None):
         if self.policy.decider:
             context = [{"role": item["role"], "content": item.get("content") or
                         json.dumps(item["tool_calls"], ensure_ascii=False)} for item in payload["messages"][1:]]
-            await require_safe_context(self.sender, scope, context)
+            await require_safe_context(self.sender, scope, context, threshold=policy.decider_threshold)
+        outbound, aliases = payload, None
+        if policy.semantic_aliases:
+            outbound, aliases = await self.offload(substitutions.encode, payload, scope, release, self.vault)
         if scope.policy == "CLOUD_ALLOWED":
+            destination = self.cloud.destination
+            request_bytes = self.cloud.serialize(outbound) if approved is None else approved
             audit_event("dispatch", "attempt", route=path)
             try:
-                reply = await self.cloud.chat(scope, payload, lambda: self.policy.authorize(scope), approved=approved)
+                reply = await self.cloud.chat(scope, outbound, lambda: self.policy.authorize(scope),
+                                              approved=request_bytes, private_terms=policy.private_terms)
             except GatewayError:
                 audit_event("dispatch", "failed", route=path)
                 raise
             audit_event("dispatch", "success", route=path)
         else:
-            response = await self.sender.request(scope, "POST", protocol.CHAT, json={**payload, "stream": False},
+            destination = self.sender.destination("local") + protocol.CHAT
+            request_bytes = json_bytes({**outbound, "stream": False})
+            response = await self.sender.request(scope, "POST", protocol.CHAT,
+                                                 content=request_bytes, content_type="application/json",
                                                  stream=True, check_policy=lambda: self.policy.authorize(scope))
             try:
                 data = bytearray()
@@ -301,7 +348,16 @@ class Assistant:
                 await response.aclose()
         await self.offload(self.policy.authorize, scope)
         try:
-            return await self.offload(_answer, scope, path, release, payload, names, reply, self.vault, self.policy)
+            result, checked_bytes = await self.offload(
+                _answer, scope, path, release, payload, names, reply, self.vault, policy, self.ner, aliases,
+            )
+            result["kavach_verification"]["receipt"] = self.signer.issue(
+                scope=[scope.realm, scope.tenant, scope.matter, scope.session, scope.application,
+                       scope.actor, scope.policy, scope.domain, scope.task],
+                route=path, policy_digest=policy.digest, destination=destination,
+                request_bytes=request_bytes, reply_bytes=checked_bytes, state="masked",
+            )
+            return result
         except GatewayError as error:
             if error.status in (401, 403, 503) or error.status == 502:
                 raise

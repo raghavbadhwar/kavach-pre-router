@@ -1,6 +1,7 @@
 """Optional local review of already masked conversational context."""
 
 import math
+import re
 
 import httpx
 
@@ -11,6 +12,12 @@ from .errors import GatewayError
 _MAX_MESSAGES = 24
 _MAX_MESSAGE_CHARS = 4000
 _MAX_CONTEXT_CHARS = 16000
+_MIN_THRESHOLD = 0.9
+_RISK_TERMS = re.compile(
+    r"\b(?:confidential|proprietary|trade secret|business secret|health|medical|"
+    r"diagnos(?:is|ed)|identity|aadhaar|pan|passport|credential|password|api key|"
+    r"token|secret|bank account|salary|personal data)\b", re.IGNORECASE,
+)
 _QUESTIONS = {
     "privacy": {
         "type": "choice",
@@ -64,11 +71,27 @@ def _safe_choice(body):
     if any(type(value) not in (int, float) or not math.isfinite(value) or not 0 <= value <= 1
            for value in probs.values()):
         return False
-    return (choice == "a" and probs["a"] >= 0.9 and probs["a"] == max(probs.values())
+    return (choice == "a" and probs["a"] == max(probs.values())
             and abs(sum(probs.values()) - 1) <= 0.01)
 
 
-async def require_safe_context(sender, scope, messages):
+def _effective_threshold(messages, threshold):
+    """Raise the caller's floor when context contains explicit risk cues or tool output."""
+    if type(threshold) not in (int, float) or not math.isfinite(threshold) or not _MIN_THRESHOLD <= threshold <= 1:
+        raise ValueError
+    text = "\n".join(message["content"] for message in messages)
+    has_tool = any(message["role"] == "tool" for message in messages)
+    has_sensitive_cue = _RISK_TERMS.search(text) is not None
+    if has_tool and has_sensitive_cue:
+        return max(threshold, 0.995)
+    if has_tool:
+        return max(threshold, 0.99)
+    if has_sensitive_cue:
+        return max(threshold, 0.98)
+    return threshold
+
+
+async def require_safe_context(sender, scope, messages, *, threshold=0.9):
     """Raise a privacy hold unless the pinned local decider clearly finds no concern.
 
     ``messages`` must already be masked. This decision never authorizes a route or changes
@@ -76,13 +99,14 @@ async def require_safe_context(sender, scope, messages):
     """
     try:
         context = _bounded_context(messages)
+        required_confidence = _effective_threshold(context, threshold)
         response = await sender.request(
             scope, "POST", "/v1/decisions",
             json={"model": LOCAL_DECIDER_MODEL, "state": {"messages": context}, "questions": _QUESTIONS},
             backend="privacy-decider",
         )
         body = response.json()
-        if _safe_choice(body):
+        if _safe_choice(body) and body["answers"]["privacy"]["probabilities"]["a"] >= required_confidence:
             return None
     except (GatewayError, httpx.HTTPError, ValueError, TypeError, KeyError, AttributeError, OverflowError):
         pass

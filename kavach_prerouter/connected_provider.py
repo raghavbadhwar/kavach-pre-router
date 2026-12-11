@@ -8,6 +8,7 @@ import stat
 
 import httpx
 
+from .egress_guard import check_egress
 from .errors import GatewayError
 from .json_input import strict_loads
 from .security import _RejectProviderCookies, assert_active
@@ -77,10 +78,11 @@ class ConnectedProvider:
         except (TypeError, ValueError, UnicodeError, RecursionError):
             raise GatewayError(400, "invalid_connected_provider_request") from None
 
-    async def chat(self, scope, payload, check_policy, *, approved=None):
+    async def chat(self, scope, payload, check_policy, *, approved=None, private_terms=()):
         content = self.serialize(payload)
         if approved is not None and approved != content:
             raise GatewayError(409, "review_digest_mismatch")
+        check_egress(content, private_terms)
         if not scope.qualified or "submit" not in scope.capabilities:
             raise GatewayError(403, "capability_denied")
         if scope.policy != "CLOUD_ALLOWED":

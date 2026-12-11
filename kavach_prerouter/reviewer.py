@@ -146,6 +146,9 @@ def main(argv=None):
     edit.add_argument("--text-file", required=True, type=Path)
     prepare = actions.add_parser("prepare", help="stage the immutable provider request")
     prepare.add_argument("--version", required=True, type=int)
+    correct = actions.add_parser("correct", help="retire a proposal and protect additional source terms locally")
+    correct.add_argument("--version", required=True, type=int)
+    correct.add_argument("--terms-file", required=True, type=Path, help="private JSON array of source literals")
     for name in ("approve", "dispatch", "codex-dispatch", "assist-dispatch"):
         sub = actions.add_parser(name)
         sub.add_argument("--version", required=True, type=int)
@@ -164,6 +167,14 @@ def main(argv=None):
                 reply = client.put(path, json={"version": args.version, "text": args.text_file.read_text()})
             elif args.action == "prepare":
                 reply = client.post(path + "/prepare", json={"version": args.version})
+            elif args.action == "correct":
+                if args.terms_file.stat().st_mode & 0o077:
+                    raise ValueError
+                with args.terms_file.open("rb") as stream:
+                    terms = stream.read(MAX_SENSITIVE_VALUES_BYTES + 1)
+                if len(terms) > MAX_SENSITIVE_VALUES_BYTES:
+                    raise ValueError
+                reply = client.post(path + "/correct", json={"version": args.version, "terms": strict_loads(terms)})
             else:
                 if not re.fullmatch(r"[0-9a-f]{64}", args.sha256):
                     parser.error("expected the SHA-256 digest from inspection")

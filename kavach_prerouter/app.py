@@ -339,6 +339,13 @@ def create_app() -> FastAPI:
         if "x-kavach-agent" in request.headers and "reveal" in scope.capabilities:
             raise GatewayError(403, "agent_reveal_denied")
 
+    @app.get("/internal/v1/assist/receipt-key")
+    async def receipt_key(request: Request):
+        scope = scope_for(request)
+        require_assist(request, scope)
+        await admission.offload(assistant.policy.authorize, scope)
+        return {"public_key": assistant.signer.public_key}
+
     @app.post(assist.DOCUMENT)
     async def assist_document(request: Request):
         scope = scope_for(request)
@@ -641,6 +648,19 @@ def create_app() -> FastAPI:
             return codex_summary.proposal_wire(scope, operation)
 
         return await admission.offload(review.stage, scope, review_id, payload["version"], policy.version, build)
+
+    @app.post("/internal/v1/reviews/{review_id}/correct")
+    async def correct_review(request: Request, review_id: str):
+        scope = review_scope(request, "review")
+        require_assist(request, scope)
+        payload = await review_data(request, {"version", "terms"})
+
+        def learn(actor, operation, source):
+            if operation["path"] != assist.REVIEWS:
+                raise GatewayError(409, "invalid_assist_review")
+            assist.assist_context.correct(scope, assistant.policy, vault, actor, operation, source, payload["terms"])
+
+        return await admission.offload(review.correct, scope, review_id, payload["version"], policy.version, learn)
 
     @app.post("/internal/v1/reviews/{review_id}/approve")
     async def approve_review(request: Request, review_id: str):

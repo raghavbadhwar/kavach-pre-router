@@ -8,6 +8,10 @@ INSTALL=1
 MANAGED=1
 umask 077
 POLICY=ONPREM_ONLY
+AGENT=
+AGENT_CONFIG=
+NER_ASSETS=
+WITH_NER=0
 while (($#)); do
   case "$1" in
     --data-dir) [[ $# -ge 2 ]] || { echo "Missing value for --data-dir" >&2; exit 2; }; DATA_DIR=$2; shift 2 ;;
@@ -15,10 +19,29 @@ while (($#)); do
     --no-install) INSTALL=0; MANAGED=0; shift ;;
     --external-local) MANAGED=0; shift ;;
     --cloud) POLICY=CLOUD_ALLOWED; MANAGED=0; shift ;;
-    -h|--help) echo "Usage: setup-kavach.sh [--data-dir DIR] [--python PYTHON3.12] [--no-install] [--external-local] [--cloud]"; exit 0 ;;
+    --agent) [[ $# -ge 2 ]] || { echo "Missing value for --agent" >&2; exit 2; }; AGENT=$2; shift 2 ;;
+    --agent-config) [[ $# -ge 2 ]] || { echo "Missing value for --agent-config" >&2; exit 2; }; AGENT_CONFIG=$2; shift 2 ;;
+    --ner-assets) [[ $# -ge 2 ]] || { echo "Missing value for --ner-assets" >&2; exit 2; }; NER_ASSETS=$2; shift 2 ;;
+    --with-ner) WITH_NER=1; shift ;;
+    -h|--help) echo "Usage: setup-kavach.sh [--data-dir DIR] [--python PYTHON3.12] [--no-install] [--external-local] [--cloud] [--agent codex|claude|hermes [--agent-config PATH]] [--ner-assets DIR | --with-ner]"; exit 0 ;;
     *) echo "Unknown option: $1" >&2; exit 2 ;;
   esac
 done
+if [[ -n "$AGENT_CONFIG" && -z "$AGENT" ]]; then
+  echo "--agent-config requires --agent so the host format is explicit." >&2
+  exit 2
+fi
+if [[ -n "$AGENT" && ! "$AGENT" =~ ^(codex|claude|hermes)$ ]]; then
+  echo "Choose --agent codex, claude, or hermes." >&2
+  exit 2
+fi
+if ((WITH_NER && !INSTALL)); then
+  echo "--with-ner installs dependencies and stages assets; omit --no-install." >&2
+  exit 2
+fi
+if ((WITH_NER)) && [[ -z "$NER_ASSETS" ]]; then
+  NER_ASSETS="$DATA_DIR/ner-assets"
+fi
 [[ $(uname -s) == Linux ]] || { echo "Kavach setup requires Linux." >&2; exit 1; }
 NEW_DATA_DIR=0
 [[ -d "$DATA_DIR" ]] || NEW_DATA_DIR=1
@@ -47,6 +70,29 @@ PY="$VENV/bin/python"
 OP=("$PY" -m kavach_prerouter.operator)
 export PYTHONPATH="$ROOT"
 export PYTHONSAFEPATH=1
+
+if [[ -n "$NER_ASSETS" || $WITH_NER -eq 1 ]]; then
+  if ((INSTALL)); then
+    NER_PIP_ARGS=(--require-hashes -r "$ROOT/evaluation/local-ner-requirements.lock")
+    if [[ -n ${KAVACH_WHEELHOUSE:-} ]]; then
+      NER_PIP_ARGS=(--no-index --find-links "$KAVACH_WHEELHOUSE" "${NER_PIP_ARGS[@]}")
+    fi
+    "$PY" -m pip install "${NER_PIP_ARGS[@]}"
+  fi
+  if ((WITH_NER)); then
+    mkdir -p -- "$NER_ASSETS"
+    if [[ -n ${KAVACH_WHEELHOUSE:-} ]]; then
+      "$PY" -c 'import sys; from kavach_prerouter.local_ner import load_ner; load_ner(sys.argv[1])' "$NER_ASSETS"
+    else
+      "$PY" "$ROOT/evaluation/stage_local_ner.py" "$NER_ASSETS"
+      "$PY" -c 'import sys; from kavach_prerouter.local_ner import load_ner; load_ner(sys.argv[1])' "$NER_ASSETS"
+    fi
+  elif ((INSTALL)) && [[ -n "$NER_ASSETS" ]]; then
+    [[ -d "$NER_ASSETS" ]] || { echo "--ner-assets must name an existing directory; use --with-ner to stage it." >&2; exit 1; }
+    "$PY" -c 'import sys; from kavach_prerouter.local_ner import load_ner; load_ner(sys.argv[1])' "$NER_ASSETS"
+  fi
+  if [[ -d "$NER_ASSETS" ]]; then NER_ASSETS=$(realpath -- "$NER_ASSETS"); fi
+fi
 
 if ((MANAGED)); then
   [[ $(uname -m) == x86_64 ]] || { echo "Use --external-local outside Linux x86_64." >&2; exit 1; }
@@ -145,12 +191,23 @@ export KAVACH_REVOCATION_DB="$DIR/revocations.sqlite"
 export KAVACH_DB="$DIR/vault.sqlite"
 export KAVACH_REVIEW_DB="$DIR/reviews.sqlite"
 export KAVACH_ASSIST_POLICY_FILE="$DIR/policy.json"
+if [[ -f "$DIR/ner-assets.path" ]]; then
+  KAVACH_ASSIST_NER_DIR=$(cat "$DIR/ner-assets.path")
+  export KAVACH_ASSIST_NER_DIR
+fi
 if [[ -e "$DIR/managed" ]]; then
   export KAVACH_MANAGED_ASSETS="$DIR/assets"
   exec "$PY" -m kavach_prerouter.local_runtime "$@"
 fi
 exec "$PY" -m kavach_prerouter "$@"
 LAUNCHER
+if [[ -n "$NER_ASSETS" ]]; then
+  [[ -d "$NER_ASSETS" ]] || { echo "--ner-assets must name an existing directory." >&2; exit 1; }
+  NER_ASSETS=$(realpath -- "$NER_ASSETS")
+  printf '%s\n' "$NER_ASSETS" > "$STAGING/ner-assets.path"
+elif [[ -f "$DATA_DIR/ner-assets.path" ]]; then
+  cp -- "$DATA_DIR/ner-assets.path" "$STAGING/ner-assets.path"
+fi
 if ((MANAGED)); then
   touch "$DATA_DIR/managed"
 elif ((INSTALL)); then
@@ -160,4 +217,88 @@ chmod 700 "$STAGING/kavach"
 printf '%s\n' "$ROOT" > "$STAGING/repository.path"
 mv -T -- "$STAGING/repository.path" "$DATA_DIR/repository.path"
 mv -T -- "$STAGING/kavach" "$DATA_DIR/kavach"
+if [[ -f "$STAGING/ner-assets.path" ]]; then
+  mv -T -- "$STAGING/ner-assets.path" "$DATA_DIR/ner-assets.path"
+  chmod 600 "$DATA_DIR/ner-assets.path"
+fi
+if [[ -n "$AGENT" ]]; then
+  "$PY" - "$AGENT" "$AGENT_CONFIG" "$DATA_DIR/kavach" "$DATA_DIR" <<'PY'
+import json
+import os
+from pathlib import Path
+import shutil
+import sys
+import tempfile
+import tomllib
+
+agent, explicit, launcher, data_dir = sys.argv[1:]
+launcher = str(Path(launcher).resolve())
+data_dir = Path(data_dir).resolve()
+entry = {"command": launcher, "args": ["mcp"]}
+if explicit:
+    target = Path(explicit).expanduser()
+elif agent == "codex":
+    target = Path.home() / ".codex" / "config.toml"
+elif agent == "claude":
+    target = Path.home() / ".claude.json"
+else:
+    target = data_dir / "agent-configs" / "hermes-mcp.json"
+
+if target.is_symlink():
+    raise SystemExit("Refusing to replace a symbolic-link agent configuration.")
+target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+existing = target.read_text(encoding="utf-8") if target.exists() else ""
+if agent == "codex":
+    parsed = tomllib.loads(existing) if existing.strip() else {}
+    servers = parsed.get("mcp_servers", {})
+    if not isinstance(servers, dict):
+        raise SystemExit("Codex config has an invalid mcp_servers section.")
+    current = servers.get("kavach")
+    if current is not None and current != entry:
+        raise SystemExit("Codex already has a different MCP server named kavach.")
+    if current == entry:
+        raise SystemExit(0)
+    suffix = "" if not existing or existing.endswith("\n") else "\n"
+    output = existing + suffix + '[mcp_servers.kavach]\ncommand = ' + json.dumps(launcher) + '\nargs = ["mcp"]\n'
+else:
+    try:
+        parsed = json.loads(existing) if existing.strip() else {}
+    except json.JSONDecodeError:
+        raise SystemExit("Agent config is not valid JSON.") from None
+    if not isinstance(parsed, dict):
+        raise SystemExit("Agent config root must be a JSON object.")
+    key = "mcpServers"
+    servers = parsed.setdefault(key, {})
+    if not isinstance(servers, dict):
+        raise SystemExit("Agent config has an invalid mcpServers section.")
+    current = servers.get("kavach")
+    if current is not None and current != entry:
+        raise SystemExit("Agent already has a different MCP server named kavach.")
+    if current == entry:
+        raise SystemExit(0)
+    servers["kavach"] = entry
+    output = json.dumps(parsed, indent=2, ensure_ascii=False) + "\n"
+
+if target.exists():
+    backup = target.with_name(target.name + ".bak")
+    index = 1
+    while backup.exists():
+        backup = target.with_name(target.name + f".bak.{index}")
+        index += 1
+    shutil.copy2(target, backup)
+
+fd, temporary = tempfile.mkstemp(prefix="." + target.name + ".", dir=target.parent)
+try:
+    mode = (target.stat().st_mode & 0o777) if target.exists() else 0o600
+    os.fchmod(fd, mode)
+    with os.fdopen(fd, "w", encoding="utf-8") as stream:
+        stream.write(output)
+        stream.flush()
+        os.fsync(stream.fileno())
+    os.replace(temporary, target)
+finally:
+    if os.path.exists(temporary):
+        os.unlink(temporary)
+PY
+fi
 echo "Kavach setup complete. Run: $DATA_DIR/kavach serve"

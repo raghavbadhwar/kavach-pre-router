@@ -34,14 +34,14 @@ def answer(text):
 
 
 @contextmanager
-def connected(tmp_path, monkeypatch, *, decider=False, reviewed=False):
+def connected(tmp_path, monkeypatch, *, decider=False, reviewed=False, **settings):
     key = create_keys(tmp_path)
     ledger = Revocations.initialize(tmp_path / "ledger.sqlite")
     policy = tmp_path / "policy"
     policy.write_text(json.dumps({
         "schema_version": 1, "local_model": "echo", "applications": ["desk", "internal"],
         "tools": ["lookup"], "hold_terms": ["privileged"], "private_terms": ["Orchid"],
-        "decider": decider, "cloud": {
+        **settings, "decider": decider, "cloud": {
             **({"reviewed_text": True} if reviewed else {}),
             "applications": ["desk"], "model": "example/fixture", "provider": "example",
             "templates": ["Draft a note for {private} about {private}.", "Make it shorter.",

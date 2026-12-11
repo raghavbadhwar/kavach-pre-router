@@ -16,10 +16,11 @@ OTHER = "riley.fixture@example.invalid"
 
 
 @contextmanager
-def assist(tmp_path):
+def assist(tmp_path, **settings):
     ledger = Revocations.initialize(tmp_path / "revocations.sqlite")
     policy = tmp_path / "assist-policy.json"
-    policy.write_text(json.dumps({"schema_version": 1, "local_model": "kavach-echo", "applications": ["personal"]}))
+    policy.write_text(json.dumps({"schema_version": 1, "local_model": "kavach-echo",
+                                  "applications": ["personal"], **settings}))
     policy.chmod(0o600)
     env = {"KAVACH_PROFILE": "high-assurance", "KAVACH_REVOCATION_DB": str(ledger.path),
            "KAVACH_ASSIST_POLICY_FILE": str(policy)}

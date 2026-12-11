@@ -239,6 +239,25 @@ class ReviewQueue:
         if scope.actor == record["submitter"]:
             raise GatewayError(403, "reviewer_must_differ")
 
+    def correct(self, scope, identifier, version, policy_version, learn):
+        """Retire a proposal when a reviewer identifies an unprotected source term."""
+        require_capability(scope, "review", domain="privacy", task="assist")
+        require_capability(scope, "reveal")
+        owner = self._owner(scope)
+        with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            expires, record = self._record(db, identifier, owner)
+            self._validate(record, version, policy_version)
+            self._validate_review_actor(scope, record)
+            if record["state"] not in ("held", "staged"):
+                raise GatewayError(409, "review_not_editable")
+            learn(record["submitter"], record["operation"], record["source"])
+            next_version = advance_review_version(scope, identifier, version)
+            record.update(version=next_version, state="corrected", wire=None, approval=None)
+            self._save(db, identifier, owner, expires, record)
+        audit_event("review", "corrected", route=record["operation"]["path"])
+        return self._view(identifier, record)
+
     def stage(self, scope, identifier, version, policy_version, build):
         require_capability(scope, "review")
         owner = self._owner(scope)

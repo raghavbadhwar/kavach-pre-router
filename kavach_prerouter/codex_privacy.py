@@ -204,6 +204,11 @@ def _prompt_text(text):
     return text
 
 
+def contextual_values(text):
+    return {match["value"] for pattern in (_PRIVATE_VALUE, _CONTEXT_NAME, _NARRATIVE_NAME, _CODENAME)
+            for match in pattern.finditer(text)}
+
+
 def _fact_spans(text):
     for date in DATE_VALUE.finditer(text):
         yield date.span()
@@ -217,8 +222,7 @@ def _fact_spans(text):
         for clause in _CLAUSE.finditer(text):
             if _PRIVATE_EVENT.search(text, *clause.span()):
                 yield clause.end() - len(clause[0].lstrip()), clause.end()
-    values = {match["value"] for pattern in (_PRIVATE_VALUE, _CONTEXT_NAME, _NARRATIVE_NAME, _CODENAME)
-              for match in pattern.finditer(text)}
+    values = contextual_values(text)
     if len(values) > 128:
         raise GatewayError(422, "too_many_protected_spans")
     for value in values:
@@ -292,7 +296,8 @@ def mask_prompt(scope, release_id, text, sensitive_values, vault, *, csv_source=
     return masked
 
 
-def check_reply(scope, release_id, sent_prompt, text, vault, *, private_terms=(), remember=None):
+def check_reply(scope, release_id, sent_prompt, text, vault, *, private_terms=(), remember=None, ner=None,
+                include_masked=False):
     """Restore only tokens from the exact approved prompt in this request's vault."""
     try:
         validate_text(text)
@@ -304,25 +309,32 @@ def check_reply(scope, release_id, sent_prompt, text, vault, *, private_terms=()
     if text.upper().count("KAVACH_") != len(tokens) or set(tokens) - set(TOKEN.findall(sent_prompt)):
         raise GatewayError(502, "unapproved_reply_placeholder")
     parts = re.split(f"({TOKEN.pattern})", text)
-    # The same surrounding text often repeats for each row in a document.
-    # Results must never be shared between replies or disclosure policies.
+    # Run the optional model once. Never reuse evidence across requests or contexts.
+    entities = ner(TOKEN.sub(lambda m: " " * len(m[0]), text)) if ner else ()
     checked = {}
+    cursor = 0
     for index in range(0, len(parts), 2):
         part = parts[index]
+        end = cursor + len(part)
+        ranges = tuple((max(0, a - cursor), min(len(part), b - cursor))
+                       for a, b in entities if a < end and b > cursor)
+        cursor = end + (len(parts[index+1]) if index+1 < len(parts) else 0)
         if not part:
             continue
-        if part not in checked:
+        key = (part, ranges)
+        if key not in checked:
             if _escaped_credential_key(part):
                 parts[index] = "[REDACTED]"
                 continue
-            spans = list(_fact_spans(part))
+            spans = list(ranges)
+            spans.extend(_fact_spans(part))
             spans.extend(_credential_spans(part))
             for term in private_terms:
                 spans.extend(m.span() for m in re.finditer(re.escape(term), part, re.IGNORECASE))
-            checked[part] = analyze_text(part, structural=True, extra_spans=spans).render(
+            checked[key] = analyze_text(part, structural=True, extra_spans=spans).render(
                 lambda _value, _is_name: "[REDACTED]",
             )
-        parts[index] = checked[part]
+        parts[index] = checked[key]
     text = "".join(parts)
     masked = text
     state = "masked"
@@ -336,4 +348,5 @@ def check_reply(scope, release_id, sent_prompt, text, vault, *, private_terms=()
             state = "masked_unavailable"
     if remember is not None and state != "masked_unavailable":
         remember(text, masked)
-    return {"answer": text, "kavach_verification": {"state": state}}
+    result = {"answer": text, "kavach_verification": {"state": state}}
+    return (result, masked) if include_masked else result

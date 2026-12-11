@@ -13,7 +13,7 @@ from .errors import GatewayError
 
 _EVENTS = {
     "dispatch": {"attempt", "success", "failed", "denied"},
-    "review": {"held", "staged", "approved", "dispatch", "denied", "unknown", "failed"},
+    "review": {"held", "staged", "approved", "dispatch", "denied", "unknown", "failed", "corrected"},
     "diagnostics": {"ready", "degraded"},
 }
 _ROUTES = frozenset({
