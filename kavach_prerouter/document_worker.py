@@ -14,10 +14,17 @@ MAX_UPLOAD_BYTES = 2 * 1024 * 1024
 MAX_EXTRACTED_BYTES = 2 * 1024 * 1024
 MAX_PDF_PAGES = 50
 _WORD_NAMESPACE = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+_ASCII_CONTROLS = re.compile(r"[\x00-\x08\x0b-\x0c\x0e-\x1f\x7f]")
+_ASCII_PDF_CONTROLS = re.compile(r"[\x00-\x08\x0b\x0e-\x1f\x7f]")
 _WORD_PART = re.compile(r"word/(?:document|header[0-9]+|footer[0-9]+|footnotes|endnotes|comments)\.xml")
 
 
 def validate_text(text: str, *, pdf: bool = False) -> str:
+    if text.isascii():
+        controls = _ASCII_PDF_CONTROLS if pdf else _ASCII_CONTROLS
+        if not text.strip() or controls.search(text):
+            raise ValueError("Expected non-empty text")
+        return text
     allowed_controls = "\t\r\n\f" if pdf else "\t\r\n"
     if not text.strip() or any(
         character not in allowed_controls and (ord(character) < 32 or 127 <= ord(character) <= 159)

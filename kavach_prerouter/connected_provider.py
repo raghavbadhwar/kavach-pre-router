@@ -60,7 +60,11 @@ class ConnectedProvider:
                                          timeout=httpx.Timeout(30, connect=5))
         self._client.cookies.jar.set_policy(_RejectProviderCookies())
 
-    async def chat(self, scope, payload, check_policy):
+    @property
+    def destination(self):
+        return f"{_URL} ({self.provider})"
+
+    def serialize(self, payload):
         if (not isinstance(payload, dict) or set(payload) - {"model", "messages", "tools"}
                 or payload.get("model") != self.model or "messages" not in payload):
             raise GatewayError(400, "invalid_connected_provider_request")
@@ -69,9 +73,14 @@ class ConnectedProvider:
                               "data_collection": "deny", "zdr": True},
                     store=False, stream=False)
         try:
-            content = json.dumps(body, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode("utf-8")
+            return json.dumps(body, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode("utf-8")
         except (TypeError, ValueError, UnicodeError, RecursionError):
             raise GatewayError(400, "invalid_connected_provider_request") from None
+
+    async def chat(self, scope, payload, check_policy, *, approved=None):
+        content = self.serialize(payload)
+        if approved is not None and approved != content:
+            raise GatewayError(409, "review_digest_mismatch")
         if not scope.qualified or "submit" not in scope.capabilities:
             raise GatewayError(403, "capability_denied")
         if scope.policy != "CLOUD_ALLOWED":

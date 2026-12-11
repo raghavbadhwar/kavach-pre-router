@@ -114,8 +114,29 @@ export PYTHONSAFEPATH=1
 case "${1:-serve}" in
   ask) shift; exec "$PY" -m kavach_prerouter.client ask --token-file "$DIR/human.token" "$@" ;;
   mcp) shift; exec "$PY" -m kavach_prerouter.client mcp --token-file "$DIR/agent.token" "$@" ;;
+  submit) shift; exec "$PY" -m kavach_prerouter.reviewer submit --token-file "$DIR/human.token" "$@" ;;
+  review)
+    shift
+    exec "$PY" -m kavach_prerouter.reviewer "$@"
+    ;;
+  dispatch)
+    shift
+    [[ $# -ge 1 ]] || { echo "dispatch requires a review identifier." >&2; exit 2; }
+    REVIEW_ID=$1
+    shift
+    GATEWAY_ARGS=()
+    REVIEW_ARGS=()
+    while (($#)); do
+      case "$1" in
+        --gateway) [[ $# -ge 2 ]] || { echo "--gateway needs a value." >&2; exit 2; }; GATEWAY_ARGS+=(--gateway "$2"); shift 2 ;;
+        --gateway=*) GATEWAY_ARGS+=(--gateway "${1#*=}"); shift ;;
+        *) REVIEW_ARGS+=("$1"); shift ;;
+      esac
+    done
+    exec "$PY" -m kavach_prerouter.reviewer "${GATEWAY_ARGS[@]}" --token-file "$DIR/human.token" "$REVIEW_ID" assist-dispatch "${REVIEW_ARGS[@]}"
+    ;;
   serve) shift || : ;;
-  *) echo 'Usage: kavach [serve [args] | ask [args] | mcp [args]]' >&2; exit 2 ;;
+  *) echo 'Usage: kavach [serve [args] | ask [args] | mcp [args] | submit [args] | review [args] | dispatch REVIEW_ID [args]]' >&2; exit 2 ;;
 esac
 export KAVACH_PROFILE=high-assurance
 export KAVACH_GATEWAY_SIGNING_KEY_FILE="$DIR/signing-key"

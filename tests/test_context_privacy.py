@@ -64,3 +64,67 @@ def test_history_is_scoped_and_extra_spans_use_source_offsets():
             mask_prompt(scope, "r1", text, [], vault, **options)
     with pytest.raises(GatewayError, match="invalid_vault_token"):
         mask_prompt(scope, "different", source, [], vault, allow_history=True)
+
+
+@pytest.mark.parametrize("source,secret", [
+    ("Authorization: Bearer fictional_token_84729", "fictional_token_84729"),
+    ("access token is fictional_token_84729", "fictional_token_84729"),
+    ('{"api_key":"orchard_4719_secret"}', "orchard_4719_secret"),
+    ('{"password":"violet\\u002dharbor\\u002d471"}', "violet\\u002dharbor\\u002d471"),
+    ("Created sk-proj-abcdefghijklmnopqrstuvwx1234", "sk-proj-abcdefghijklmnopqrstuvwx1234"),
+])
+def test_credentials_are_masked_on_both_paths(source, secret):
+    vault = FakeVault()
+    scope = SimpleNamespace(capabilities=set())
+    assert secret not in mask_prompt(scope, "r1", source, [], vault)
+    assert secret not in check_reply(scope, "r1", "", source, vault)["answer"]
+
+
+def test_escaped_json_credential_key_is_held_even_with_another_literal_key():
+    vault = FakeVault()
+    scope = SimpleNamespace(capabilities=set())
+    text = '{"password":"firstfake", "api\\u005fkey":"secondfake"}'
+    with pytest.raises(GatewayError, match="privacy_review_required"):
+        mask_prompt(scope, "r1", text, [], vault)
+    assert check_reply(scope, "r1", "", text, vault)["answer"] == "[REDACTED]"
+
+
+def test_public_key_instruction_is_not_treated_as_credential():
+    text = "Read the public key: usage instructions."
+    vault = FakeVault()
+    scope = SimpleNamespace(capabilities=set())
+    assert mask_prompt(scope, "r1", text, [], vault) == text
+    assert check_reply(scope, "r1", "", text, vault)["answer"] == text
+
+
+@pytest.mark.parametrize("private", [
+    "Ariel Juniper reported changes to Project Amber Quill",
+    "The proposed acquisition is delayed",
+    "Avery was diagnosed with asthma",
+    "A counselling session is scheduled for June",
+    "The records remain under seal",
+    "Password: pear_4711 and a copy of pear_4711",
+])
+def test_private_events_are_concealed_without_swallowing_adjacent_instructions(private):
+    vault = FakeVault()
+    scope = SimpleNamespace(capabilities={"reveal"})
+    source = f"Start here. {private}. Keep the green folder."
+    masked = mask_prompt(scope, "task", source, [], vault)
+    generated = check_reply(scope, "task", "", source, vault)["answer"]
+    for result in (masked, generated):
+        assert result.startswith("Start here.") and result.endswith("Keep the green folder.")
+        assert private not in result
+        assert not any(term in result for term in ("pear_4711", "Juniper", "Amber", "asthma"))
+    assert check_reply(scope, "task", masked, masked, vault)["answer"] == source
+
+
+def test_reply_deduplication_does_not_cross_policy_or_skip_foreign_tokens():
+    scope = SimpleNamespace(capabilities=set())
+    vault = FakeVault()
+    token = mask_prompt(scope, "r1", "a@example.invalid", [], vault)
+    text = ("orchard " + token) * 20
+    masked = check_reply(scope, "r1", token, text, vault, private_terms=["orchard"])
+    assert masked["answer"].count("[REDACTED]") == 20
+    assert check_reply(scope, "r1", token, text, vault)["answer"] == text
+    with pytest.raises(GatewayError, match="unapproved_reply_placeholder"):
+        check_reply(scope, "r1", "", text, vault)

@@ -6,6 +6,7 @@ import binascii
 import json
 import os
 import re
+import stat
 import sys
 from pathlib import Path
 
@@ -14,18 +15,29 @@ import httpx
 from .codex_privacy import CODEX_PROMPTS, MAX_PROMPT_BYTES
 from .codex_summary import CODEX_SUMMARY, DOCUMENT_SUMMARY
 from .documents import MAX_SENSITIVE_VALUES_BYTES
+from .document_worker import MAX_UPLOAD_BYTES
 from .errors import GatewayError
 from .json_input import strict_loads
 from .security import _loopback_origin
 
+def authorization(token_file):
+    fd = os.open(token_file, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(fd, "rb") as stream:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_mode & 0o077:
+            raise ValueError
+        token = stream.read(16385).strip()
+    if not re.fullmatch(rb"[!-~]{1,16384}", token):
+        raise ValueError
+    return "Bearer " + token.decode("ascii")
+
 
 def local_client(gateway, token_file):
     origin = _loopback_origin(gateway)
-    if origin is None or (os.name == "posix" and token_file.stat().st_mode & 0o077):
+    if origin is None:
         raise ValueError
-    token = token_file.read_text(encoding="ascii").strip()
     return httpx.Client(base_url=origin, trust_env=False, follow_redirects=False,
-                        headers={"Authorization": "Bearer " + token}, timeout=45)
+                        headers={"Authorization": authorization(token_file)}, timeout=45)
 
 
 def submit_file(gateway, token_file, source, route, *, upload, sensitive_file=None):
@@ -69,7 +81,59 @@ def submit_document(gateway, token_file, document, *, cloud):
     return submit_file(gateway, token_file, document, CODEX_SUMMARY if cloud else DOCUMENT_SUMMARY, upload=True)
 
 
-def main():
+def submit_assist(gateway, token_file, prompt, source=None):
+    """Place a bounded assistant request in the local manual review queue."""
+    from .assist import MODEL, REVIEWS
+
+    try:
+        prompt = prompt or ""
+        if len(prompt.encode("utf-8")) > MAX_PROMPT_BYTES:
+            raise ValueError
+        with local_client(gateway, token_file) as client:
+            if source is None:
+                reply = client.post(REVIEWS, json={"model": MODEL, "prompt": prompt})
+            else:
+                with source.open("rb") as stream:
+                    content = stream.read(MAX_UPLOAD_BYTES + 1)
+                if len(content) > MAX_UPLOAD_BYTES:
+                    raise ValueError
+                fields = {"model": MODEL, "purpose": "assistants", "prompt": prompt}
+                reply = client.post(
+                    REVIEWS, data=fields,
+                    files={"file": ("document" + source.suffix, content, "application/octet-stream")},
+                )
+        if reply.status_code != 202:
+            print(f"Review submission returned HTTP {reply.status_code}.", file=sys.stderr)
+            return 1
+        data = reply.json()
+        if not isinstance(data, dict):
+            raise ValueError
+        identifier, version, state = data.get("review_id"), data.get("version"), data.get("state")
+        if (not isinstance(identifier, str) or not re.fullmatch(r"review_[0-9a-f]{32}", identifier)
+                or type(version) is not int or version < 1 or state != "held"):
+            raise ValueError
+        print(json.dumps({"review_id": identifier, "version": version, "state": state}))
+        return 0
+    except (ValueError, OSError, httpx.HTTPError, GatewayError, RecursionError):
+        print("Review submission failed local validation or could not reach the local gateway.", file=sys.stderr)
+        return 2
+
+
+def submit_main(argv):
+    parser = argparse.ArgumentParser(description="Submit an assistant request to local manual review.")
+    parser.add_argument("--gateway", default="http://127.0.0.1:3916")
+    parser.add_argument("--token-file", required=True, type=Path)
+    parser.add_argument("--file", type=Path)
+    parser.add_argument("prompt", nargs="?")
+    args = parser.parse_args(argv)
+    prompt = args.prompt if args.prompt is not None else sys.stdin.read(MAX_PROMPT_BYTES + 1)
+    return submit_assist(args.gateway, args.token_file, prompt, args.file)
+
+
+def main(argv=None):
+    argv = sys.argv[1:] if argv is None else argv
+    if argv and argv[0] == "submit":
+        return submit_main(argv[1:])
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--gateway", default="http://127.0.0.1:3916")
     parser.add_argument("--token-file", required=True, type=Path)
@@ -80,9 +144,9 @@ def main():
     edit = actions.add_parser("edit")
     edit.add_argument("--version", required=True, type=int)
     edit.add_argument("--text-file", required=True, type=Path)
-    prepare = actions.add_parser("prepare", help="stage the immutable Codex request")
+    prepare = actions.add_parser("prepare", help="stage the immutable provider request")
     prepare.add_argument("--version", required=True, type=int)
-    for name in ("approve", "dispatch", "codex-dispatch"):
+    for name in ("approve", "dispatch", "codex-dispatch", "assist-dispatch"):
         sub = actions.add_parser(name)
         sub.add_argument("--version", required=True, type=int)
         sub.add_argument("--sha256", required=True, help="digest of the inspected release bytes")
@@ -108,7 +172,7 @@ def main():
                 print(f"Review action returned HTTP {reply.status_code}.", file=sys.stderr)
                 return 1
             data = reply.json()
-            if args.action not in {"dispatch", "codex-dispatch"}:
+            if args.action not in {"dispatch", "codex-dispatch", "assist-dispatch"}:
                 if not getattr(args, "show_source", False):
                     data.pop("source", None)
                 encoded = data.get("bytes_b64")

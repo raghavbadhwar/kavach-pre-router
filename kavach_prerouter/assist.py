@@ -15,10 +15,12 @@ from .errors import GatewayError
 from .json_input import strict_loads
 from .observability import audit_event
 from .privacy_decider import require_safe_context
+from .review import Wire
 from .security import assert_active
 
 MODEL = "kavach-private"
 DOCUMENT = "/internal/v1/assist/document"
+REVIEWS = "/internal/v1/assist/reviews"
 _TOOL_PARAMETERS = {"type": "object", "properties": {"value": {"type": "string"}},
                     "required": ["value"], "additionalProperties": False}
 
@@ -183,14 +185,14 @@ def _answer(scope, path, release, outbound, names, reply, vault, policy):
             vault.assistant_history(scope, release, outbound["messages"], displayed, masked=masked)
 
         checked = check_reply(scope, release, sent, text, vault, private_terms=policy.private_terms,
-                              remember=remember if scope.policy == "CLOUD_ALLOWED" else None)
+                              remember=remember if scope.policy == "CLOUD_ALLOWED" and path != REVIEWS else None)
         result = {"role": "assistant", "content": checked["answer"]}
         verification = checked["kavach_verification"]
     else:
         _invalid()
     uid = os.urandom(16).hex()
     metadata = {"model": MODEL, "kavach_verification": verification}
-    if path == protocol.CHAT:
+    if path in (protocol.CHAT, REVIEWS):
         return {**metadata, "object": "chat.completion", "created": int(time.time()), "id": "chatcmpl-" + uid,
                 "choices": [{"index": 0, "message": result, "finish_reason": reason}]}
     part = {"type": "output_text", "text": result["content"], "annotations": []}
@@ -210,6 +212,56 @@ class Assistant:
         self.vault = vault
         self.offload = offload
 
+    def hold(self, scope, queue, version, model, prompt, document=None, sensitive_values=None):
+        """One immutable task. Free-form content cannot enter the automatic route."""
+        self.policy.require_review_route(scope)
+        if model != MODEL or not isinstance(prompt, str) or not prompt.strip():
+            _invalid()
+        release = os.urandom(16).hex()
+
+        def protect(text, csv=False, values=None):
+            return mask_prompt(scope, release, text, values if values is not None else [], self.vault,
+                               csv_source=csv, extra_spans=self.policy.spans(text, True, reviewed=True))
+
+        text = prompt
+        if document:
+            text += "\n\n" + document[0]
+        if len(text.encode("utf-8")) > MAX_PROMPT_BYTES:
+            raise GatewayError(413, "assist_request_too_large")
+        masked = protect(prompt, values=sensitive_values)
+        if document:
+            masked += "\n\n" + protect(*document)
+        if len(masked.encode("utf-8")) > MAX_PROMPT_BYTES:
+            raise GatewayError(413, "assist_request_too_large")
+        operation = {"path": REVIEWS, "model": self.cloud.model, "task_id": release,
+                     "masked_prompt": masked, "policy": self.policy.digest}
+        return queue.hold(scope, operation=operation, source={"text": text},
+                          destination=self.cloud.destination, policy_version=version)
+
+    def _review_payload(self, operation):
+        if (operation["path"] != REVIEWS or operation["policy"] != self.policy.digest
+                or operation["model"] != self.cloud.model):
+            raise GatewayError(409, "review_policy_stale")
+        return {"model": self.cloud.model, "messages": [
+            {"role": "system", "content": PROMPT_INSTRUCTIONS},
+            {"role": "user", "content": operation["masked_prompt"]},
+        ]}
+
+    def proposal(self, scope, operation):
+        self.policy.require_review_route(scope, "review")
+        return Wire("application/json", self.cloud.serialize(self._review_payload(operation)))
+
+    async def dispatch_review(self, scope, queue, version, identifier, approval):
+        await self.offload(self.policy.require_review_route, scope)
+        operation, _, wire = await self.offload(
+            queue.consume, scope, identifier, approval["version"], approval["sha256"],
+            version, self.cloud.destination, {self.cloud.model},
+        )
+        payload = self._review_payload(operation)
+        release = operation["task_id"]
+        await self.offload(self.vault.validate_tokens, scope, operation["masked_prompt"], release_id=release)
+        return await self._dispatch(scope, REVIEWS, release, payload, [], approved=wire.content)
+
     async def run(self, scope, path, body, *, document=None):
         await self.offload(self.policy.authorize, scope)
         # Stable across a conversation, disjoint across actors, destinations and policy changes.
@@ -218,6 +270,9 @@ class Assistant:
             payload, names = await self.offload(_prepare, scope, self.policy, self.vault, release, path, body, document)
         except (ValueError, TypeError, RecursionError):
             _invalid()
+        return await self._dispatch(scope, path, release, payload, names)
+
+    async def _dispatch(self, scope, path, release, payload, names, *, approved=None):
         if self.policy.decider:
             context = [{"role": item["role"], "content": item.get("content") or
                         json.dumps(item["tool_calls"], ensure_ascii=False)} for item in payload["messages"][1:]]
@@ -225,7 +280,7 @@ class Assistant:
         if scope.policy == "CLOUD_ALLOWED":
             audit_event("dispatch", "attempt", route=path)
             try:
-                reply = await self.cloud.chat(scope, payload, lambda: self.policy.authorize(scope))
+                reply = await self.cloud.chat(scope, payload, lambda: self.policy.authorize(scope), approved=approved)
             except GatewayError:
                 audit_event("dispatch", "failed", route=path)
                 raise

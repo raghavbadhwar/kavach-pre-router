@@ -114,3 +114,40 @@ def test_oversized_mcp_line_is_discarded_as_one_message(monkeypatch, capsys, tmp
         assert len(replies) == 1 and replies[0]["id"] == 8 and replies[0]["result"] == {}
     finally:
         httpd.shutdown()
+
+
+def test_mcp_reloads_rotated_token_and_recovers_from_invalid_file(monkeypatch, capsys, tmp_path):
+    httpd, token, gateway = server(tmp_path)
+    call = lambda ident: json.dumps({"jsonrpc": "2.0", "id": ident, "method": "tools/call",
+                                     "params": {"name": "kavach_ask", "arguments": {"prompt": "hi"}}}) + "\n"
+
+    class RotatingInput:
+        def __init__(self):
+            self.lines = [call(1), call(2), call(3), call(4)]
+            self.index = 0
+
+        def readline(self, size=-1):
+            if self.index == 1:
+                token.write_text("rotated-token\n")
+                token.chmod(0o600)
+            elif self.index == 2:
+                token.chmod(0o644)
+            elif self.index == 3:
+                token.write_text("recovered-token\n")
+                token.chmod(0o600)
+            if self.index >= len(self.lines):
+                return ""
+            line = self.lines[self.index]
+            self.index += 1
+            return line
+
+    monkeypatch.setattr("sys.stdin", RotatingInput())
+    try:
+        client._mcp(gateway, token, "private-model")
+        replies = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+        assert [reply["id"] for reply in replies] == [1, 2, 3, 4]
+        assert ["result" in reply for reply in replies] == [True, True, False, True]
+        auths = [headers.get("Authorization") for _, headers, _ in Gateway.received]
+        assert auths == ["Bearer synthetic-token", "Bearer rotated-token", "Bearer recovered-token"]
+    finally:
+        httpd.shutdown()

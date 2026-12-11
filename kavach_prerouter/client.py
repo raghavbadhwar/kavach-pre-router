@@ -11,7 +11,7 @@ import httpx
 from .codex_privacy import MAX_PROMPT_BYTES
 from .document_worker import MAX_UPLOAD_BYTES
 from .errors import GatewayError
-from .reviewer import local_client
+from .reviewer import authorization, local_client
 
 _RESPONSE_LIMIT = 2 * 1024 * 1024
 _MCP_LINE_LIMIT = 128 * 1024
@@ -131,6 +131,7 @@ def _mcp(gateway, token_file, model):
                     if (type(params) is not dict or params.get("name") != "kavach_ask" or type(args) is not dict
                             or set(args) != {"prompt"} or type(args["prompt"]) is not str):
                         raise ValueError
+                    client.headers["Authorization"] = authorization(token_file)
                     answer = _request(client, args["prompt"], model, require_masked=True)
                     result = {"content": [{"type": "text", "text": answer}], "isError": False}
                 else:

@@ -75,6 +75,7 @@ class AssistPolicy:
     templates: tuple
     model: str | None
     provider: str | None
+    reviewed_text: bool = False
 
     @classmethod
     def load(cls, path):
@@ -90,20 +91,23 @@ class AssistPolicy:
             if not apps:
                 raise ValueError
             cloud = obj.get("cloud", {})
-            if type(cloud) is not dict or "cloud" in obj and set(cloud) != {
+            if type(cloud) is not dict or "cloud" in obj and set(cloud) - {"reviewed_text"} != {
                 "applications", "model", "provider", "templates",
             }:
                 raise ValueError
+            reviewed = cloud.get("reviewed_text", False)
+            if type(reviewed) is not bool:
+                raise ValueError
             cloud_apps = _strings(cloud.get("applications", []), SCOPE_LABEL)
             templates = tuple(t.split(SLOT) for t in _strings(cloud.get("templates", [])))
-            if cloud and (not cloud_apps or not set(cloud_apps) <= set(apps) or not templates
+            if cloud and (not cloud_apps or not set(cloud_apps) <= set(apps) or not (templates or reviewed)
                           or not _MODEL.fullmatch(cloud["model"]) or not _MODEL.fullmatch(cloud["provider"])
                           or any("" in parts[1:-1] or len(parts) > 33 for parts in templates)):
                 raise ValueError
             return cls(Path(path), hashlib.sha256(data).hexdigest(), obj["local_model"], apps,
                        _strings(obj.get("private_terms", [])), _strings(obj.get("hold_terms", [])),
                        _strings(obj.get("tools", []), TOOL_NAME), obj.get("decider", False),
-                       cloud_apps, templates, cloud.get("model"), cloud.get("provider"))
+                       cloud_apps, templates, cloud.get("model"), cloud.get("provider"), reviewed)
         except (OSError, TypeError, ValueError, KeyError, RecursionError):
             raise GatewayError(500, "invalid_assist_policy") from None
 
@@ -115,19 +119,24 @@ class AssistPolicy:
             pass
         raise GatewayError(409, "assist_policy_stale")
 
-    def authorize(self, scope):
-        require_capability(scope, "submit", domain="privacy", task="assist")
+    def authorize(self, scope, capability="submit"):
+        require_capability(scope, capability, domain="privacy", task="assist")
         allowed = self.cloud_apps if scope.policy == "CLOUD_ALLOWED" else self.applications
         if scope.application not in allowed:
             raise GatewayError(403, "assist_application_denied")
         self.assert_current()
+
+    def require_review_route(self, scope, capability="submit"):
+        self.authorize(scope, capability)
+        if scope.policy != "CLOUD_ALLOWED" or not self.reviewed_text:
+            raise GatewayError(403, "assist_review_disabled")
 
     def check_hold(self, text):
         folded = text.casefold()
         if any(term.casefold() in folded for term in self.hold_terms):
             raise GatewayError(422, "privacy_review_required")
 
-    def spans(self, text, cloud):
+    def spans(self, text, cloud, *, reviewed=False):
         self.check_hold(text)
         spans = []
         if cloud:
@@ -136,7 +145,9 @@ class AssistPolicy:
                 if spans is not None:
                     break
             else:
-                raise GatewayError(422, "privacy_review_required")
+                if not (reviewed and self.reviewed_text):
+                    raise GatewayError(422, "privacy_review_required")
+                spans = []
         for term in self.private_terms:
             spans.extend(m.span() for m in re.finditer(re.escape(term), text, re.IGNORECASE))
         return spans

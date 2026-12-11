@@ -583,6 +583,31 @@ def create_app() -> FastAPI:
                      "task_id": release_id, "masked_prompt": masked}
         return await hold_for_codex(scope, operation, {"text": text})
 
+    @app.post(assist.REVIEWS)
+    async def submit_assist_review(request: Request):
+        scope = review_scope(request, "submit")
+        require_assist(request, scope)
+        check_review_request(request.headers.getlist(REVIEW_HEADER))
+        await admission.offload(assistant.policy.require_review_route, scope)
+        document = None
+        values = []
+        if request.headers.get("content-type", "").split(";", 1)[0].strip().lower() == "multipart/form-data":
+            model, prompt, source, csv = await documents.read_assist_document(request, admission.offload)
+            document = (source, csv)
+        else:
+            payload = await read_json(request)
+            if not {"model", "prompt"} <= payload.keys() <= {"model", "prompt", "sensitive_values"}:
+                raise GatewayError(400, "invalid_assist_request")
+            model, prompt = payload["model"], payload["prompt"]
+            values = payload.get("sensitive_values", [])
+            if not isinstance(values, list):
+                raise GatewayError(400, "invalid_sensitive_values")
+        try:
+            item = await admission.offload(assistant.hold, scope, review, policy.version, model, prompt, document, values)
+        except (ValueError, RecursionError):
+            raise GatewayError(400, "invalid_assist_request") from None
+        return JSONResponse(item, status_code=202)
+
     @app.get("/internal/v1/reviews/{review_id}")
     async def inspect_review(request: Request, review_id: str):
         scope = review_scope(request, "review")
@@ -597,7 +622,7 @@ def create_app() -> FastAPI:
             raise GatewayError(400, "invalid_review_request")
 
         def build(operation):
-            if operation["path"] in codex_summary.CODEX_ROUTES:
+            if operation["path"] in codex_summary.CODEX_ROUTES or operation["path"] == assist.REVIEWS:
                 raise GatewayError(409, "immutable_document_projection")
             return qualification.review_wire(operation, text, scope, vault, policy, documents.document_wire)
 
@@ -609,6 +634,9 @@ def create_app() -> FastAPI:
         payload = await review_data(request, {"version"})
 
         def build(operation):
+            if operation["path"] == assist.REVIEWS:
+                require_assist(request, scope)
+                return assistant.proposal(scope, operation)
             require_codex_operation(scope, operation["path"])
             return codex_summary.proposal_wire(scope, operation)
 
@@ -634,6 +662,14 @@ def create_app() -> FastAPI:
         except GatewayError:
             audit_event("review", "failed", route=operation["path"])
             raise
+
+    @app.post("/internal/v1/reviews/{review_id}/assist-dispatch")
+    async def dispatch_assist_review(request: Request, review_id: str):
+        scope = review_scope(request, "submit")
+        require_assist(request, scope)
+        check_review_request(request.headers.getlist(REVIEW_HEADER))
+        approval = await review_data(request, {"version", "sha256"})
+        return await assistant.dispatch_review(scope, review, policy.version, review_id, approval)
 
     @app.post("/internal/v1/reviews/{review_id}/codex-dispatch")
     async def dispatch_codex_review(request: Request, review_id: str):
