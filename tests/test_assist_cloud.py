@@ -307,3 +307,17 @@ def test_single_provider_tool_index(tmp_path, monkeypatch, index, status):
         assert "provider_42" not in result.text and "fixture@example" not in result.text
         if status == 200:
             assert "index" not in result.json()["choices"][0]["message"]["tool_calls"][0]
+
+
+def test_new_masking_rules_invalidate_pending_cloud_approval(tmp_path, monkeypatch):
+    from kavach_prerouter import assist
+
+    with connected(tmp_path, monkeypatch, reviewed=True) as (api, auth, captures, _, _):
+        owner, reviewer = auth(), auth(actor="b", reviewer=True)
+        held = api.post(SUBMIT, headers=owner, json={"model": MODEL, "prompt": PROMPT})
+        path, approval, _ = prepare(api, reviewer, held)
+        api.post(path + "/approve", headers=reviewer, json=approval).raise_for_status()
+        monkeypatch.setattr(assist, "_REVIEW_MASKING_VERSION", assist._REVIEW_MASKING_VERSION + 1)
+        result = api.post(path + "/assist-dispatch", headers=owner, json=approval)
+        assert result.status_code == 409 and result.json()["error"]["code"] == "review_policy_stale"
+        assert not captures

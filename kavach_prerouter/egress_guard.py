@@ -50,7 +50,9 @@ _LABELED = re.compile(
 # Keep code checks tied to a security context. Bare three- and four-digit
 # quantities, generic status codes and product identifiers are common.
 _CODE_CONTEXT = re.compile(
-    rf"\b{_CODE}\b[ \t]+for[ \t]+[^:;!?\r\n]{{1,64}}?(?:[ \t]+(?:is|was)\b|[:=])[ \t]*\d{{2,8}}\b"
+    r"\b(?:billing|billed|payment|paid|charge)\b[^.!?;\r\n]{0,48}\b(?:through|via|using) +(?!19\d\d|20\d\d)\d{3,4}(?=$|[.,;!?](?!\d))"
+    r"|\b(?:via|through|using) +\d{3,4} +credits?\b[^\r\n]{0,80}\b(?:credit|card|bank|debit) +issuer\b"
+    rf"|\b{_CODE}\b[ \t]+for[ \t]+[^:;!?\r\n]{{1,64}}?(?:[ \t]+(?:is|was)\b|[:=])[ \t]*\d{{2,8}}\b"
     r"|\b(?:card|account)\b[^.;!?\r\n]{0,48}\bending (?:in|with) \d{3,4}\b"
     r"|\b\d{3,8} (?:is required )?to (?:authenticate|log in|sign in|unlock|verify)\b"
     r"|\b\d{3,8} code (?:to|for) (?:connect|access|authenticate|log in|verify)\b"
@@ -97,7 +99,10 @@ _PARTIAL = re.compile(rf"(?:(?<=\d)[-./]?{_MARKER}|{_MARKER}[-./]?\d)")
 # Check before collapsing markers. Otherwise a partly hidden credential
 # can look like harmless punctuation or an unrelated second field.
 _TORN_SECRET = re.compile(
-    rf"\b(?:{_CREDENTIAL}|{_CODE}|bearer)\b[^;!?\r\n]{{0,48}}?{_MARKER}(?:[-./]?\w|[$!@#%&+])"
+    rf"\bcard {_MARKER} (?:is|was) \d{{3,4}}(?=[.,;!?](?!\d)|$)"
+    rf"|\b\d{{3,4}} (?:of|on|for) card {_MARKER}"
+    rf"|{_MARKER}[^.;!?\r\n]{{0,64}}\b(?:enter|confirm|provide|verify) (?:(?:the|your|correct|valid) ){{0,2}}\d{{3,4}}(?=$|[.,;!?](?!\d))"
+    rf"|\b(?:{_CREDENTIAL}|{_CODE}|bearer)\b[^;!?\r\n]{{0,48}}?{_MARKER}(?:[-./]?\w|[$!@#%&+])"
     rf"|\bcookie\b[^;!?\r\n]{{0,48}}?{_MARKER}(?:=[\w.+/-]"
     r"|;[ \t]*+(?!(?:path|domain|max-age|samesite|expires|priority)=)[\w.-]++=[\w.+/-])"
     rf"|\b(?:confirm|verify|enter) (?:the )?{_MARKER} (?:and|&|along with) \d{{3,4}}(?=[.,;!?]|$)",

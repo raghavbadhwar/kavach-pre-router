@@ -36,6 +36,13 @@ def test_codex_config_merges_existing_toml_and_makes_non_overwriting_backup(tmp_
     assert 'args = ["mcp"]' in text
     assert "api_key" not in text.lower()
 
+    # The configured host can start MCP without inheriting the setup shell.
+    ping = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "ping"})
+    reply = subprocess.run([tmp_path / "data/kavach", "mcp"], cwd="/", text=True, input=ping + "\n",
+                           env={"PATH": os.environ["PATH"]}, timeout=15, capture_output=True, check=True)
+    assert json.loads(reply.stdout) == {"jsonrpc": "2.0", "id": 1, "result": {}}
+    assert (tmp_path / "data/venv.path").stat().st_mode & 0o777 == 0o600
+
     before = config.read_text()
     second = run_setup(tmp_path, "--agent", "codex", "--agent-config", str(config))
     assert second.returncode == 0, second.stderr

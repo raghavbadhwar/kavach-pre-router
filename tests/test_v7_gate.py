@@ -15,7 +15,7 @@ class SprintGate(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
         for stage in ("base", "new"):
-            for prefix in ("", "fresh-", "confirm-"):
+            for prefix in ("", "fresh-", "confirm-", "locked-"):
                 for dataset in ("nv", "ai"):
                     self.save(f"{prefix}{stage}-{dataset}", page_sha256=[prefix + dataset],
                               by_label={"password": {"full": 1}},
@@ -26,6 +26,13 @@ class SprintGate(unittest.TestCase):
             self.save(name, fixture_sha256="b" * 64, totals=dict(private=120, full=120))
         for name, n in (("new-time", 300), ("new-changed", 100)):
             self.save(name, **{key: dict(pairs=n, exact=n, p95_ms=29.99) for key in ("contact", "task", "memo")})
+        self.save("base-cli", calls=25, median_ms=400, p95_ms=500)
+        self.save("new-cli", calls=25, median_ms=90, p95_ms=100)
+        valid = dict(attempts=20, one_dispatch=20, public_count_retained=20, value_only_one_token=20,
+                     raw_value_absent=20, exact_reply=20)
+        invalid = dict(attempts=2, one_dispatch=2, value_only_one_token=2, modified_rejected=1, unissued_rejected=1)
+        self.save("chat-new", human=valid, agent=dict(valid, agent_raw_value_absent=20),
+                  human_invalid=invalid, agent_invalid=invalid)
         self.run_report = dict(ok=True, mode="regression", tested_commit="f" * 40, checkout_stable=True,
                                failed=0, skipped=0, passed=6, shards=[
                                    dict(shard=i, exit_code=0, selected=2, collected=6, passed=2,
@@ -60,3 +67,11 @@ class SprintGate(unittest.TestCase):
         self.run_report["shards"][1]["skipped"] = 1
         self.save("regression", **self.run_report)
         self.assertFalse(evaluate(self.root, v7=True)["regression"])
+
+    def test_v7_rejects_slower_cli_or_agent_reveal(self):
+        self.save("new-cli", calls=25, median_ms=80, p95_ms=600)
+        chat = json.loads((self.root / "chat-new.json").read_bytes())
+        chat["agent"]["agent_raw_value_absent"] = 19
+        self.save("chat-new", **chat)
+        results = evaluate(self.root, v7=True)
+        self.assertEqual({k for k, v in results.items() if not v}, {"cli_speed", "agent_replies"})

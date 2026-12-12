@@ -134,3 +134,27 @@ def test_redacted_device_password_is_allowed(marker):
     check_egress(wire(f"The password on the device is {marker}. Replace it."))
     check_egress(wire(f"{marker} is our temporary password."))
     check_egress(wire("What is the device password policy?"))
+
+
+@pytest.mark.parametrize("text", [
+    f"Verify 206 for card {TOKEN}.",
+    f"Code on card {ALIAS} was 063.",
+    f"Use {ALIAS} and confirm the correct 461.",
+    "Billing is currently routed through 054.",
+    "Paid via 291 credits; verify with the bank issuer.",
+])
+def test_egress_holds_unmasked_payment_codes(text):
+    with pytest.raises(GatewayError, match="egress_privacy_hold"):
+        check_egress(wire(text))
+
+
+@pytest.mark.parametrize("text", [
+    f"Verify {ALIAS} for card {TOKEN}.",
+    f"Use {ALIAS} and confirm the correct 431 units.",
+    "Billing is valid through 2029.",
+    f"Prepare the report for 2026 for {TOKEN}.",
+    "Payment is made via 450 credits.",
+    "Payments using 421.50 are processed tomorrow.",
+])
+def test_egress_preserves_payment_utility(text):
+    check_egress(wire(text))

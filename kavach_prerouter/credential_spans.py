@@ -42,9 +42,12 @@ _CODE_SUFFIX = re.compile(
 )
 # Card security digits often follow a card number without a separate label.
 # Keep the association local. Never treat arbitrary nearby quantities as CVVs.
+_CARD_PREFIX = re.compile(
+    r"\b(?P<value>\d{3,4})[ \t]+(?:of|for|on)[ \t]+(?:card[ \t]+)?(?=(?:\d[ -]?){12,18}\d\b)", re.I,
+)
 _CARD_SUFFIX = re.compile(
     r"(?<!\d)(?:\d[ -]?){12,18}\d\b[,.:]?[ \t]+"
-    r"(?:(?:issued by [a-z -]{2,24} and|(?:along )?with|and(?: (?:the|its|your))?|&|code|ending (?:with|in))[ \t]+)?"
+    r"(?:(?:issued by [a-z -]{2,24} and|(?:along )?with|and(?: (?:the|its|your))?|is|was|&|code|ending (?:with|in))[ \t]+)?"
     r"(?P<value>\d{3,4})\b(?![.,]\d|[ \t]+(?:units?|days?|items?|boxes|orders?)\b)", re.I,
 )
 
@@ -75,6 +78,12 @@ _WRAPPED = re.compile(
     rf"\b(?:{_LOGIN}|{_CODE})\b[ \t]*(?:(?:is|was|to)\b|[:=])?[ \t]*"
     r"(?:“(?P<double>[^”\r\n]{1,512})”|‘(?P<single>[^’\r\n]{1,512})’|"
     r"\((?P<paren>[^()\r\n]{1,512})\))", re.I,
+)
+# Descriptions can separate a password from its value. Require letters
+# with an additional character class and stay within one sentence.
+_REFERRED_SECRET = re.compile(
+    r"""\b(?:password|passcode|passphrase)\b[^.!?;\r\n]{0,64}?\bit (?:is|was)[ \t]++"""
+    r"""(?P<value>(?=[^\s,;"']{0,255}[a-z])[^\s,;"']{3,256})(?![^\s,;"'])""", re.I,
 )
 _IMPLICIT = re.compile(
     rf"""\b(?:{_LOGIN}s?|user|log[ \t]+in[ \t]+as|signed[ \t]+in[ \t]+as)\b,?[ \t]++"""
@@ -125,11 +134,23 @@ _COOKIE = re.compile(
     r"(?:[:=,]|(?:is|was|to|as|like|named|used is)\b)?[*]{0,2}[ \t]*+[\x60\x22']?"
     rf'(?P<value>[\w.-]++={_COOKIE_DATA}(?:;[ \t]*+(?:{_ATTR}|[\w.-]++={_COOKIE_DATA}))*+;?)', re.I,
 )
+# Parenthesized examples carry real assignments too. Leave enclosing
+# punctuation and the following instructions outside the replacement.
+_COOKIE_EXAMPLE = re.compile(
+    r"\bcookies?\b[ \t]*+\([ \t]*+(?:(?:e\.g\.|for example|such as)[, ]++)?"
+    r"""(?P<value>[\w.-]++=[^\s;()|`'"]++)\)""", re.I,
+)
 # Exported cookie records may omit the HTTP header entirely. Require either a
 # session key or a cookie attribute. Do not consume unrelated settings.
 _SESSION = re.compile(
     rf'(?<![\w.-])(?P<value>(?:(?P<key>[\w.-]++)={_COOKIE_DATA}|eyJ[\w-]++\.[\w-]++\.[\w-]++)'
     rf'(?P<attrs>(?:;[ \t]*+(?:{_ATTR}))*+);?)', re.I,
+)
+# Signed tokens and analytics identifiers have stable wire formats,
+# independent of the application's name for the cookie.
+_COOKIE_ID = re.compile(
+    r"(?:[\w.-]++=)?eyJ[\w-]{8,}+\.[\w-]{3,}+\.[\w-]{8,}+|"
+    r"[\w.-]++=GA\d{1,2}\.\d{1,2}\.\d{6,12}\.\d{8,12}(?!\w)"
 )
 _SESSION_KEY = re.compile(
     r'(?:user[_.-]?)?session(?:[_.-]?(?:id|key|token|cookie))?|(?:csrf|xsrf|jwt|auth)[_.-]?token|'
@@ -141,18 +162,19 @@ def spans(text):
     """Yield source offsets. The caller handles duplicates and bounded repeats."""
     for match in _UUID.finditer(text):
         yield match.span()
-    for pattern in (_COOKIE, _SESSION, _XML):
-        if pattern is _SESSION and "=" not in text and ";" not in text:
+    for pattern in (_COOKIE, _COOKIE_EXAMPLE, _SESSION, _XML):
+        if pattern is _SESSION and "=" not in text and ";" not in text and "eyJ" not in text:
             continue
         for match in pattern.finditer(text):
-            if pattern is _SESSION and not match["attrs"] and not _SESSION_KEY.fullmatch(match["key"] or ""):
+            if (pattern is _SESSION and not match["attrs"] and not _SESSION_KEY.fullmatch(match["key"] or "")
+                    and not _COOKIE_ID.match(match["value"])):
                 continue
             if len(match["value"]) > 512:
                 raise GatewayError(422, "unverified_protected_value")
             if match["value"].strip():
                 yield match.span("value")
     for pattern in (_NUMBER, _PURPOSE_CODE, _PHRASE_LINE, _REVERSE, _VERIFY, _CODE_SUFFIX,
-                    _CARD_SUFFIX, _HANDLE, _BANK_CODE, _SWIFT, _IDENTIFIER, _AUTH):
+                    _CARD_PREFIX, _CARD_SUFFIX, _HANDLE, _BANK_CODE, _SWIFT, _IDENTIFIER, _AUTH):
         for match in pattern.finditer(text):
             yield match.span("value")
     for match in _BEFORE_LABEL.finditer(text):
@@ -167,8 +189,9 @@ def spans(text):
     for match in _INVERTED.finditer(text):
         if not match["value"].isalpha():
             yield match.span("value")
-    for match in _IMPLICIT.finditer(text):
-        value = match["value"].removesuffix(".")
-        if any(c.isdigit() or c in "_@#$%&*" for c in value) or "." in value:
-            start = match.start("value")
-            yield start, start + len(value)
+    for pattern in (_IMPLICIT, _REFERRED_SECRET):
+        for match in pattern.finditer(text):
+            value = match["value"].removesuffix(".")
+            if any(c.isdigit() or c in "_@#$%&*" for c in value) or "." in value:
+                start = match.start("value")
+                yield start, start + len(value)

@@ -3,11 +3,8 @@
 import io
 import os
 import re
-import subprocess
 import sys
 from pathlib import Path
-from xml.etree import ElementTree
-from zipfile import ZipFile
 
 
 MAX_PROMPT_BYTES = 64 * 1024
@@ -36,6 +33,9 @@ def validate_text(text: str, *, pdf: bool = False) -> str:
 
 
 def _parse_docx(raw: bytes) -> str:
+    from xml.etree import ElementTree
+    from zipfile import ZipFile
+
     with ZipFile(io.BytesIO(raw)) as archive:
         parts = archive.infolist()
         names = {part.filename for part in parts}
@@ -59,6 +59,8 @@ def _parse_docx(raw: bytes) -> str:
 
 
 def _ocr_page(raw: bytes, page: int, tessdata: str) -> str:
+    import subprocess
+
     root = Path(tessdata)
     language = os.getenv("KAVACH_OCR_LANGUAGE", "eng")
     if (not root.is_absolute() or not root.is_dir() or not re.fullmatch(r"[a-z]{3}(?:\+[a-z]{3}){0,2}", language)

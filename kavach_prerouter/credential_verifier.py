@@ -13,9 +13,16 @@ _FIELD = re.compile(
 # Short confirmation codes are also ordinary counts. Require both a credential
 # cue and an instruction whose operand ends before any unit of measurement.
 _CONFIRM = re.compile(
-    r"\b(?:enter|type|confirm|verify|provide|prepare|share)[ \t]+(?:your[ \t]+)?"
+    r"\b(?:enter|type|confirm|verify|provide|prepare|share)[ \t]+(?:(?:the|your|correct|valid)[ \t]+){0,2}"
     r"(?P<value>\d{3,4})(?=$|[.!?;,](?!\d)|[ \t]+(?:when|where|on)\b)", re.I,
 )
+# A payment route can be an identifier. Require billing context and avoid
+# treating amounts, subscription years or ordinary quantities as routing codes.
+_ROUTE = re.compile(
+    r"\b(?:through|via|using) +(?P<value>\d{3,4})(?=$|[.!?;,](?!\d)|(?P<unit> +credits?\b))", re.I,
+)
+_BILLING = re.compile(r"\b(?:payments?|billing|billed|charged?|transactions?|paid|pay)\b", re.I)
+_ISSUER = re.compile(r"\b(?:credit|card|bank|debit) +issuer\b", re.I)
 _PAYMENT = re.compile(r"\b(?:\d{13,19}|password|credentials?|cvv|cvc|otp|pin|(?:credit|debit) card)\b", re.I)
 # Bare codes in a list need an explicit privacy or payment context. Keep the
 # conjunction visible and exclude quantities, ranges and decimal values.
@@ -44,6 +51,13 @@ def spans(text):
     """Supplement direct assignments without masking ordinary product names."""
     for match in _CONFIRM.finditer(text):
         if _PAYMENT.search(text, max(0, match.start() - 128), match.start()):
+            yield match.span("value")
+    for match in _ROUTE.finditer(text):
+        if 1900 <= int(match["value"]) <= 2100:
+            continue
+        start = max(0, match.start() - 64)
+        if (_ISSUER.search(text, start, match.end() + 80)
+                or not match["unit"] and _BILLING.search(text, start, match.start())):
             yield match.span("value")
     for match in _PAIR.finditer(text):
         start = match.start()

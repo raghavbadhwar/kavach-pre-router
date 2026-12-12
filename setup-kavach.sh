@@ -161,7 +161,11 @@ set -euo pipefail
 DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 ROOT=$(cat "$DIR/repository.path")
 PY="$DIR/.venv/bin/python"
-[[ -x "$PY" ]] || PY=${KAVACH_VENV:?Set KAVACH_VENV to the setup environment}/bin/python
+if [[ ! -x "$PY" ]]; then
+  # A host launching MCP may have no shell environment from setup.
+  PY="${KAVACH_VENV:-$(cat "$DIR/venv.path")}/bin/python"
+  [[ -x "$PY" ]] || { echo "Setup environment missing. Run setup-kavach.sh again." >&2; exit 1; }
+fi
 export PYTHONPATH="$ROOT"
 export PYTHONSAFEPATH=1
 case "${1:-serve}" in
@@ -223,6 +227,8 @@ elif ((INSTALL)); then
 fi
 chmod 700 "$STAGING/kavach"
 printf '%s\n' "$ROOT" > "$STAGING/repository.path"
+realpath -e -- "$VENV" > "$STAGING/venv.path"
+mv -T -- "$STAGING/venv.path" "$DATA_DIR/venv.path"
 mv -T -- "$STAGING/repository.path" "$DATA_DIR/repository.path"
 mv -T -- "$STAGING/kavach" "$DATA_DIR/kavach"
 if [[ -f "$STAGING/ner-assets.path" ]]; then

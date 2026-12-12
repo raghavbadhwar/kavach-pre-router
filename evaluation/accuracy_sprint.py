@@ -28,7 +28,7 @@ def evaluate(root, *, v7=False):
     pages = set()
     datasets = ("nv", "ai", "fresh-nv", "fresh-ai")
     if v7:
-        datasets += ("confirm-nv", "confirm-ai")
+        datasets += ("confirm-nv", "confirm-ai", "locked-nv", "locked-ai")
     for dataset in datasets:
         prefix, _, source = dataset.rpartition("-")
         stage = f"{prefix}-" if prefix else ""
@@ -73,6 +73,20 @@ def evaluate(root, *, v7=False):
             t.get(k) for k in ("held", "held_private", "partial", "missed")
         )
         checks["regression"] = _regression(read("regression"))
+        before, after = read("base-cli"), read("new-cli")
+        checks["cli_speed"] = (before["calls"] == after["calls"] >= 20
+                               and 0 < after["median_ms"] < before["median_ms"]
+                               and after["median_ms"] <= after["p95_ms"] < before["p95_ms"])
+        chat = read("chat-new")
+        for role in ("agent", "human"):
+            valid, invalid = chat[role], chat[f"{role}_invalid"]
+            checks[f"{role}_replies"] = (
+                all(valid.get(k) == 20 for k in ("attempts", "one_dispatch", "public_count_retained",
+                                                 "value_only_one_token", "raw_value_absent", "exact_reply"))
+                and (role == "human" or valid.get("agent_raw_value_absent") == 20)
+                and invalid["attempts"] == invalid["one_dispatch"] == invalid["value_only_one_token"] == 2
+                and invalid["modified_rejected"] == invalid["unissued_rejected"] == 1
+            )
         timings.append(("changed_", "new-changed", 100))
     for prefix, filename, pairs in timings:
         latency = read(filename)

@@ -20,7 +20,7 @@ _FIELDS = {
           "driver license number|social security number|ssn|date of birth|dob|postal code|zip code|"
           "vat id|vat number|tax id|tax number|license plate|device identifier|biometric identifier|"
           "health plan beneficiary number|certificate license number|vehicle identifier",
-    "credential": "username|user name|user id|login id|password|passphrase|access key|api key|"
+    "credential": "username|user name|user id|login id|password|password hash|hashed password|passphrase|access key|api key|"
                   "secret key|access token|refresh token|client secret|pin|otp|passcode|cvv|cvc|recovery code|backup code|cookie|http cookie|set cookie",
 }
 _KINDS = {name: kind for kind, names in _FIELDS.items() for name in names.split("|")}

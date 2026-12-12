@@ -24,6 +24,9 @@ from .security import assert_active
 MODEL = "kavach-private"
 DOCUMENT = "/internal/v1/assist/document"
 REVIEWS = "/internal/v1/assist/reviews"
+# A pending operation must be remasked after detector semantics change.
+# Keep this version separate from the namespace for existing privacy corrections.
+_REVIEW_MASKING_VERSION = 7
 _TOOL_PARAMETERS = {"type": "object", "properties": {"value": {"type": "string"}},
                     "required": ["value"], "additionalProperties": False}
 
@@ -287,12 +290,14 @@ class Assistant:
             raise GatewayError(413, "assist_request_too_large")
         context.commit(scope, self.vault)
         operation = {"path": REVIEWS, "model": self.cloud.model, "task_id": release, "actor": scope.actor,
-                     "masked_prompt": masked, "policy": self.policy.digest}
+                     "masked_prompt": masked, "policy": self.policy.digest,
+                     "masking_version": _REVIEW_MASKING_VERSION}
         return queue.hold(scope, operation=operation, source={"text": text},
                           destination=self.cloud.destination, policy_version=version)
 
     def _review_payload(self, operation):
-        if (operation["path"] != REVIEWS or operation["policy"] != self.policy.digest
+        if (operation.get("masking_version") != _REVIEW_MASKING_VERSION
+                or operation["path"] != REVIEWS or operation["policy"] != self.policy.digest
                 or operation["model"] != self.cloud.model):
             raise GatewayError(409, "review_policy_stale")
         return {"model": self.cloud.model, "messages": [

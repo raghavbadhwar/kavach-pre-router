@@ -24,6 +24,7 @@ from tests.test_context_privacy import FakeVault
     ("Provide the {} code to connect.", "5214"),
     ("{} is required to verify the payment.", "309"),
     ("4111111111111111 along with {}", "145"),
+    ("Code on card 4111111111111111 is {}.", "057"),
     ("4111 1111 1111 1111, issued by Demo and {}.", "840"),
     ("The HTTP cookie identifier was {} for this login.", "sid=demo123"),
     ("Cookie: `{}`.", "lang=en; Max-Age=501; HttpOnly; Secure"),
@@ -122,3 +123,30 @@ def test_public_product_names_and_quantities(text):
 def test_card_confirmation_pronouns():
     text = "Use 4111111111111111 and its 094. Reorder 120 units."
     assert [text[a:b] for a, b in credential_spans.spans(text)] == ["094"]
+
+
+@pytest.mark.parametrize("text,code", [
+    ("For card 4111111111111111 please confirm your valid 093.", "093"),
+    ("Your billing was routed via 561.", "561"),
+    ("The card issuer rejected this route via 482 credits.", "482"),
+])
+def test_short_code_in_billing_context(text, code):
+    assert code in {text[a:b] for a, b in credential_verifier.spans(text)}
+
+
+def test_code_before_card_preserves_instruction():
+    text = "Verify 206 for card 4111 1111 1111 1111; deliver 120 units."
+    assert "206" in {text[a:b] for a, b in credential_spans.spans(text)}
+
+
+@pytest.mark.parametrize("text", [
+    "Billing is guaranteed through 2035.",
+    "The payment was made using 500 credits.",
+    "Subscription payments through 122.50 are allowed.",
+    "The issuer requests payment via 500 units.",
+    "For a debit card, provide the correct 400 pages.",
+    "Select 450 of the new models.",
+])
+def test_public_quantities_near_payment_terms(text):
+    assert not list(credential_verifier.spans(text))
+    assert not list(credential_spans.spans(text))
