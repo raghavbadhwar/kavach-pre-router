@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 from kavach_prerouter.errors import GatewayError
-from kavach_prerouter.gliner_ner import _windows, load
+from kavach_prerouter.gliner_ner import _intra_threads, _windows, load
 from kavach_prerouter.local_ner import MAX_CHARS, MAX_TOKENS, MODELS, load_ner
 
 
@@ -51,3 +51,20 @@ def test_gliner_never_silently_truncates(detect):
     for text in ("x" * (MAX_CHARS + 1), "a " * (MAX_TOKENS + 1), "unusual" * 700):
         with pytest.raises(GatewayError, match="local_ner_unavailable"):
             detect(text)
+
+
+def test_intra_threads_respect_affinity(monkeypatch):
+    monkeypatch.setattr(os, "sched_getaffinity", lambda _: {7}, raising=False)
+    assert _intra_threads() == 1
+    monkeypatch.setattr(os, "sched_getaffinity", lambda _: set(range(8)))
+    assert _intra_threads() == 2
+    monkeypatch.delattr(os, "sched_getaffinity")
+    assert _intra_threads() == 1
+
+
+def test_gliner_parallel_preserves_spans(detect, monkeypatch):
+    monkeypatch.setattr(os, "sched_getaffinity", lambda _: {0}, raising=False)
+    serial = load_ner(Path(os.environ["KAVACH_TEST_GLINER_DIR"]), MODELS["gliner"])
+    for text in ("Follow-up in 14 days.", "Contact María O’Dell at fixture@example.invalid.",
+                 "Please send the report to [MASK] in Toronto.", "Customer ID 000702. DOB 1980-03-14."):
+        assert detect(text) == serial(text)

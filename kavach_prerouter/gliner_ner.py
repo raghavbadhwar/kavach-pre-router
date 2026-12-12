@@ -2,6 +2,7 @@
 
 from bisect import bisect_right
 import math
+import os
 import re
 
 from .local_ner import MAX_CHARS, MAX_TOKENS, _hold, _scheduled_counts
@@ -34,6 +35,15 @@ def _windows(offsets, budget):
     raise ValueError("input exceeds model window limits")
 
 
+def _intra_threads():
+    # A second CPU speeds up matrix products. Keep single-CPU deployments
+    # and platforms without affinity information on the original settings.
+    try:
+        return 2 if len(os.sched_getaffinity(0)) >= 2 else 1
+    except (AttributeError, OSError):
+        return 1
+
+
 def load(model_bytes, tokenizer_bytes):
     """The profile loader verifies both digests before calling this adapter."""
     try:
@@ -50,7 +60,8 @@ def load(model_bytes, tokenizer_bytes):
             raise ValueError("unexpected prompt encoding")
         prefix = encoded[:-1]
         options = ort.SessionOptions()
-        options.intra_op_num_threads = options.inter_op_num_threads = 1
+        options.intra_op_num_threads = _intra_threads()
+        options.inter_op_num_threads = 1
         session = ort.InferenceSession(model_bytes, sess_options=options, providers=["CPUExecutionProvider"])
         if {item.name for item in session.get_inputs()} != _INPUTS:
             raise ValueError("unexpected graph inputs")
