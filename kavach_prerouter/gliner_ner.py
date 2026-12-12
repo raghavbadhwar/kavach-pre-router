@@ -111,4 +111,7 @@ def load(model_bytes, tokenizer_bytes):
         except Exception:
             raise _hold() from None
 
+    # Preserve entity positions in checked replies. Blank gaps make the model
+    # mistake ordinary neighboring words for the missing entity.
+    detect.placeholder = "[MASK]"
     return detect

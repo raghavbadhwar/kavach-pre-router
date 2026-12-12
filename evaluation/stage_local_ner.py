@@ -3,8 +3,13 @@ import argparse
 import hashlib
 import os
 from pathlib import Path
+import sys
 import tempfile
 from urllib.request import urlopen
+
+# Preserve the original direct-script invocation as well as python -m.
+if not __package__:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from kavach_prerouter.local_ner import MODELS
 

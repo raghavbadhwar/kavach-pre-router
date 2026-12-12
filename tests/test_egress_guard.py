@@ -67,6 +67,7 @@ def test_provider_blocks_before_dispatch(monkeypatch):
 
 
 @pytest.mark.parametrize("value", [
+    "Call (02) 5550 0123", "080.5550.0125", "08055500125",
     "Call +44 (0)20 7946 0123", "Mobile 07700 900123", "0044 20 7946 0123",
     "Call me at 5550123", "Phone: 555-0123", "(202)555-0123", "202.555.0123x42", "2025550123",
     "+33\u202f1\u202f99\u202f00\u202f00\u202f01", "000 12 3456", "000.12.3456",

@@ -23,9 +23,14 @@ while (($#)); do
     --agent) [[ $# -ge 2 ]] || { echo "Missing value for --agent" >&2; exit 2; }; AGENT=$2; shift 2 ;;
     --agent-config) [[ $# -ge 2 ]] || { echo "Missing value for --agent-config" >&2; exit 2; }; AGENT_CONFIG=$2; shift 2 ;;
     --ner-assets) [[ $# -ge 2 ]] || { echo "Missing value for --ner-assets" >&2; exit 2; }; NER_ASSETS=$2; shift 2 ;;
-    --with-ner) WITH_NER=1; shift ;;
-    --with-gliner) WITH_NER=1; NER_PROFILE=gliner; shift ;;
-    --with-compact-ner) WITH_NER=1; NER_PROFILE=compact; shift ;;
+    --with-ner|--with-gliner|--with-compact-ner)
+      if ((WITH_NER)); then echo "Select one local detector." >&2; exit 2; fi
+      WITH_NER=1
+      case "$1" in
+        --with-gliner) NER_PROFILE=gliner ;;
+        --with-compact-ner) NER_PROFILE=compact ;;
+      esac
+      shift ;;
     -h|--help) echo "Usage: setup-kavach.sh [--data-dir DIR] [--python PYTHON3.12] [--no-install] [--external-local] [--cloud] [--agent codex|claude|hermes [--agent-config PATH]] [--ner-assets DIR | --with-ner | --with-compact-ner | --with-gliner]"; exit 0 ;;
     *) echo "Unknown option: $1" >&2; exit 2 ;;
   esac

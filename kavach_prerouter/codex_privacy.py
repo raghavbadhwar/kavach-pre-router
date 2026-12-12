@@ -93,6 +93,9 @@ _IDENTIFIER = re.compile(
     r"|\[[ \t]*[+-]?\d{1,2}\.\d{3,12}[ \t]*,[ \t]*[+-]?\d{1,3}\.\d{3,12}[ \t]*\]"
     r"|(?<![\w.])(?:\d{1,3}\.){3}\d{1,3}(?!\w|\.\d)"
     r"|(?<!\w)(?:[13LM][a-km-zA-HJ-NP-Z1-9]{25,34}|(?:bc1|ltc1)[a-z0-9]{25,87})(?!\w)"
+    r"|(?i:\b(?:https?://|www\.)[^\s<>\"'\x60]+)"
+    r"|(?i:\b(?:Mozilla|Opera)/\d+(?:\.\d+)*[ \t]+\([^\r\n)]{1,512}\)"
+    r"(?:[ \t]+(?:[\w.-]+/[\w.-]+|\([^\r\n)]{1,128}\))){0,12})"
     r"|(?<!\w)0x[0-9a-fA-F]{40}(?!\w)"
 )
 _LABELED_ID = re.compile(
@@ -341,7 +344,8 @@ def check_reply(scope, release_id, sent_prompt, text, vault, *, private_terms=()
         raise GatewayError(502, "unapproved_reply_placeholder")
     parts = re.split(f"({TOKEN.pattern})", text)
     # Run the optional model once. Never reuse evidence across requests or contexts.
-    entities = ner(TOKEN.sub(lambda m: " " * len(m[0]), text)) if ner else ()
+    marker = getattr(ner, "placeholder", "")
+    entities = ner(TOKEN.sub(lambda m: marker.center(len(m[0])), text)) if ner else ()
     checked = {}
     cursor = 0
     for index in range(0, len(parts), 2):
