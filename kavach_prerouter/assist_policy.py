@@ -9,6 +9,7 @@ import stat
 
 from .errors import GatewayError
 from .json_input import strict_loads
+from .local_ner import MODELS, Model, identify
 from .protection import TOKEN
 from .security import SCOPE_LABEL, require_capability
 
@@ -17,7 +18,7 @@ TOOL_NAME = re.compile(r"[A-Za-z0-9_-]{1,64}")
 _MODEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,100}")
 _KEYS = {"schema_version", "local_model", "applications", "private_terms", "hold_terms",
          "tools", "decider", "cloud", "context_memory", "semantic_aliases", "ordered_reply",
-         "decider_threshold", "ner"}
+         "decider_threshold", "ner", "ner_profile"}
 
 
 def _read(path):
@@ -81,7 +82,7 @@ class AssistPolicy:
     semantic_aliases: bool = False
     ordered_reply: bool = False
     decider_threshold: float = 0.9
-    ner: bool = False
+    ner: Model | None = None
     file_digest: str = ""
 
     @classmethod
@@ -117,10 +118,14 @@ class AssistPolicy:
                 raise ValueError
             file_digest = hashlib.sha256(data).hexdigest()
             digest = file_digest
-            ner = obj.get("ner", False) or "KAVACH_ASSIST_NER_DIR" in os.environ
-            if ner:
-                from .local_ner import MODEL_SHA256, TOKENIZER_SHA256
-                digest = hashlib.sha256(data + b"\0" + (MODEL_SHA256 + TOKENIZER_SHA256).encode()).hexdigest()
+            ner = None
+            if "ner_profile" in obj and obj["ner_profile"] not in MODELS:
+                raise ValueError
+            if obj.get("ner", False) or "ner_profile" in obj or "KAVACH_ASSIST_NER_DIR" in os.environ:
+                ner = identify(os.getenv("KAVACH_ASSIST_NER_DIR"))
+                if "ner_profile" in obj and MODELS[obj["ner_profile"]] != ner:
+                    raise GatewayError(500, "assist_ner_profile_mismatch")
+                digest = hashlib.sha256(data + b"\0" + (ner.weights + ner.tokenizer).encode()).hexdigest()
             return cls(Path(path), digest, obj["local_model"], apps,
                        _strings(obj.get("private_terms", [])), _strings(obj.get("hold_terms", [])),
                        _strings(obj.get("tools", []), TOOL_NAME), obj.get("decider", False),

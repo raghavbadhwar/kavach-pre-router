@@ -1,0 +1,64 @@
+"""Additional English credential cues for reversible masking and reply checks."""
+
+import re
+
+# Preserve separators in the value. Masking separate groups can expose the
+# length and leave the last group visible when a detector stops at a space.
+_CODE = (r"(?:pin|otp|cvv2?|cvc2?|passcode|one[ _-]?time[ _-]?(?:code|password|pin)|"
+         r"(?:security|verification|authentication|confirmation|recovery|2fa|mfa)[ _-]?code)")
+_ACCOUNT = (r"(?:(?:account|acct|a/c|card|routing|aba|iban)"
+            r"(?:[ _-]?(?:number|no|id|code))?|sort[ _-]?code)")
+_LOGIN = (r"(?:user[ _-]?(?:name|id)|login[ _-]?(?:name|id)|screen[ _-]?name|"
+          r"handle|password|passwd|passphrase|pwd|access[ _-]?key)")
+_GAP = r"""["']?[ \t]*(?:(?:is|was|equals|ending in)\b[ \t]*)?(?:[:=#–—-][ \t]*)?["'\x60]?"""
+_DIGITS = r"\d(?:[ \t-]?\d){2,18}(?!\w)"
+_NUMBER = re.compile(rf"\b(?:{_CODE}|{_ACCOUNT})\b\.?{_GAP}(?P<value>{_DIGITS})", re.I)
+_REVERSE = re.compile(
+    rf"(?<!\w)(?P<value>{_DIGITS})[ \t]+(?:is|as)[ \t]+(?:(?:your|my|the)[ \t]+)?"
+    rf"(?:{_CODE}|{_ACCOUNT})\b", re.I,
+)
+_VERIFY = re.compile(
+    r"\b(?:enter|use|type)[ \t]+(?P<value>\d(?:[ -]?\d){3,7})[ \t]+"
+    r"to[ \t]+(?:verify|authenticate|sign in|log in|login|unlock)\b", re.I,
+)
+
+# A direct assignment can be entirely alphabetic. In ordinary prose require
+# stronger evidence so that instructions like "password requirements" survive.
+_ASSIGNED = re.compile(
+    rf"""\b{_LOGIN}\b(?:[ \t]+for[ \t]+[^:.\r\n]{{1,64}}?)?["']?[ \t]*"""
+    r"""(?:[:=]|\b(?:is|was|to)\b|(?<=[ \t])(?=["'\x60]))[ \t]*"""
+    r"""(?:"(?P<double>(?:\\.|[^"\\\r\n])++)"|'(?P<single>[^'\r\n]++)'|"""
+    r"""`(?P<code>[^`\r\n]++)`|(?P<bare>[^\s,;\]}"']+))""", re.I,
+)
+_IMPLICIT = re.compile(
+    rf"""\b(?:{_LOGIN}|user|log[ \t]+in[ \t]+as|signed[ \t]+in[ \t]+as)\b[ \t]+"""
+    r"""(?P<value>[^\s,;"']{3,256})(?![^\s,;"'])""", re.I,
+)
+_HANDLE = re.compile(r"(?<![\w.+-])(?P<value>@[\w]+(?:[.-]\w+)*)(?!\w)")
+_BANK_CODE = re.compile(
+    rf"(?i:\b(?:iban|(?:account|acct)(?:[ _-]?(?:id|number|no))?)\b\.?{_GAP})"
+    r"(?P<value>[A-Z]{2}\d{2}(?:[ -]?[A-Z0-9]{1,4}+){3,8}|"
+    r"[A-Z]{1,6}[-_]?[0-9]{4,18})(?!\w)",
+)
+
+_SWIFT = re.compile(
+    rf"\b(?:swift|bic)(?:[ _-]?code)?\b{_GAP}"
+    r"(?P<value>[A-Z]{6}[A-Z0-9]{2}(?:[A-Z0-9]{3})?)(?!\w)", re.I,
+)
+
+
+def spans(text):
+    """Yield source offsets. The caller handles duplicates and bounded repeats."""
+    for pattern in (_NUMBER, _REVERSE, _VERIFY, _HANDLE, _BANK_CODE, _SWIFT):
+        for match in pattern.finditer(text):
+            yield match.span("value")
+    for match in _ASSIGNED.finditer(text):
+        start, end = match.span(match.lastgroup)
+        if match.lastgroup == "bare" and end > start + 1 and text[end - 1] == ".":
+            end -= 1
+        yield start, end
+    for match in _IMPLICIT.finditer(text):
+        value = match["value"].removesuffix(".")
+        if any(c.isdigit() or c in "_@#$%&*" for c in value) or "." in value:
+            start = match.start("value")
+            yield start, start + len(value)

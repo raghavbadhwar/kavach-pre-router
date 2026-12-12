@@ -12,6 +12,7 @@ AGENT=
 AGENT_CONFIG=
 NER_ASSETS=
 WITH_NER=0
+NER_PROFILE=standard
 while (($#)); do
   case "$1" in
     --data-dir) [[ $# -ge 2 ]] || { echo "Missing value for --data-dir" >&2; exit 2; }; DATA_DIR=$2; shift 2 ;;
@@ -23,7 +24,9 @@ while (($#)); do
     --agent-config) [[ $# -ge 2 ]] || { echo "Missing value for --agent-config" >&2; exit 2; }; AGENT_CONFIG=$2; shift 2 ;;
     --ner-assets) [[ $# -ge 2 ]] || { echo "Missing value for --ner-assets" >&2; exit 2; }; NER_ASSETS=$2; shift 2 ;;
     --with-ner) WITH_NER=1; shift ;;
-    -h|--help) echo "Usage: setup-kavach.sh [--data-dir DIR] [--python PYTHON3.12] [--no-install] [--external-local] [--cloud] [--agent codex|claude|hermes [--agent-config PATH]] [--ner-assets DIR | --with-ner]"; exit 0 ;;
+    --with-gliner) WITH_NER=1; NER_PROFILE=gliner; shift ;;
+    --with-compact-ner) WITH_NER=1; NER_PROFILE=compact; shift ;;
+    -h|--help) echo "Usage: setup-kavach.sh [--data-dir DIR] [--python PYTHON3.12] [--no-install] [--external-local] [--cloud] [--agent codex|claude|hermes [--agent-config PATH]] [--ner-assets DIR | --with-ner | --with-compact-ner | --with-gliner]"; exit 0 ;;
     *) echo "Unknown option: $1" >&2; exit 2 ;;
   esac
 done
@@ -41,6 +44,7 @@ if ((WITH_NER && !INSTALL)); then
 fi
 if ((WITH_NER)) && [[ -z "$NER_ASSETS" ]]; then
   NER_ASSETS="$DATA_DIR/ner-assets"
+  if [[ $NER_PROFILE != standard ]]; then NER_ASSETS="$DATA_DIR/$NER_PROFILE-ner-assets"; fi
 fi
 [[ $(uname -s) == Linux ]] || { echo "Kavach setup requires Linux." >&2; exit 1; }
 NEW_DATA_DIR=0
@@ -79,17 +83,15 @@ if [[ -n "$NER_ASSETS" || $WITH_NER -eq 1 ]]; then
     fi
     "$PY" -m pip install "${NER_PIP_ARGS[@]}"
   fi
-  if ((WITH_NER)); then
-    mkdir -p -- "$NER_ASSETS"
-    if [[ -n ${KAVACH_WHEELHOUSE:-} ]]; then
-      "$PY" -c 'import sys; from kavach_prerouter.local_ner import load_ner; load_ner(sys.argv[1])' "$NER_ASSETS"
-    else
-      "$PY" "$ROOT/evaluation/stage_local_ner.py" "$NER_ASSETS"
-      "$PY" -c 'import sys; from kavach_prerouter.local_ner import load_ner; load_ner(sys.argv[1])' "$NER_ASSETS"
-    fi
-  elif ((INSTALL)) && [[ -n "$NER_ASSETS" ]]; then
-    [[ -d "$NER_ASSETS" ]] || { echo "--ner-assets must name an existing directory; use --with-ner to stage it." >&2; exit 1; }
-    "$PY" -c 'import sys; from kavach_prerouter.local_ner import load_ner; load_ner(sys.argv[1])' "$NER_ASSETS"
+  if ((WITH_NER)) && [[ -z ${KAVACH_WHEELHOUSE:-} ]]; then
+    "$PY" -m evaluation.stage_local_ner "$NER_ASSETS" --profile "$NER_PROFILE"
+  fi
+  if ((INSTALL)); then
+    "$PY" - "$NER_ASSETS" "$WITH_NER" "$NER_PROFILE" <<'PYNER'
+import sys
+from kavach_prerouter.local_ner import MODELS, load_ner
+load_ner(sys.argv[1], MODELS[sys.argv[3]] if sys.argv[2] == "1" else None)
+PYNER
   fi
   if [[ -d "$NER_ASSETS" ]]; then NER_ASSETS=$(realpath -- "$NER_ASSETS"); fi
 fi
@@ -160,6 +162,7 @@ export PYTHONSAFEPATH=1
 case "${1:-serve}" in
   ask) shift; exec "$PY" -m kavach_prerouter.client ask --token-file "$DIR/human.token" "$@" ;;
   mcp) shift; exec "$PY" -m kavach_prerouter.client mcp --token-file "$DIR/agent.token" "$@" ;;
+  connect) shift; exec "$PY" -m kavach_prerouter.connect "$DIR/agent.token" "$@" ;;
   submit) shift; exec "$PY" -m kavach_prerouter.reviewer submit --token-file "$DIR/human.token" "$@" ;;
   review)
     shift
@@ -182,7 +185,7 @@ case "${1:-serve}" in
     exec "$PY" -m kavach_prerouter.reviewer "${GATEWAY_ARGS[@]}" --token-file "$DIR/human.token" "$REVIEW_ID" assist-dispatch "${REVIEW_ARGS[@]}"
     ;;
   serve) shift || : ;;
-  *) echo 'Usage: kavach [serve [args] | ask [args] | mcp [args] | submit [args] | review [args] | dispatch REVIEW_ID [args]]' >&2; exit 2 ;;
+  *) echo 'Usage: kavach [serve [args] | ask [args] | mcp [args] | connect [--gateway ORIGIN] -- COMMAND [args] | submit [args] | review [args] | dispatch REVIEW_ID [args]]' >&2; exit 2 ;;
 esac
 export KAVACH_PROFILE=high-assurance
 export KAVACH_GATEWAY_SIGNING_KEY_FILE="$DIR/signing-key"

@@ -11,7 +11,7 @@ _REMOVE_SEPARATORS = str.maketrans("", "", SEPARATORS)
 _PAN = rf"[A-Za-z]{{5}}{_SEPARATOR}?[0-9]{{4}}{_SEPARATOR}?[A-Za-z]"
 _SERIAL_LEAD = rf"[A-Z]{{2,8}}{_SEPARATOR}?[0-9]{{3}}"
 _SERIAL_TAIL = rf"(?:{_SEPARATOR}?[0-9]{{3}})"
-_BANK = rf"[0-9](?:{_SEPARATOR}?[0-9]){{8,17}}"
+_BANK = rf"[0-9](?:{_SEPARATOR}?[0-9]){{7,17}}"
 
 PAN = re.compile(_PAN)
 SERIAL = re.compile(rf"{_SERIAL_LEAD}{_SERIAL_TAIL}{{1,3}}")
@@ -24,7 +24,7 @@ _END = r"(?![\w/-]|\.[\w])"
 _PAN_SURFACE = re.compile(rf"{_START}{_PAN}{_END}")
 _SERIAL_SURFACES = {digits: re.compile(rf"{_START}{_SERIAL_LEAD}{_SERIAL_TAIL}{{{digits // 3 - 1}}}{_END}")
                     for digits in (6, 9, 12)}
-_BANK_START = re.compile(rf"{_START}[0-9](?=[0-9{SEPARATORS}]{{8}})")
+_BANK_START = re.compile(rf"{_START}[0-9](?=[0-9{SEPARATORS}]{{7}})")
 _BANK_END = re.compile(_END)
 
 

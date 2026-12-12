@@ -28,7 +28,7 @@ class Context:
             if total > MAX_PROMPT_BYTES:
                 raise GatewayError(413, "assist_request_too_large")
             visible = TOKEN.sub(lambda m: " " * len(m[0]), text)
-            if ner:
+            if ner and text not in self.inferred:
                 spans = tuple(ner(visible))
                 self.inferred[text] = spans
                 self.learned.update(visible[a:b] for a, b in spans)

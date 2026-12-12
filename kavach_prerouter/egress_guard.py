@@ -8,16 +8,37 @@ from .json_input import strict_loads
 from .protection import TOKEN
 
 _EMAIL = re.compile(r"(?i)(?<![\w.+-])[\w.+-]+@[\w-]+(?:\.[\w-]+)+\b")
-_PHONE = re.compile(r"(?<!\w)(?:\+\d{1,3}[ .()-]+)?(?:\(\d{3}\)|\d{3})[ .-]\d{3}[ .-]\d{4}(?!\w)")
-_SSN = re.compile(r"(?<!\d)(?!000|666|9\d\d)\d{3}-(?!00)\d{2}-(?!0000)\d{4}(?!\d)")
-_FINANCIAL = re.compile(
-    r"(?i)\b(?:pin|cvc2?|cvv2?|account|acct|card)\b[\"']?\s*"
-    r"(?:number|no\.?)?\s*(?:[:=#-]|is\b)?\s*[\"']?\d{3,19}\b"
+# Inspect the final wire independently of the source span detectors. Treat
+# synthetic and unassigned numbers as sensitive too. Bound all separator runs.
+_PHONE = re.compile(
+    r"(?<!\w)(?:(?:\+|00)[ \t]{0,2}\d(?:[ .()\t-]{0,5}+\d){7,15}"
+    r"|(?:1[ .-]?)?(?:\(\d{3}\)|\d{3})[ .-]{0,3}\d{3}[ .-]{0,3}\d{4}"
+    r"|0\d{1,4}[ .-]?\d{3,4}[ .-]?\d{3,5}|\d{5}[ .-]\d{5}"
+    r"|(?:call|dial|contact)(?: +(?:me|us|on|at)){0,2}[ :]+\d{3}[ .-]?\d{4})"
+    r"(?=\W|$|x\d|ext\.?\d)", re.I,
+)
+_SSN = re.compile(r"(?<!\w)\d{3}[ .\t-]{0,3}\d{2}[ .\t-]{0,3}\d{4}(?!\w)")
+_LABELED_NUMBER = re.compile(
+    r"""(?ix)\b(?:pin|cvc2?|cvv2?|otp|account|acct|card|routing|sort[ _-]?code|
+        phone|tel(?:ephone)?|mobile|fax|ssn|social[ _-]?security|one[ _-]?time[ _-]?code|
+        (?:security|verification|authentication|recovery|2fa|mfa)[ _-]?code)
+        (?:[ _-]?(?:number|no|id))?\b\.?["']?\s*+
+        (?:[:=\#-]|is\b|was\b)?\s*+["']?\+?\(?\d(?:[ .()-]{0,4}+\d){2,18}\b"""
 )
 _CARD = re.compile(r"(?<!\d)(?:\d[ -]?){12,18}\d(?!\d)")
 _SECRET = re.compile(r"(?i)(?<![\w-])(?:sk-(?:proj-|or-v1-)?[\w-]{20,}|gh[pousr]_[a-z0-9]{20,}|xox[baprs]-[a-z0-9-]{20,}|AKIA[A-Z0-9]{16})(?![\w-])")
-_LABELED = re.compile(r"(?i)\b(?:api[ _-]?key|access[ _-]?token|refresh[ _-]?token|client[ _-]?secret|password|passwd|passphrase|authorization|secret[ _-]?key)\b[\"']?\s*(?:[:=]|\bis\b)\s*[\"']?(?:(?:bearer|basic)\s+)?+[^\s,;\]}\"']{4,}")
-_SECRET_KEY = re.compile(r"(?i)^(?:api[ _-]?key|access[ _-]?token|refresh[ _-]?token|client[ _-]?secret|password|passwd|passphrase|authorization|secret[ _-]?key)$")
+_CREDENTIAL = (
+    r"(?:api[ _-]?key|(?:access|auth|refresh)[ _-]?token|client[ _-]?secret|"
+    r"password|passwd|pwd|passphrase|passcode|authorization|iban|user[ _-]?name|secret[ _-]?key)"
+)
+_LABELED = re.compile(
+    rf"""\b{_CREDENTIAL}\b["']?\s*+(?:[:=]|\b(?:is|was)\b)\s*+["']?"""
+    r"""(?:(?:bearer|basic)\s+)?+[^\s,;\]}"']+""", re.I,
+)
+_SECRET_KEY = re.compile(
+    rf"{_CREDENTIAL}|otp|pin|cvv2?|cvc2?|ssn|social[ _-]?security[ _-]?number|"
+    r"(?:account|acct|card|routing|phone|mobile|telephone)[ _-]?(?:number|no)", re.I,
+)
 _ALIAS = re.compile(r"\[(?:EMAIL|PHONE|PERSON|NAME|ADDRESS|ID|SECRET|ACCOUNT|PRIVATE|PII|VALUE|DATE|AMOUNT)_[0-9]+_[0-9a-f]{8}\]")
 _ESCAPE = re.compile(r"\\u([0-9a-fA-F]{4})")
 # Common visual substitutions, after Unicode compatibility normalization.
@@ -28,8 +49,11 @@ _SYSTEM_INSTRUCTION = ("Answer the task in plain text. Preserve any <KAVACH_...>
 
 def _normalized(value):
     value = _ESCAPE.sub(lambda match: chr(int(match[1], 16)), value)
+    if value.isascii():
+        return value
     value = unicodedata.normalize("NFKC", value).translate(_CONFUSABLE)
-    return "".join(char for char in value if unicodedata.category(char) != "Cf")
+    return "".join("-" if unicodedata.category(char) == "Pd" else char
+                   for char in value if unicodedata.category(char) != "Cf")
 
 
 def _card(value):
@@ -64,7 +88,10 @@ def check_egress(content, private_terms=()):
             if isinstance(value, dict):
                 for key, item in value.items():
                     inspect(key, depth + 1)
-                    if _SECRET_KEY.fullmatch(_normalized(key)):
+                    field = _normalized(key).strip()
+                    if _SECRET_KEY.fullmatch(field):
+                        if field.casefold() == "authorization" and isinstance(item, str):
+                            item = re.sub(r"(?i)^(?:bearer|basic)[ \t]+", "", item)
                         if not (isinstance(item, str) and (TOKEN.fullmatch(item) or _ALIAS.fullmatch(item))):
                             _hold()
                     inspect(item, depth + 1)
@@ -72,7 +99,9 @@ def check_egress(content, private_terms=()):
                 for item in value:
                     inspect(item, depth + 1)
             elif type(value) is int:
-                if _card(str(value)):
+                digits = str(value)
+                if (_card(digits) or _PHONE.fullmatch(digits) or _SSN.fullmatch(digits)
+                        or any(term in digits for term in terms)):
                     _hold()
             elif isinstance(value, str):
                 normalized = _normalized(value)
@@ -82,9 +111,9 @@ def check_egress(content, private_terms=()):
                 # label consume the next word as though it were the credential.
                 visible = _ALIAS.sub(",", TOKEN.sub(",", normalized))
                 folded = visible.casefold()
-                if ("kavach_" in visible.casefold() or re.search(r"<\s*kavach\b", visible, re.I)
+                if ("kavach_" in folded or re.search(r"<\s*+kavach\b", visible, re.I)
                         or _EMAIL.search(visible) or _PHONE.search(visible) or _SSN.search(visible) or _card(visible)
-                        or _SECRET.search(visible) or _LABELED.search(visible) or _FINANCIAL.search(visible)
+                        or _SECRET.search(visible) or _LABELED.search(visible) or _LABELED_NUMBER.search(visible)
                         or any(term in folded for term in terms)):
                     _hold()
                 # Arguments and embedded JSON carry another layer of escaped strings.

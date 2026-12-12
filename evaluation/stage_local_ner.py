@@ -6,25 +6,27 @@ from pathlib import Path
 import tempfile
 from urllib.request import urlopen
 
-REVISION = "8e892123e8b7c2c0c2bd1dcb598b7d244c4e53aa"
-BASE = f"https://huggingface.co/Xenova/bert-base-NER/resolve/{REVISION}/"
-ASSETS = {
-    "model_quantized.onnx": ("onnx/model_quantized.onnx", "caaee70a5518ec7f9e46e5308fcc9263a8c227703a9ce46cf61c69a552349648", 110_000_000),
-    "tokenizer.json": ("tokenizer.json", "343989712a36cd8b253efeaf8baf6a08b9d2583f78e395e83832e8ee9f8d8ee1", 3_000_000),
-}
+from kavach_prerouter.local_ner import MODELS
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path)
+    parser.add_argument("--profile", choices=MODELS, default="standard")
     args = parser.parse_args()
+    model = MODELS[args.profile]
+    base = f"https://huggingface.co/{model.repository}/resolve/{model.revision}/"
+    assets = {
+        "model_quantized.onnx": (model.remote, model.weights, 200_000_000),
+        "tokenizer.json": ("tokenizer.json", model.tokenizer, 9_000_000),
+    }
     args.directory.mkdir(parents=True, exist_ok=True)
-    for name, (remote, expected, limit) in ASSETS.items():
+    for name, (remote, expected, limit) in assets.items():
         fd, temporary = tempfile.mkstemp(dir=args.directory, prefix=".ner-")
         try:
             digest = hashlib.sha256()
             size = 0
-            with os.fdopen(fd, "wb") as output, urlopen(BASE + remote, timeout=120) as source:
+            with os.fdopen(fd, "wb") as output, urlopen(base + remote, timeout=120) as source:
                 while chunk := source.read(1024 * 1024):
                     size += len(chunk)
                     if size > limit:

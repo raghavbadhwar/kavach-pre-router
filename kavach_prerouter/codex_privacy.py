@@ -7,7 +7,7 @@ from pathlib import Path
 import re
 import unicodedata
 
-from . import documents, structural_packs
+from . import contact_spans, credential_spans, documents, field_spans, structural_packs
 from .document_worker import validate_text
 from .errors import GatewayError
 from .json_input import strict_loads
@@ -91,6 +91,8 @@ _IDENTIFIER = re.compile(
     r"|(?<!\w)\+\d{1,3}(?:[ .-]?\d){7,13}(?!\w)"
     r"|(?<!\w)\d{13,19}(?!\w)"
     r"|\[[ \t]*[+-]?\d{1,2}\.\d{3,12}[ \t]*,[ \t]*[+-]?\d{1,3}\.\d{3,12}[ \t]*\]"
+    r"|(?<![\w.])(?:\d{1,3}\.){3}\d{1,3}(?!\w|\.\d)"
+    r"|(?<!\w)(?:[13LM][a-km-zA-HJ-NP-Z1-9]{25,34}|(?:bc1|ltc1)[a-z0-9]{25,87})(?!\w)"
     r"|(?<!\w)0x[0-9a-fA-F]{40}(?!\w)"
 )
 _LABELED_ID = re.compile(
@@ -104,19 +106,20 @@ _PASSWORD_VALUE = re.compile(
 )
 
 
+def _labeled_secrets(text):
+    yield from credential_spans.spans(text)
+    for pattern in (_LABELED_ID, _PASSWORD_VALUE, _CREDENTIAL):
+        for match in pattern.finditer(text):
+            yield match.span(match.lastgroup)
+
+
 def _credential_spans(text):
     secrets = set()
-    for pattern in (_LABELED_ID, _PASSWORD_VALUE):
-        for match in pattern.finditer(text):
-            secrets.add(match["value"])
-            if len(secrets) > 128:
-                raise GatewayError(422, "too_many_protected_spans")
-    for match in _CREDENTIAL.finditer(text):
-        secret = match[match.lastgroup]
-        if len(secret) < 4:
-            yield match.span(match.lastgroup)
+    for a, b in _labeled_secrets(text):
+        if b - a < 4:
+            yield a, b
         else:
-            secrets.add(secret)
+            secrets.add(text[a:b])
             if len(secrets) > 128:
                 raise GatewayError(422, "too_many_protected_spans")
     # A labeled secret may be repeated without its label.
@@ -234,6 +237,8 @@ def contextual_values(text):
 
 
 def _fact_spans(text):
+    yield from contact_spans.spans(text)
+    yield from field_spans.spans(text)
     for identifier in _IDENTIFIER.finditer(text):
         yield identifier.span()
     for date in DATE_VALUE.finditer(text):

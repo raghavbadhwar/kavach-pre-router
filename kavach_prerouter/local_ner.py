@@ -1,13 +1,35 @@
 """Opt-in, offline English entity detection using pinned local ONNX assets."""
 
+from dataclasses import dataclass
 import hashlib
 import re
 from pathlib import Path
 
 from .errors import GatewayError
 
-MODEL_SHA256 = "caaee70a5518ec7f9e46e5308fcc9263a8c227703a9ce46cf61c69a552349648"
-TOKENIZER_SHA256 = "343989712a36cd8b253efeaf8baf6a08b9d2583f78e395e83832e8ee9f8d8ee1"
+
+@dataclass(frozen=True)
+class Model:
+    repository: str
+    revision: str
+    weights: str
+    tokenizer: str
+    classes: int
+    first_private: int
+    remote: str = "onnx/model_quantized.onnx"
+
+
+MODELS = {
+    "standard": Model("Xenova/bert-base-NER", "8e892123e8b7c2c0c2bd1dcb598b7d244c4e53aa",
+                      "caaee70a5518ec7f9e46e5308fcc9263a8c227703a9ce46cf61c69a552349648",
+                      "343989712a36cd8b253efeaf8baf6a08b9d2583f78e395e83832e8ee9f8d8ee1", 9, 3),
+    "compact": Model("onnx-community/bert-small-pii-detection-ONNX", "6cb4e77c2b2c7f81e731b88cffa9b7a6fc675a4c",
+                     "40e94266f077c088d3dda3e12fe7be8faa1cae862c3e3fe84b799439c509095a",
+                     "d241a60d5e8f04cc1b2b3e9ef7a4921b27bf526d9f6050ab90f9267a1f9e5c66", 49, 1),
+    "gliner": Model("blinkwrite-ai/gliner-small-pii-onnx-int8", "0f079cbb338b2de74cda307fc10c93409daa1747",
+                    "2ac41b218b8a87aaf06222fe6431e04b7b2cccb1acc41d1009696ce455014ef7",
+                    "07d65756a669ff551b99568f8cf6e34a2937462816a15dd77d1c43ee78d2372c", 0, 0, "model.onnx"),
+}
 MAX_CHARS = 65536
 MAX_TOKENS = 8192
 _WINDOW = 510
@@ -44,11 +66,20 @@ def _verified(path, expected):
     return data
 
 
-def load_ner(directory):
+def identify(directory):
+    """Bind the policy to one allowed pair before loading either model."""
+    try:
+        digest = hashlib.sha256((Path(directory) / "tokenizer.json").read_bytes()).hexdigest()
+        return next(m for m in MODELS.values() if m.tokenizer == digest)
+    except (OSError, TypeError, StopIteration):
+        raise _hold() from None
+
+
+def load_ner(directory, profile=None):
     """Load verified assets; return callable producing Python character spans.
 
     No download, dynamic code or fallback occurs. Fail closed when inference cannot
-    process the complete input. Labels PER, ORG and LOC are treated as sensitive.
+    process the complete input. Each profile pins its model and tokenizer.
     """
     try:
         import numpy as np
@@ -58,8 +89,12 @@ def load_ner(directory):
         directory = Path(directory)
         model = directory / "model_quantized.onnx"
         tokenizer_path = directory / "tokenizer.json"
-        model_bytes = _verified(model, MODEL_SHA256)
-        tokenizer_bytes = _verified(tokenizer_path, TOKENIZER_SHA256)
+        profile = profile or identify(directory)
+        model_bytes = _verified(model, profile.weights)
+        tokenizer_bytes = _verified(tokenizer_path, profile.tokenizer)
+        if profile == MODELS["gliner"]:
+            from .gliner_ner import load
+            return load(model_bytes, tokenizer_bytes)
         tokenizer = Tokenizer.from_str(tokenizer_bytes.decode("utf-8"))
         tokenizer.no_truncation()
         tokenizer.no_padding()
@@ -93,13 +128,13 @@ def load_ner(directory):
                 feeds = {"input_ids": batch, "attention_mask": np.ones_like(batch),
                          "token_type_ids": np.zeros_like(batch)}
                 logits, = session.run(None, feeds)
-                if logits.shape != (1, end - start + 2, 9) or not np.isfinite(logits).all():
+                if logits.shape != (1, end - start + 2, profile.classes) or not np.isfinite(logits).all():
                     raise ValueError("invalid model output")
                 labels = np.argmax(logits[0, 1:-1], axis=-1)
                 current = None
                 for (a, b), label in zip(offsets[start:end], labels):
-                    # 3..8 represent B/I-PER, ORG and LOC. Ignore MISC.
-                    if 3 <= label <= 8:
+                    # Standard ignores MISC. Compact protects all non-O tags.
+                    if label >= profile.first_private:
                         if current is not None and label % 2 == 0 and a >= current[1]:
                             current = (current[0], b)
                         else:
