@@ -684,3 +684,40 @@ bash evaluation/disconnected.sh -m evaluation.compact_latency /tmp/v5/small --pa
 ```
 
 The evaluation-only update at `36c4ae96d2a7583e17e0f3a983143c8a5d60a10f` added the second public sample and credential-specific criteria. Its test passed with `.venv/bin/python -m pytest -q tests/test_v63_gate.py`. Next command from the unpacked source directory is `python -m evaluation.accuracy_sprint ../evidence`. Expected exit 1. Investigate contextual codes, passwords and partial cookie masking before another fresh evaluation.
+
+## 2026-12-12 UTC · V7 release candidate
+
+Compared V6.3 `31f3e7973f450f0aeb06db79edae29f4396860e1` with runtime `4de39ba5915437fa966759d3b28fcfa1cf966eeb`. The first V7 build `9f939166e70110a81964a184dc427dbbd9373303` passed 1,612 tests. Validation build `7557c4e2bf1613ca21b87474cf05b79a3d7fecfe` passed 1,662. The validation sample led to additional credential changes. Build `859c01879af100546a09f32b6859e06b67c7c8e5` passed 1,700 tests before the final review and echo fixes. The final sample stayed separate until the runtime was frozen. [V7 measurements, limits and decision](../privacy-core-v7.md).
+
+Final focused tests **346 passed**. Final clean checkout **1,701 passed** across three shards of 567, with zero failures or skips. The smoke checks, local demo, nine industry scenarios, 38 workbench tests, production build, type checking and paired demo passed. The workbench build used the first V7 archive. Its tracked files were identical on the final runtime, which was used for the paired demo. The local CPU model passed in isolation after a failed concurrent attempt. Two live fictional OpenRouter requests passed on the final runtime. The English coverage and credential checks failed on the independent sample. The owner retains production merge, deployment and site acceptance.
+
+The commands below used Python 3.12, Node 24 and the six asset paths from the [developer checks](../v7-checks.md). `KAVACH_LAB_PYTHON` identifies the Python environment on the evaluation host. Each public page contained 500 distinct English records. The baseline used the same latency harness copied into its temporary source archive.
+
+```sh
+export KAVACH_LAB_PYTHON=/workspace/kavach-pre-router/.venv/bin/python
+export KAVACH_TEST_COMPACT_DIR=/tmp/v5/small KAVACH_TEST_GLINER_DIR=/tmp/v5/gliner
+export KAVACH_TEST_NER_DIR=/tmp/kavach-ner KAVACH_NATIVE_LIB=/tmp/kavach-rust/libkavach_ascii.so
+export KAVACH_TEST_HAPROXY_ROOT=/tmp/v3-proxy/verified KAVACH_TEST_CODEX_EXECUTABLE=/opt/codex/bin/codex
+"$KAVACH_LAB_PYTHON" -m evaluation.check_v7 --smoke
+"$KAVACH_LAB_PYTHON" -m evaluation.check_v7
+"$KAVACH_LAB_PYTHON" evaluation/maskflow_smoke.py
+"$KAVACH_LAB_PYTHON" -m evaluation.demo
+KAVACH_ASSIST_NER_DIR=/tmp/v5/small "$KAVACH_LAB_PYTHON" -m evaluation.assist_replay
+"$KAVACH_LAB_PYTHON" -m evaluation.qualification.review_smoke --output /tmp/k7/release/review.json
+"$KAVACH_LAB_PYTHON" -m evaluation.qualification.routing --output /tmp/k7/release/routing.json
+(cd workbench && npm ci --offline && npm test && npm run typecheck && NEXT_TELEMETRY_DISABLED=1 npm run build)
+"$KAVACH_LAB_PYTHON" -m evaluation.demo --workbench /tmp/k7/next/workbench
+bash evaluation/disconnected.sh -m evaluation.independent_v52 --assets /tmp/v5/small
+bash evaluation/disconnected.sh -m evaluation.credential_challenge --assets /tmp/v5/small
+bash evaluation/disconnected.sh -m evaluation.credential_challenge --alternate --assets /tmp/v5/small
+bash evaluation/disconnected.sh -m evaluation.credential_challenge --v7 --assets /tmp/v5/small
+bash evaluation/disconnected.sh -m evaluation.changed_reply --assets /tmp/v5/small
+for page in /tmp/k7blind/{,fresh-}{ai,nv}.json /tmp/k7{confirm,lock}/{ai,nv}.json; do
+  bash evaluation/disconnected.sh -m evaluation.english_coverage "$page" --assets /tmp/v5/small
+done
+bash evaluation/disconnected.sh -m evaluation.compact_latency /tmp/v5/small --pairs 300
+bash evaluation/disconnected.sh -m evaluation.compact_latency /tmp/v5/small --pairs 100 --changed
+bash evaluation/disconnected.sh -m evaluation.compact_latency /tmp/v5/small --pairs 25 --cli
+```
+
+Next command from the extracted `kavach` directory is `python -m evaluation.accuracy_sprint --v7 ../evidence`. Expected exit 1 until all criteria pass. Keep the raw pages, approval credentials and model assets outside source control.

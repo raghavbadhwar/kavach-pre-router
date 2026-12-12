@@ -42,7 +42,10 @@ You can point the gateway at already staged local NER assets with
 dependencies when installation is enabled, verifies the local assets, stores
 their canonical path privately, and exports `KAVACH_ASSIST_NER_DIR` only for
 `kavach serve`. Re-running setup without the option preserves the stored path.
-Use `--no-install --ner-assets DIR` to update only the stored path.
+Use `--no-install --ner-assets DIR` to update the stored path and renew credentials without installing packages.
+For an external virtual environment, set `KAVACH_VENV` to its directory during setup.
+V7 remembers the resolved path in the private data directory so an MCP host can start
+without inheriting the shell setting. Run setup again if the environment moves.
 
 For online installation choose one [detector](local-ner.md). Use
 `--with-compact-ner` for a small English model or `--with-gliner` for higher

@@ -26,7 +26,7 @@ In a second terminal, try a fictional contact.
 
 The launcher issues separate 15-minute human and agent credentials. Renew local credentials with `./setup-kavach.sh --no-install`.
 
-### V6.3 Privacy Core
+### V7 Privacy Core
 
 For a new Codex installation with the optional compact English PII detector, run the following from the checkout.
 
@@ -151,9 +151,13 @@ Keep keys, tokens, vault contents and real documents out of chat and logs.
 
 ## Verification and release status
 
-[V6.3 evaluation](docs/privacy-core-v6.3.md) · On the final 1,000 English records, compact full-span coverage rose from 95.02% to 95.89% on NVIDIA and from 89.16% to 89.22% on AI4Privacy. **Both remain below 99%.** The local procurement replay now preserves the amounts needed for arithmetic.
+[V7 evaluation](docs/privacy-core-v7.md) · A fresh text CLI call took **65 ms** at the median, down from 708 ms with V6.3. This measures a running compact gateway and a synthetic loopback provider. Cloud inference adds separate latency.
 
-**Review sensitive requests locally before cloud dispatch.** Both synthetic credential suites passed after fixes, but the public samples still exposed parts or all of passwords, PINs, cookies and card verification codes. The [outbound check](docs/assistant.md#handling-a-cloud-privacy-hold) missed most incomplete records. [Previous evaluation](docs/privacy-core-v6.2.md) · [Local model guide](docs/local-ner.md)
+On the final 1,000 English documents, V7 fully masked **93.10%** of scored spans, up from 91.87%. It restored 974/974 unchanged replies exactly for authorized users and held 26 documents. The separate changed-reply check passed 20 human cases and 20 agent cases.
+
+**Keep sensitive requests under local review.** 10 of 173 annotated credentials were still partly or fully visible. The [outbound check](docs/assistant.md#handling-a-cloud-privacy-hold) caught only 4 of 230 incompletely masked documents. Inspect the proposed request before approval. Resubmit any pending free-form cloud reviews after upgrading.
+
+For a quick development check, run `.venv/bin/python -m evaluation.check_v7 --smoke`. [Full parallel checks](docs/v7-checks.md) · [V6.3 results](docs/privacy-core-v6.3.md) · [Local model guide](docs/local-ner.md)
 
 For the paired File #8,412 demo, build the workbench with Node.js 24 and run the bundled replay from the repository root. It verifies the ₹94.2 crore allowed bid, ₹17.8 crore excess, source citations, and ordered approvals. [Fixture and historical verification](evaluation/verification.md)
 
