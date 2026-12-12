@@ -317,7 +317,13 @@ def test_new_masking_rules_invalidate_pending_cloud_approval(tmp_path, monkeypat
         held = api.post(SUBMIT, headers=owner, json={"model": MODEL, "prompt": PROMPT})
         path, approval, _ = prepare(api, reviewer, held)
         api.post(path + "/approve", headers=reviewer, json=approval).raise_for_status()
-        monkeypatch.setattr(assist, "_REVIEW_MASKING_VERSION", assist._REVIEW_MASKING_VERSION + 1)
+        original = assist._REVIEW_MASKING_VERSION
+        monkeypatch.setattr(assist, "_REVIEW_MASKING_VERSION", original + 1)
         result = api.post(path + "/assist-dispatch", headers=owner, json=approval)
         assert result.status_code == 409 and result.json()["error"]["code"] == "review_policy_stale"
         assert not captures
+        # Only the original rules can consume this approval. The stale
+        # attempt must not spend its nonce or change the approved state.
+        monkeypatch.setattr(assist, "_REVIEW_MASKING_VERSION", original)
+        api.post(path + "/assist-dispatch", headers=owner, json=approval).raise_for_status()
+        assert len(captures) == 1

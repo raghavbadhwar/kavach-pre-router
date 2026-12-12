@@ -81,3 +81,18 @@ def test_expiry_during_inference_cannot_leak_to_response_or_memory():
     assert result == {"answer": token, "kavach_verification": {"state": "masked_unavailable"}}
     with pytest.raises(GatewayError, match="unapproved_reply_placeholder"):
         check_reply(HUMAN, "r1", "", token, vault, ner=detector)
+
+
+def test_echo_intersections_repeat_and_cross_token_edges():
+    vault = FakeVault()
+    token = mask_prompt(HUMAN, "r1", SECRET, [], vault)
+    text = f"x{token}y / " * 128
+
+    @_local
+    def detector(value):
+        width = len(SECRET) + 5
+        return [(n, n + width - 3) for n in range(0, len(value), width)]
+
+    result, masked = check_reply(HUMAN, "r1", text, text, vault, ner=detector, include_masked=True)
+    assert masked == f"[REDACTED]{token}[REDACTED] / " * 128
+    assert result["answer"] == masked.replace(token, SECRET)

@@ -313,7 +313,8 @@ class ReviewQueue:
         audit_event("review", "approved", route=record["operation"]["path"])
         return self._view(identifier, record)
 
-    def consume(self, scope, identifier, version, sha256, policy_version, destination, allowed_models):
+    def consume(self, scope, identifier, version, sha256, policy_version, destination, allowed_models,
+                validate_operation=None):
         require_capability(scope, "submit")
         owner = self._owner(scope)
         with self.connect() as db:
@@ -333,6 +334,8 @@ class ReviewQueue:
             operation = record["operation"]
             if operation["path"] != "/v1/files" and operation.get("model") not in allowed_models:
                 raise GatewayError(409, "review_model_retired")
+            if validate_operation is not None:
+                validate_operation(operation)
             reserve_review_dispatch(
                 scope, identifier, version, reviewer_jti=approved["jti"], reviewer_exp=approved["exp"],
             )

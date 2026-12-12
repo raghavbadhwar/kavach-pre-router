@@ -295,11 +295,13 @@ class Assistant:
         return queue.hold(scope, operation=operation, source={"text": text},
                           destination=self.cloud.destination, policy_version=version)
 
-    def _review_payload(self, operation):
+    def _check_review(self, operation):
         if (operation.get("masking_version") != _REVIEW_MASKING_VERSION
                 or operation["path"] != REVIEWS or operation["policy"] != self.policy.digest
                 or operation["model"] != self.cloud.model):
             raise GatewayError(409, "review_policy_stale")
+
+    def _review_payload(self, operation):
         return {"model": self.cloud.model, "messages": [
             {"role": "system", "content": PROMPT_INSTRUCTIONS},
             {"role": "user", "content": operation["masked_prompt"]},
@@ -307,6 +309,7 @@ class Assistant:
 
     def proposal(self, scope, operation):
         self.policy.require_review_route(scope, "review")
+        self._check_review(operation)
         payload = self._review_payload(operation)
         if self.policy.semantic_aliases:
             payload, _ = substitutions.encode(payload, scope, operation["task_id"], self.vault)
@@ -322,7 +325,7 @@ class Assistant:
         await self.offload(self.policy.require_review_route, scope)
         operation, _, wire = await self.offload(
             queue.consume, scope, identifier, approval["version"], approval["sha256"],
-            version, self.cloud.destination, {self.cloud.model},
+            version, self.cloud.destination, {self.cloud.model}, self._check_review,
         )
         payload = self._review_payload(operation)
         release = operation["task_id"]

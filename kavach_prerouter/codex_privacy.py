@@ -444,12 +444,22 @@ def check_reply(scope, release_id, sent_prompt, text, vault, *, private_terms=()
         source = parts
         plan = None
     checked = {}
-    cursor = 0
+    first = stop = cursor = 0
     for index in range(0, len(parts), 2):
         part = parts[index]
         end = cursor + len(part)
+        candidates = entities
+        if plan is not None:
+            # A TextPlan has sorted, disjoint ranges. Move both endpoints
+            # forward once, including any span crossing a placeholder.
+            while first < len(entities) and entities[first][1] <= cursor:
+                first += 1
+            stop = max(first, stop)
+            while stop < len(entities) and entities[stop][0] < end:
+                stop += 1
+            candidates = entities[first:stop]
         ranges = tuple((max(0, a - cursor), min(len(part), b - cursor))
-                       for a, b in entities if a < end and b > cursor)
+                       for a, b in candidates if a < end and b > cursor)
         cursor = end + (len(source[index+1]) if index+1 < len(parts) else 0)
         if not part:
             continue
