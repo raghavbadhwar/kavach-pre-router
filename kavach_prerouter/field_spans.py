@@ -10,14 +10,18 @@ from .structural_packs import protected_field
 _FIELDS = {
     "address": "address|home address|postal address|residential address|mailing address|billing address|"
                "shipping address|street address|private address|address line 1|address line 2",
+    "profile": "blood type|blood group|gender|gender identity|sexual orientation|religion|religious belief|"
+               "race ethnicity|ethnicity|political affiliation|occupation|employment status|education level",
     "name": "name|first name|middle name|last name|full name|given name|family name|surname|legal name|"
             "personal name|contact name|person name|recipient name|cardholder name|private alias|"
             "confidential alias|internal alias|private codename|confidential codename|internal codename|private code name",
     "id": "vin|vehicle identification number|internal id|internal identifier|staff id|customer id|client id|student id|person id|"
           "subscriber id|policy number|passport number|passport no|national id|license number|"
-          "driver license number|social security number|ssn|date of birth|dob|postal code|zip code",
+          "driver license number|social security number|ssn|date of birth|dob|postal code|zip code|"
+          "vat id|vat number|tax id|tax number|license plate|device identifier|biometric identifier|"
+          "health plan beneficiary number|certificate license number|vehicle identifier",
     "credential": "username|user name|user id|login id|password|passphrase|access key|api key|"
-                  "secret key|access token|refresh token|client secret|pin|otp|passcode|cvv|cvc",
+                  "secret key|access token|refresh token|client secret|pin|otp|passcode|cvv|cvc|recovery code|backup code|cookie|http cookie|set cookie",
 }
 _KINDS = {name: kind for kind, names in _FIELDS.items() for name in names.split("|")}
 # Match complete labels, never the "name" suffix of "file name".

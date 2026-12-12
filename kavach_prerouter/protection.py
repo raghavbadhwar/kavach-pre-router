@@ -69,6 +69,13 @@ class TextPlan:
         return "".join(parts)
 
 
+# The final letter of an already protected ID can look like an initial
+# before a short operational instruction in the following sentence.
+_ID_ACTION = re.compile(
+    r"[A-Z]\. (?:Ship|Send|Deliver|Report|Dispatch|Review|Order)(?= (?:today|tomorrow|ready|pending|now)\b)"
+)
+
+
 def analyze_text(text: str, *, protected=(), structural=False, people=None, extra_spans=(),
                  field_label=None) -> TextPlan:
     if TOKEN_PREFIX in text:
@@ -78,10 +85,13 @@ def analyze_text(text: str, *, protected=(), structural=False, people=None, extr
         if structural else ()
     )
     ranges, names = list(extra_spans), set()
+    id_ends = {b for a, b in ranges if 4 <= b - a <= 64 and any(c.isdigit() for c in text[a:b])}
     for span in detect_patterns_only(text):
         bounds = (span.start, span.end)
         if span.entity_type == "PERSON_NAME":
             names.add(bounds)
+            if span.start + 1 in id_ends and (action := _ID_ACTION.match(text, span.start)) and action.span() == bounds:
+                continue
             if bounds in public or bounds == field_label:
                 continue
         ranges.append(bounds)

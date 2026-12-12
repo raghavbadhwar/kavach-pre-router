@@ -2,14 +2,16 @@
 
 import re
 
+from .errors import GatewayError
+
 # Preserve separators in the value. Masking separate groups can expose the
 # length and leave the last group visible when a detector stops at a space.
 _CODE = (r"(?:pin|otp|cvv2?|cvc2?|passcode|one[ _-]?time[ _-]?(?:code|password|pin)|"
-         r"(?:security|verification|authentication|confirmation|recovery|2fa|mfa)[ _-]?code)")
+         r"(?:security|verification|authentication|confirmation|recovery|backup|2fa|mfa)[ _-]?code)")
 _ACCOUNT = (r"(?:(?:account|acct|a/c|card|routing|aba|iban)"
             r"(?:[ _-]?(?:number|no|id|code))?|sort[ _-]?code)")
 _LOGIN = (r"(?:user[ _-]?(?:name|id)|login[ _-]?(?:name|id)|screen[ _-]?name|"
-          r"handle|password|passwd|passphrase|pwd|access[ _-]?key)")
+          r"handle|password|passwd|passphrase|pwd|access[ _-]?key|api[ _-]?key|client[ _-]?secret|access[ _-]?token)")
 _GAP = r"""["']?[ \t]*(?:(?:is|was|equals|ending in)\b[ \t]*)?(?:[:=#–—-][ \t]*)?["'\x60]?"""
 _DIGITS = r"\d(?:[ \t-]?\d){2,18}(?!\w)"
 _NUMBER = re.compile(rf"\b(?:{_CODE}|{_ACCOUNT})\b\.?{_GAP}(?P<value>{_DIGITS})", re.I)
@@ -47,9 +49,34 @@ _SWIFT = re.compile(
 )
 
 
+# Require a digit for prose identifiers. This keeps instructions like
+# "review the license number format" out of the vault.
+_IDENTIFIER = re.compile(
+    rf"\b(?:{_CODE}|(?:vat|tax|employee|customer|patient|client|member|device|biometric|vehicle)"
+    r"[ _-]?(?:id(?:entifier)?|number)|(?:certificate[ _-]?)?licen[cs]e[ _-]?(?:number|plate)|"
+    r"health plan(?: beneficiary)? number|medical record number|mrn)\b"
+    r"(?:[ \t]+for[ \t]+[^:=;,.\r\n]{1,64}?(?=[ \t]*(?:[:=]|is\b)))?"
+    r"""[*"']{0,2}[ \t]*+(?:(?:is|was|of)\b|[:=,#|])?[ \t]*+[*"'`]{0,2}[ \t]*+"""
+    r"(?P<value>(?=[\w-]{0,95}\d)[\w]+(?:-[\w]+)*)(?![\w-])", re.I,
+)
+# Preserve a complete header as one reversible value. Otherwise the reply
+# parser can misread the scheme left before a placeholder as a new password.
+_AUTH = re.compile(r"\bauthorization[ \t]*[:=][ \t]*(?P<value>(?:bearer|basic)[ \t]+[^\s,;\"'\]}]+)", re.I)
+_COOKIE = re.compile(
+    r"\b(?:http[ _-]?|set-)?cookie\b[*]{0,2}[ \t]*+(?:[:=]|is\b)?[*]{0,2}[ \t]*+"
+    r'(?P<value>[\w.-]+=(?:"[^"\r\n]*"|[^\s;|\x60]+)'
+    r'(?:;[ \t]*+(?:expires=[^;\r\n]{1,48}?GMT|[\w.-]+=(?:"[^"\r\n]*"|[^\s;|\x60]+)'
+    r'|secure\b|httponly\b|partitioned\b))*)', re.I,
+)
+
+
 def spans(text):
     """Yield source offsets. The caller handles duplicates and bounded repeats."""
-    for pattern in (_NUMBER, _REVERSE, _VERIFY, _HANDLE, _BANK_CODE, _SWIFT):
+    for match in _COOKIE.finditer(text):
+        if len(match["value"]) > 512:
+            raise GatewayError(422, "unverified_protected_value")
+        yield match.span("value")
+    for pattern in (_NUMBER, _REVERSE, _VERIFY, _HANDLE, _BANK_CODE, _SWIFT, _IDENTIFIER, _AUTH):
         for match in pattern.finditer(text):
             yield match.span("value")
     for match in _ASSIGNED.finditer(text):

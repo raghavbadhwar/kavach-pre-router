@@ -293,3 +293,17 @@ def test_approval_cannot_override_a_decider_hold(tmp_path, monkeypatch):
         assert api.post(path + "/assist-dispatch", headers=owner, json=approval).status_code == 409
         assert len(decisions) == 1 and "contact@" not in json.dumps(decisions)
         assert not captures
+
+
+@pytest.mark.parametrize("index,status", [(0, 200), (1, 502), (False, 502), ("0", 502), (None, 502)])
+def test_single_provider_tool_index(tmp_path, monkeypatch, index, status):
+    with connected(tmp_path, monkeypatch) as (api, auth, _, replies, _):
+        payload = {"model": MODEL, "tools": [TOOL], "messages": [user("Lookup Blue Elm")]}
+        call = {"type": "function", "index": index, "id": "provider_42", "function": {
+            "name": "lookup", "arguments": json.dumps({"value": "fixture@example.invalid"})}}
+        replies.append({"role": "assistant", "content": None, "tool_calls": [call]})
+        result = api.post(CHAT, headers=auth(), json=payload)
+        assert result.status_code == status
+        assert "provider_42" not in result.text and "fixture@example" not in result.text
+        if status == 200:
+            assert "index" not in result.json()["choices"][0]["message"]["tool_calls"][0]

@@ -182,7 +182,14 @@ def _answer(scope, path, release, outbound, names, reply, vault, policy, ner, al
             value = substitutions.decode(value, aliases)
             return check_reply(scope, release, sent, value, vault, private_terms=policy.private_terms, ner=ner)["answer"]
 
-        call = _tool_call(calls[0], names, checked_argument)
+        # Some OpenRouter routes include the stream index in a complete
+        # response. Only one call is permitted, so only integer zero is valid.
+        upstream = calls[0]
+        if isinstance(upstream, dict) and "index" in upstream:
+            if type(upstream["index"]) is not int or upstream["index"] != 0:
+                _invalid()
+            upstream = {k: v for k, v in upstream.items() if k != "index"}
+        call = _tool_call(upstream, names, checked_argument)
         call["id"] = "call_" + os.urandom(12).hex()
         result = {"role": "assistant", "content": None, "tool_calls": [call]}
         verification = {"state": "masked"}

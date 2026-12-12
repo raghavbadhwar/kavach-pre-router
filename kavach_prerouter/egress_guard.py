@@ -36,8 +36,13 @@ _LABELED = re.compile(
     rf"""\b{_CREDENTIAL}\b["']?\s*+(?:[:=]|\b(?:is|was)\b)\s*+["']?"""
     r"""(?:(?:bearer|basic)\s+)?+[^\s,;\]}"']+""", re.I,
 )
+_RESIDUAL = re.compile(
+    r"\b(?:(?:http[ _-]?|set-)?cookie\b\s*+(?:[:=]|is\b)?\s*+[\w.-]+=|"
+    r"(?:pin|otp|(?:backup|recovery|verification)[ _-]?code|vat[ _-]?(?:id|number))\b"
+    r"(?:[ \t]+for[ \t]+[^:=;,\.\r\n]{1,64}?)?\s*+[:=]\s*+[\"']?(?=[\w-]{0,95}\d)[\w-]+)", re.I,
+)
 _SECRET_KEY = re.compile(
-    rf"{_CREDENTIAL}|otp|pin|cvv2?|cvc2?|ssn|social[ _-]?security[ _-]?number|"
+    rf"{_CREDENTIAL}|(?:http[ _-]?|set-)?cookie|(?:recovery|backup)[ _-]?code|otp|pin|cvv2?|cvc2?|ssn|social[ _-]?security[ _-]?number|"
     r"(?:account|acct|card|routing|phone|mobile|telephone)[ _-]?(?:number|no)", re.I,
 )
 _ALIAS = re.compile(r"\[(?:EMAIL|PHONE|PERSON|NAME|ADDRESS|ID|SECRET|ACCOUNT|PRIVATE|PII|VALUE|DATE|AMOUNT)_[0-9]+_[0-9a-f]{8}\]")
@@ -114,7 +119,7 @@ def check_egress(content, private_terms=()):
                 folded = visible.casefold()
                 if ("kavach_" in folded or re.search(r"<\s*+kavach\b", visible, re.I)
                         or _EMAIL.search(visible) or _PHONE.search(visible) or _SSN.search(visible) or _card(visible)
-                        or _SECRET.search(visible) or _LABELED.search(visible) or _LABELED_NUMBER.search(visible)
+                        or _RESIDUAL.search(visible) or _SECRET.search(visible) or _LABELED.search(visible) or _LABELED_NUMBER.search(visible)
                         or any(term in folded for term in terms)):
                     _hold()
                 # Arguments and embedded JSON carry another layer of escaped strings.

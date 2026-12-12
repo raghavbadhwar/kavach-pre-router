@@ -1,5 +1,6 @@
 """Bounded English phone and Social Security number surfaces in source offsets."""
 
+from ipaddress import IPv6Address
 import re
 
 # Accept synthetic and invalid allocations too. Masking must not depend on whether
@@ -42,8 +43,30 @@ _PROFILE = re.compile(
 )
 
 
+_IPV6 = re.compile(r"(?<![\w:])(?:[a-f0-9]{0,4}:){2,8}[a-f0-9:.]{0,19}(?![\w:])", re.I)
+_COORDINATES = re.compile(
+    r"(?<![\w.])[+-]?\d{1,2}\.\d{3,12}(?:[ \t]*[NS])?[ \t]*,[ \t]*"
+    r"[+-]?\d{1,3}\.\d{3,12}(?:[ \t]*[EW])?(?!\w)", re.I,
+)
+_BLOOD = re.compile(
+    r"\bblood[ _-]?(?:group|type)\b[ \t]*(?:of\b|is\b|[:=])?[ \t]*"
+    r"(?P<value>(?:AB|[ABO])[ \t]*(?:positive|negative|[+−-]))(?!\w)", re.I,
+)
+
+
 def spans(text):
     """Yield half-open ranges for the gateway's shared overlap merger."""
+    for match in _IPV6.finditer(text):
+        address = match[0].rstrip(".")
+        try:
+            IPv6Address(address)
+        except ValueError:
+            continue
+        yield match.start(), match.start() + len(address)
+    for match in _COORDINATES.finditer(text):
+        yield match.span()
+    for match in _BLOOD.finditer(text):
+        yield match.span("value")
     for match in _PROFILE.finditer(text):
         yield match.span(match.lastgroup)
     for pattern in (_PHONE, _SSN):
