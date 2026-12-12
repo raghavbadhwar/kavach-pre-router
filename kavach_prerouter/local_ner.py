@@ -105,6 +105,12 @@ def load_ner(directory, profile=None):
         if profile == MODELS["gliner"]:
             from .gliner_ner import load
             return load(model_bytes, tokenizer_bytes)
+        if profile == MODELS["compact"]:
+            from . import attribute_spans, context_detector, financial_spans, identifier_model
+
+            data = _verified(Path(__file__).with_name("context.bin"),
+                             "4ebc0bc51d2d1d70f41404fe9148296432769ff8929454041e11cb10e551da8e")
+            weights = memoryview(np.frombuffer(data, dtype="<i2").astype("=i2", copy=False))
         tokenizer = Tokenizer.from_str(tokenizer_bytes.decode("utf-8"))
         tokenizer.no_truncation()
         tokenizer.no_padding()
@@ -159,8 +165,10 @@ def load_ner(directory, profile=None):
                 if end == len(ids):
                     break
             if profile == MODELS["compact"]:
-                from .identifier_model import spans
-                found.extend(spans(text))
+                found.extend(identifier_model.spans(text))
+                found.extend(financial_spans.spans(text))
+                found.extend(attribute_spans.spans(text))
+                found.extend(context_detector.spans(text, weights))
             return _scheduled_counts(text, _complete_spans(text, found))
         except Exception:
             raise _hold() from None
