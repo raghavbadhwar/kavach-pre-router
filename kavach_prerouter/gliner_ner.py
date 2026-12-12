@@ -2,10 +2,9 @@
 
 from bisect import bisect_right
 import math
-import os
 import re
 
-from .local_ner import MAX_CHARS, MAX_TOKENS, _hold, _scheduled_counts
+from .local_ner import MAX_CHARS, MAX_TOKENS, _hold, _intra_threads, _scheduled_counts
 
 _LABELS = (
     "phone number", "email address", "credit card number", "address", "social security number",
@@ -33,15 +32,6 @@ def _windows(offsets, budget):
         yield start, end
         start = end - _WIDTH + 1
     raise ValueError("input exceeds model window limits")
-
-
-def _intra_threads():
-    # A second CPU speeds up matrix products. Keep single-CPU deployments
-    # and platforms without affinity information on the original settings.
-    try:
-        return 2 if len(os.sched_getaffinity(0)) >= 2 else 1
-    except (AttributeError, OSError):
-        return 1
 
 
 def load(model_bytes, tokenizer_bytes):

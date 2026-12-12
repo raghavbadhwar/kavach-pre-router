@@ -32,8 +32,8 @@ _SSN = re.compile(rf"(?<!\w)\d{{3}}{_GAP}\d{{2}}{_GAP}\d{{4}}(?!\w)")
 # Require a field cue. Bare five-digit references and color words are common
 # in ordinary instructions and are insufficient evidence on their own.
 _PROFILE = re.compile(
-    r"\b(?:zip(?:[ -]?code)?|postal[ -]?code)\b[ \t]*(?:is\b|of\b|[:=#])?[ \t]*"
-    r"(?P<postal>[0-9]{5}(?:-[0-9]{4})?|[A-Z]\d[A-Z][ -]?\d[A-Z]\d)(?!\w)"
+    r"\b(?:zip(?:[ -]?code)?|postal[ -]?code|post[ -]?code)\b\*{0,2}[ \t]*+(?:is\b|of\b|[:=#])?\*{0,2}[ \t]*+"
+    r"(?P<postal>[0-9]{5}(?:-[0-9]{4})?|[A-Z]\d[A-Z][ -]?\d[A-Z]\d|[A-Z]{1,2}\d[\dA-Z]? ?\d[A-Z]{2})(?!\w)"
     r"|\b(?:eye colou?r|colou?r of (?:my|your|their|his|her) eyes)\b[ \t]*(?:is\b|[:=])?[ \t]*"
     r"(?P<eyes>(?:(?:light|dark)[ -])?(?:brown|blue|hazel|green|gr[ae]y|amber|black|violet))\b"
     r"|\b(?:height|stature)\b[ \t]*(?:is\b|of\b|[:=])?[ \t]*"
@@ -44,12 +44,18 @@ _PROFILE = re.compile(
 
 
 _IPV6 = re.compile(r"(?<![\w:])(?:[a-f0-9]{0,4}:){2,8}[a-f0-9:.]{0,19}(?![\w:])", re.I)
+_TRANSFER_URL = re.compile(r"""\b(?:s?ftp|ftps)://[^\s<>"'`]+""", re.I)
 _COORDINATES = re.compile(
     r"(?<![\w.])[+-]?\d{1,2}\.\d{3,12}(?:[ \t]*[NS])?[ \t]*,[ \t]*"
-    r"[+-]?\d{1,3}\.\d{3,12}(?:[ \t]*[EW])?(?!\w)", re.I,
+    r"[+-]?\d{1,3}\.\d{3,12}(?:[ \t]*[EW])?(?!\w)"
+    r"|\blatitude:[ \t]*[+-]?\d{1,2}\.\d{2,12},[ \t]*longitude:[ \t]*[+-]?\d{1,3}\.\d{2,12}(?!\w)"
+    r"|\[[ \t]*[+-]?\d{1,2}\.\d{2,12},[ \t]*[+-]?\d{1,3}\.\d{2,12}[ \t]*\]", re.I,
+)
+_GPS = re.compile(
+    r"\b(?:coordinates?|gps)[ :\t]+(?P<point>[+-]?\d{1,2}\.\d{3,12}[ \t]+[+-]?\d{1,3}\.\d{3,12})(?!\w)", re.I,
 )
 _BLOOD = re.compile(
-    r"\bblood[ _-]?(?:group|type)\b[ \t]*(?:of\b|is\b|[:=])?[ \t]*"
+    r"\bblood[ _-]?(?:group|type)\b[ \t]*+(?:of\b|is\b|[:=,])?[ \t]*+(?:such as )?"
     r"(?P<value>(?:AB|[ABO])[ \t]*(?:positive|negative|[+−-]))(?!\w)", re.I,
 )
 
@@ -63,8 +69,15 @@ def spans(text):
         except ValueError:
             continue
         yield match.start(), match.start() + len(address)
-    for match in _COORDINATES.finditer(text):
+    for match in _TRANSFER_URL.finditer(text):
         yield match.span()
+    for match in _GPS.finditer(text):
+        yield match.span("point")
+    for match in _COORDINATES.finditer(text):
+        a, b = match.span()
+        if a and text[a - 1] == "(" and text[b:b + 1] == ")":
+            a, b = a - 1, b + 1
+        yield a, b
     for match in _BLOOD.finditer(text):
         yield match.span("value")
     for match in _PROFILE.finditer(text):

@@ -11,6 +11,7 @@ from kavach_prerouter.assist import _prepare, MODEL
 from kavach_prerouter.assist_policy import AssistPolicy
 from kavach_prerouter.codex_privacy import check_reply
 from kavach_prerouter.errors import GatewayError
+from kavach_prerouter.egress_guard import check_egress
 from kavach_prerouter.local_ner import load_ner
 from kavach_prerouter.protocol import CHAT
 from kavach_prerouter.revocations import Revocations
@@ -61,6 +62,13 @@ def score(rows, scope, vault, policy, ner):
             totals[result] += 1
             full_row &= result == "full"
             labels.setdefault(item['label'], Counter())[result] += 1
+        # Shadow only. These checks never exclude rows from the masking metrics.
+        try:
+            check_egress(json.dumps(payload, ensure_ascii=False).encode(), effective.private_terms)
+        except GatewayError as error:
+            if error.code != "egress_privacy_hold":
+                raise
+            totals["guard_hold_full" if full_row else "guard_hold_incomplete"] += 1
         totals['fully_covered_rows'] += int(full_row)
         totals['other_chars'] += len(text) - len(protected)
         totals['other_chars_hidden'] += len(vault.hidden - protected)

@@ -27,6 +27,8 @@ def candidates(text):
 
 def spans(text):
     from ._identifier_weights import TREE
+    from . import profile_spans
+    yield from profile_spans.spans(text)
     for bounds, features in candidates(text):
         node = 0
         while node >= 0:

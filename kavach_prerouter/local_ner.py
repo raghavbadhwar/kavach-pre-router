@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 import hashlib
+import os
 import re
 from pathlib import Path
 
@@ -75,6 +76,15 @@ def identify(directory):
         raise _hold() from None
 
 
+def _intra_threads():
+    # A second CPU speeds up matrix products. Keep single-CPU deployments
+    # and platforms without affinity information on the original settings.
+    try:
+        return 2 if len(os.sched_getaffinity(0)) >= 2 else 1
+    except (AttributeError, OSError):
+        return 1
+
+
 def load_ner(directory, profile=None):
     """Load verified assets; return callable producing Python character spans.
 
@@ -103,7 +113,7 @@ def load_ner(directory, profile=None):
         if (cls, sep) != (101, 102):
             raise ValueError("invalid tokenizer")
         options = ort.SessionOptions()
-        options.intra_op_num_threads = 1
+        options.intra_op_num_threads = _intra_threads() if profile == MODELS["compact"] else 1
         options.inter_op_num_threads = 1
         session = ort.InferenceSession(model_bytes, sess_options=options, providers=["CPUExecutionProvider"])
         if {item.name for item in session.get_inputs()} != {"input_ids", "attention_mask", "token_type_ids"}:

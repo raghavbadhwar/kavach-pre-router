@@ -29,8 +29,9 @@ _LABELED_NUMBER = re.compile(
 _CARD = re.compile(r"(?<!\d)(?:\d[ -]?){12,18}\d(?!\d)")
 _SECRET = re.compile(r"(?i)(?<![\w-])(?:sk-(?:proj-|or-v1-)?[\w-]{20,}|gh[pousr]_[a-z0-9]{20,}|xox[baprs]-[a-z0-9-]{20,}|AKIA[A-Z0-9]{16})(?![\w-])")
 _CREDENTIAL = (
-    r"(?:api[ _-]?key|(?:access|auth|refresh)[ _-]?token|client[ _-]?secret|"
-    r"password|passwd|pwd|passphrase|passcode|authorization|iban|user[ _-]?name|secret[ _-]?key)"
+    r"(?:(?:access|auth|refresh|service|session|security|personal[ _-]?access)[ _-]?token|"
+    r"(?:api|private|secret)[ _-]?key|client[ _-]?secret|"
+    r"password|passwd|pwd|passphrase|passcode|authorization|iban|user[ _-]?name)"
 )
 _LABELED = re.compile(
     rf"""\b{_CREDENTIAL}\b["']?\s*+(?:[:=]|\b(?:is|was)\b)\s*+["']?"""
@@ -41,11 +42,27 @@ _RESIDUAL = re.compile(
     r"(?:pin|otp|(?:backup|recovery|verification)[ _-]?code|vat[ _-]?(?:id|number))\b"
     r"(?:[ \t]+for[ \t]+[^:=;,\.\r\n]{1,64}?)?\s*+[:=]\s*+[\"']?(?=[\w-]{0,95}\d)[\w-]+)", re.I,
 )
+# Independent of local model confidence. A label plus a digit-bearing
+# candidate warrants a hold even when the identifier format is unknown.
+_PRIVATE_ID = (
+    r"(?:(?:patient|employee|customer|member|device|biometric|passport|tax|national|policy)"
+    r"[ _-]?(?:id(?:entifier)?|number|no)|mrn|medical[ _-]?record[ _-]?(?:id|number)|"
+    r"health[ _-]?plan[ _-]?(?:beneficiary[ _-]?)?number|licen[cs]e[ _-]?(?:plate|number))"
+)
+_UNCERTAIN = re.compile(
+    rf"""\b(?:{_PRIVATE_ID}|{_CREDENTIAL}|bearer)\b["'*`.]{{0,3}}\s*+"""
+    r"""(?:(?:is|was|of)\b|[:=#|])?\s*+["'*`]{0,3}\s*+(?=[\w./+-]{0,95}\d)[\w./+-]{3,}"""
+    r"|-----BEGIN (?:[A-Z0-9]+ )?PRIVATE KEY-----", re.I,
+)
 _SECRET_KEY = re.compile(
-    rf"{_CREDENTIAL}|(?:http[ _-]?|set-)?cookie|(?:recovery|backup)[ _-]?code|otp|pin|cvv2?|cvc2?|ssn|social[ _-]?security[ _-]?number|"
+    rf"{_PRIVATE_ID}|{_CREDENTIAL}|(?:http[ _-]?|set-)?cookie|"
+    r"(?:recovery|backup)[ _-]?code|otp|pin|cvv2?|cvc2?|ssn|social[ _-]?security[ _-]?number|"
     r"(?:account|acct|card|routing|phone|mobile|telephone)[ _-]?(?:number|no)", re.I,
 )
 _ALIAS = re.compile(r"\[(?:EMAIL|PHONE|PERSON|NAME|ADDRESS|ID|SECRET|ACCOUNT|PRIVATE|PII|VALUE|DATE|AMOUNT)_[0-9]+_[0-9a-f]{8}\]")
+# A placeholder embedded in a number is evidence of possible partial masking.
+_MARKER = rf"(?:{TOKEN.pattern}|{_ALIAS.pattern})"
+_PARTIAL = re.compile(rf"(?:(?<=\d)[-./]?{_MARKER}|{_MARKER}[-./]?\d)")
 _ESCAPE = re.compile(r"\\u([0-9a-fA-F]{4})")
 # Common visual substitutions, after Unicode compatibility normalization.
 _CONFUSABLE = str.maketrans("аесорхуіјΑΒΕΖΗΙΚΜΝΟΡΤΧΥаеѕ", "aecopxyijABEZHIKMNOPTXYaes")
@@ -79,7 +96,7 @@ def _hold():
 
 
 def check_egress(content, private_terms=()):
-    """Reject residual high-confidence sensitive material without disclosing it in errors."""
+    """Hold suspected sensitive material without disclosing it in errors."""
     try:
         body = strict_loads(content.decode("utf-8"))
         terms = tuple(_normalized(term).casefold() for term in private_terms)
@@ -119,6 +136,7 @@ def check_egress(content, private_terms=()):
                 folded = visible.casefold()
                 if ("kavach_" in folded or re.search(r"<\s*+kavach\b", visible, re.I)
                         or _EMAIL.search(visible) or _PHONE.search(visible) or _SSN.search(visible) or _card(visible)
+                        or _UNCERTAIN.search(visible) or _PARTIAL.search(normalized)
                         or _RESIDUAL.search(visible) or _SECRET.search(visible) or _LABELED.search(visible) or _LABELED_NUMBER.search(visible)
                         or any(term in folded for term in terms)):
                     _hold()
