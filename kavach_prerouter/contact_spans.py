@@ -28,8 +28,24 @@ _LOCAL = re.compile(
 _SSN = re.compile(rf"(?<!\w)\d{{3}}{_GAP}\d{{2}}{_GAP}\d{{4}}(?!\w)")
 
 
+# Require a field cue. Bare five-digit references and color words are common
+# in ordinary instructions and are insufficient evidence on their own.
+_PROFILE = re.compile(
+    r"\b(?:zip(?:[ -]?code)?|postal[ -]?code)\b[ \t]*(?:is\b|of\b|[:=#])?[ \t]*"
+    r"(?P<postal>[0-9]{5}(?:-[0-9]{4})?|[A-Z]\d[A-Z][ -]?\d[A-Z]\d)(?!\w)"
+    r"|\b(?:eye colou?r|colou?r of (?:my|your|their|his|her) eyes)\b[ \t]*(?:is\b|[:=])?[ \t]*"
+    r"(?P<eyes>(?:(?:light|dark)[ -])?(?:brown|blue|hazel|green|gr[ae]y|amber|black|violet))\b"
+    r"|\b(?:height|stature)\b[ \t]*(?:is\b|of\b|[:=])?[ \t]*"
+    r"(?P<height>\d{1,2}[ \t]*(?:feet|ft|['′])[ \t]*\d{1,2}[ \t]*(?:(?:inches|in)\b|[\"″])"
+    r"|\d{1,3}(?:\.\d{1,2})?[ \t]*(?:cm|m|inches|feet|ft|centimet(?:er|re)s)\b)",
+    re.I,
+)
+
+
 def spans(text):
     """Yield half-open ranges for the gateway's shared overlap merger."""
+    for match in _PROFILE.finditer(text):
+        yield match.span(match.lastgroup)
     for pattern in (_PHONE, _SSN):
         for match in pattern.finditer(text):
             yield match.span()

@@ -69,7 +69,8 @@ class TextPlan:
         return "".join(parts)
 
 
-def analyze_text(text: str, *, protected=(), structural=False, people=None, extra_spans=()) -> TextPlan:
+def analyze_text(text: str, *, protected=(), structural=False, people=None, extra_spans=(),
+                 field_label=None) -> TextPlan:
     if TOKEN_PREFIX in text:
         raise GatewayError(422, "reserved_placeholder")
     public = (
@@ -81,7 +82,7 @@ def analyze_text(text: str, *, protected=(), structural=False, people=None, extr
         bounds = (span.start, span.end)
         if span.entity_type == "PERSON_NAME":
             names.add(bounds)
-            if bounds in public:
+            if bounds in public or bounds == field_label:
                 continue
         ranges.append(bounds)
     if structural:

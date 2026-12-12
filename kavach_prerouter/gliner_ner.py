@@ -4,7 +4,7 @@ from bisect import bisect_right
 import math
 import re
 
-from .local_ner import MAX_CHARS, MAX_TOKENS, _hold
+from .local_ner import MAX_CHARS, MAX_TOKENS, _hold, _scheduled_counts
 
 _LABELS = (
     "phone number", "email address", "credit card number", "address", "social security number",
@@ -107,7 +107,7 @@ def load(model_bytes, tokenizer_bytes):
                     merged[-1] = merged[-1][0], max(merged[-1][1], b)
                 else:
                     merged.append((a, b))
-            return tuple(merged)
+            return _scheduled_counts(text, merged)
         except Exception:
             raise _hold() from None
 

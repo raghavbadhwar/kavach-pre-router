@@ -78,6 +78,14 @@ _HINDI_PERSON_ADDRESS = re.compile(
     r"की[ \t]+(?:अगली[ \t]+पाली|अगली[ \t]+मुलाकात|नियुक्ति))(?![\w\u0900-\u097f])"
 )
 _POSSESSIVE = re.compile(r"['’]s(?![\w'’-])")
+# A nearby name label can boost a detached first word in a hyphenated
+# scheduling instruction. Exempt only that exact prefix in a timed clause.
+_SCHEDULED_ACTION = re.compile(
+    rf"{_CLAUSE}(?:(?P<follow>Follow)-(?:up|through)|(?P<check>Check)-(?:in|out|up)|"
+    r"(?P<call>Call)-back|(?P<pick>Pick)-up|(?P<drop>Drop)-off|(?P<sign>Sign)-off)"
+    r"[ \t]+(?:(?:due|scheduled)[ \t]+)?(?:in|after|within)[ \t]+[0-9]{1,4}[ \t]+"
+    r"(?:minute|hour|day|week|month|year)s?\b", re.IGNORECASE,
+)
 _SERVICE_WEEKDAY = re.compile(
     r"\b(?:desk|branch|office|site|counter|store|entrance|facility)[ \t]+"
     r"(?:(?:is|was|will[ \t]+be)[ \t]+)?(?:closed|open)[ \t]+(?:on[ \t]+)?"
@@ -143,6 +151,8 @@ def discover(text: str) -> People:
 def public_spans(text: str) -> set[tuple[int, int]]:
     """Disambiguate operational labels from names in the pattern detector."""
     spans = {match.span("public") for match in _SERVICE_WEEKDAY.finditer(text)}
+    if "-" in text:
+        spans.update(match.span(match.lastgroup) for match in _SCHEDULED_ACTION.finditer(text))
     if "ATM" in text:
         spans.update(match.span("public") for match in _PUBLIC_ATM.finditer(text))
     if '"public' in text or "सार्वजनिक" in text:

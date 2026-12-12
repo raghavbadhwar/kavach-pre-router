@@ -148,8 +148,25 @@ def load_ner(directory, profile=None):
                     found.append(current)
                 if end == len(ids):
                     break
-            return _complete_spans(text, found)
+            return _scheduled_counts(text, _complete_spans(text, found))
         except Exception:
             raise _hold() from None
 
     return detect
+
+
+# Only suppress isolated scheduling quantities, never a longer entity,
+# a calendar date, a private duration ("age: 8 days") or explicit policy spans.
+_SCHEDULE = re.compile(
+    r"\b(?:due|reconcile|follow[- ]up|check[- ]in|respond|reply|review|deliver|return|retry|remind me)"
+    r"[ \t]+(?:in|within|after)[ \t]+(?P<count>[0-9]{1,3})[ \t]+(?:minutes?|hours?|days?|weeks?)\b",
+    re.I,
+)
+
+
+def _scheduled_counts(text, spans):
+    if not spans:
+        return ()
+    quantities = {(m.start("count"), end) for m in _SCHEDULE.finditer(text)
+                  for end in (m.end("count"), m.end())}
+    return tuple(span for span in spans if span not in quantities)

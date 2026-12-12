@@ -71,3 +71,27 @@ def test_contextual_name_and_alias_bind_across_messages_and_restore_exactly(tmp_
         assert "Call back Ivara " not in sent[1]["content"]
         assert "Ivaran Plate" in sent[1]["content"]
         assert "5 units" in sent[2]["content"]
+
+
+@pytest.mark.parametrize("action", [
+    "Follow-up in 12 days.",
+    "Check-in within 3 hours.",
+    "Call-back scheduled after 20 minutes.",
+    "Drop-off due in 1 week.",
+])
+def test_timed_compound_actions_preserve_operational_instructions(action):
+    from kavach_prerouter.protection import analyze_text
+
+    text = f'Client name: "Kai Hale". {action}'
+    assert {text[a:b] for a, b in public_spans(text)} == {action.partition("-")[0]}
+    assert analyze_text(text, structural=True).render(lambda *_: "[hidden]") == f'Client name: "[hidden]". {action}'
+
+
+def test_scheduling_exception_does_not_relax_explicit_masking_or_other_names():
+    from kavach_prerouter.protection import analyze_text
+
+    for text in ("Patient name: Follow-Up", "Contact Follow-up in 3 days.",
+                 "Mary-Jane in 2 days.", "Follow-up discussed elsewhere."):
+        assert not public_spans(text)
+    text = "Follow-up after 4 days."
+    assert analyze_text(text, structural=True, extra_spans=[(0, 6)]).ranges == ((0, 6),)

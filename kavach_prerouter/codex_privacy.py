@@ -330,6 +330,23 @@ def mask_prompt(scope, release_id, text, sensitive_values, vault, *, csv_source=
     return masked
 
 
+# Splitting a reply at a token can make a field heading look like an isolated
+# name. Only recognize the exact heading and token pair already on the wire.
+_FIELD_PREFIX = re.compile(
+    r'(?:^|[;{\n]|- \*\*|The )[ \t]*"?(?P<label>VIN|SSN|PIN|PAN|CVV|DOB|MRN|IBAN|OTP)'
+    r'(?:"|\*\*)?(?:[,:=]| is )[ \t]*"?\Z'
+)
+
+
+def _field_label(part, token, sent):
+    match = _FIELD_PREFIX.search(part)
+    if match:
+        pair = match[0] + token
+        if pair in sent or json.dumps(pair)[1:-1] in sent:
+            return match.span("label")
+    return None
+
+
 def check_reply(scope, release_id, sent_prompt, text, vault, *, private_terms=(), remember=None, ner=None,
                 include_masked=False):
     """Restore only tokens from the exact approved prompt in this request's vault."""
@@ -356,7 +373,8 @@ def check_reply(scope, release_id, sent_prompt, text, vault, *, private_terms=()
         cursor = end + (len(parts[index+1]) if index+1 < len(parts) else 0)
         if not part:
             continue
-        key = (part, ranges)
+        label = _field_label(part, parts[index+1], sent_prompt) if index+1 < len(parts) else None
+        key = (part, ranges, label)
         if key not in checked:
             if _escaped_credential_key(part):
                 parts[index] = "[REDACTED]"
@@ -366,7 +384,7 @@ def check_reply(scope, release_id, sent_prompt, text, vault, *, private_terms=()
             spans.extend(_credential_spans(part))
             for term in private_terms:
                 spans.extend(m.span() for m in re.finditer(re.escape(term), part, re.IGNORECASE))
-            checked[key] = analyze_text(part, structural=True, extra_spans=spans).render(
+            checked[key] = analyze_text(part, structural=True, extra_spans=spans, field_label=label).render(
                 lambda _value, _is_name: "[REDACTED]",
             )
         parts[index] = checked[key]
