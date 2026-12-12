@@ -387,6 +387,26 @@ def _source_parts(scope, release_id, sent, text, vault, ner, parts):
     return source
 
 
+# A closed operational setting can be mistaken for age or clock time.
+# Never suppress policy matches, credential detectors or a larger entity.
+_DURATION_SETTING = re.compile(
+    r"^[ \t]*(?:(?:request |connection |session )?timeout|(?:data |log )?retention(?: period)?|retry interval)"
+    r"[ \t]*[:=][ \t]*(?P<count>[1-9][0-9]?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)"
+    r"[ \t]+(?:seconds?|minutes?|hours?|days?|weeks?|months?|years?)\b(?=[ \t]*\r?$)", re.I | re.M,
+)
+
+
+def source_entities(scope, text, ner):
+    """Filter only compact local inference on supplied text or its exact echo."""
+    spans = ner(text)
+    if (getattr(ner, "source_context", False) is not True or getattr(scope, "policy", None) != "ONPREM_ONLY"
+            or (scope.domain, scope.task) != ("privacy", "assist")):
+        return spans
+    allowed = {(m.start("count"), end) for m in _DURATION_SETTING.finditer(text)
+               for end in (m.end("count"), m.end())}
+    return [s for s in spans if tuple(s) not in allowed] if allowed else spans
+
+
 def _reply_plan(scope, part, sent_prompt, ranges, private_terms, label=None, code=False):
     operands = bid_operands(scope, part, sent=sent_prompt)
     spans = [s for s in ranges if s not in operands]
@@ -416,7 +436,7 @@ def check_reply(scope, release_id, sent_prompt, text, vault, *, private_terms=()
     source = _source_parts(scope, release_id, sent_prompt, text, vault, ner, parts)
     if source is not None:
         original = "".join(source)
-        plan = _reply_plan(scope, original, sent_prompt, ner(original), private_terms)
+        plan = _reply_plan(scope, original, sent_prompt, source_entities(scope, original, ner), private_terms)
         entities = plan.ranges
     else:
         marker = getattr(ner, "placeholder", "")

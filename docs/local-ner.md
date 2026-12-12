@@ -86,3 +86,16 @@ than inference. The 101,000 training examples include 21,000 generated
 variations of four templates. The other 80,000 examples are distinct
 validated NVIDIA records. The next 2,000 valid records are used for
 calibration only. Runtime dependencies are unchanged.
+
+## V7 compact detector
+
+The compact profile also verifies a bundled [occupational vocabulary](THIRD_PARTY_NOTICES.md#occupational-vocabulary). It uses local context and title boundaries to identify likely job descriptions. The vocabulary requires no network access or additional service. A missing or altered file prevents the compact profile from starting. Keep the file with the Python package on offline hosts.
+
+To rebuild the vocabulary independently on a staging host, use [O*NET 30.0 text data](https://www.onetcenter.org/dl_files/database/db_30_0_text.zip). The training script verifies the input SHA-256 before opening the archive.
+
+```sh
+.venv/bin/python -m evaluation.train_roles /path/to/db_30_0_text.zip > /tmp/roles.json
+cmp /tmp/roles.json kavach_prerouter/roles.json
+```
+
+The assistant reuses the last compact prediction only within one request. Exact copies of submitted user text can use the original context for local verification when the caller has reveal permission. Changed replies are checked independently. A timeout or retention duration on a line by itself may be kept for local-only assistant tasks. Explicit private terms still apply. These rules do not authorize cloud dispatch.

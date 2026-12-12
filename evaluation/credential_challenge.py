@@ -100,9 +100,12 @@ CONTROLS = (
 )
 
 
-def evaluate(assets, *, alternate=False):
-    if alternate:
-        from evaluation import credential_variants as suite
+def evaluate(assets, *, alternate=False, v7=False):
+    if alternate or v7:
+        if v7:
+            from evaluation import credential_v7 as suite
+        else:
+            from evaluation import credential_variants as suite
         cases, controls, digest = suite.CASES, suite.CONTROLS, suite.FROZEN
     else:
         cases, controls, digest = CASES, CONTROLS, FROZEN
@@ -139,8 +142,10 @@ def evaluate(assets, *, alternate=False):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--assets', type=Path, required=True)
-    parser.add_argument("--alternate", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--alternate", action="store_true")
+    mode.add_argument("--v7", action="store_true")
     args = parser.parse_args()
-    result = evaluate(args.assets, alternate=args.alternate)
+    result = evaluate(args.assets, alternate=args.alternate, v7=args.v7)
     print(json.dumps(result, indent=2))
     raise SystemExit(0 if result['all_credentials_hidden'] else 1)

@@ -16,6 +16,8 @@ def wire(content):
 
 
 @pytest.mark.parametrize("content", [
+    "The password on my tablet is sprig!stone.",
+    "Relay: violet_cloud is the new service password.",
     "The billing card ending in 394 needs attention.",
     "Use code 159 on your card.",
     "Enter ３１４ to authenticate.",
@@ -126,3 +128,9 @@ def test_only_exact_gateway_protocol_literals_are_excluded(kind, term):
         messages.append(messages[0].copy())
     with pytest.raises(GatewayError, match="egress_privacy_hold"):
         check_egress(json.dumps(body).encode(), (term,))
+
+@pytest.mark.parametrize("marker", [ALIAS, TOKEN])
+def test_redacted_device_password_is_allowed(marker):
+    check_egress(wire(f"The password on the device is {marker}. Replace it."))
+    check_egress(wire(f"{marker} is our temporary password."))
+    check_egress(wire("What is the device password policy?"))

@@ -9,8 +9,6 @@ import re
 import stat
 from urllib.parse import urlsplit
 
-import httpx
-
 from .errors import GatewayError
 
 BASE64URL = re.compile(r"[a-zA-Z0-9_-]+")
@@ -66,6 +64,8 @@ def authorization(token_file):
 
 
 def local_client(gateway, token_file):
+    import httpx
+
     origin = _loopback_origin(gateway)
     if origin is None:
         raise ValueError

@@ -2,7 +2,7 @@
 
 from dataclasses import replace
 
-from .codex_privacy import MAX_PROMPT_BYTES, contextual_values
+from .codex_privacy import MAX_PROMPT_BYTES, contextual_values, source_entities
 from .errors import GatewayError
 from .financial_spans import bid_operands
 from .person_context import discover
@@ -37,7 +37,7 @@ class Context:
             visible = TOKEN.sub(lambda m: " " * len(m[0]), text)
             if ner:
                 operands = bid_operands(scope, visible)
-                spans = tuple(s for s in ner(visible) if not operands or tuple(s) not in operands)
+                spans = tuple(s for s in source_entities(scope, visible, ner) if not operands or tuple(s) not in operands)
                 self.inferred[text] = spans
                 self.learned.update(visible[a:b] for a, b in spans)
             if policy.context_memory:

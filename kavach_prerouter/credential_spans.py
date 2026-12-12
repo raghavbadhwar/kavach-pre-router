@@ -44,14 +44,14 @@ _CODE_SUFFIX = re.compile(
 # Keep the association local. Never treat arbitrary nearby quantities as CVVs.
 _CARD_SUFFIX = re.compile(
     r"(?<!\d)(?:\d[ -]?){12,18}\d\b[,.:]?[ \t]+"
-    r"(?:(?:issued by [a-z -]{2,24} and|(?:along )?with|and|&|code|ending (?:with|in))[ \t]+)?"
+    r"(?:(?:issued by [a-z -]{2,24} and|(?:along )?with|and(?: (?:the|its|your))?|&|code|ending (?:with|in))[ \t]+)?"
     r"(?P<value>\d{3,4})\b(?![.,]\d|[ \t]+(?:units?|days?|items?|boxes|orders?)\b)", re.I,
 )
 
 # A direct assignment can be entirely alphabetic. In ordinary prose require
 # stronger evidence so that instructions like "password requirements" survive.
 _ASSIGNED = re.compile(
-    rf"""\b{_LOGIN}\b\*{{0,2}}(?:[ \t]+for[ \t]+[^:.\r\n]{{1,64}}?)?["']?[ \t]*"""
+    rf"""\b{_LOGIN}\b\*{{0,2}}(?:[ \t]+(?:for|on)[ \t]+[^:.\r\n]{{1,64}}?)?["']?[ \t]*"""
     r"""(?:[:=—–]|\|(?=[ \t]*+[^\s|]{0,255}[\d!#@$_+])|\b(?:is|was|to)\b|(?<=[ \t])(?=["'\x60]))[ \t]*"""
     r"""(?:"(?P<double>(?:\\.|[^"\\\r\n])++)"|'(?P<single>[^'\r\n]++)'|"""
     r"""`(?P<code>[^`\r\n]++)`|(?P<bare>[^\s,;\]}"']+))""", re.I,
@@ -63,6 +63,13 @@ _BEFORE_LABEL = re.compile(
     r"""(?P<value>“[^”\r\n]{1,512}”|‘[^’\r\n]{1,512}’|"[^"\r\n]{1,512}"|'[^'\r\n]{1,512}'|`[^`\r\n]{1,512}`|[^\s]{1,512})"""
     r"[ \t]+(?:as|for)[ \t]+(?:(?:the|a|my|our|your|new|temporary|access)[ \t]+){0,3}"
     r"(?:password|passphrase|passwd|pwd|pin|passcode|api[ _-]?key|access[ _-]?token)\b", re.I,
+)
+# Inverted prose may include a device or service between the article
+# and the label. Require a value cue to avoid questions about passwords.
+_INVERTED = re.compile(
+    r"""(?<!\S)(?P<value>[^\s,;"']{1,512})[ \t]+(?:is|was)[ \t]+"""
+    r"(?:(?:the|my|our|your)[ \t]+)?(?:[\w-]+[ \t]+){0,3}"
+    r"(?:password|passphrase|passwd|pwd|api[ _-]?key|access[ _-]?token)\b", re.I,
 )
 _WRAPPED = re.compile(
     rf"\b(?:{_LOGIN}|{_CODE})\b[ \t]*(?:(?:is|was|to)\b|[:=])?[ \t]*"
@@ -157,6 +164,9 @@ def spans(text):
         if match.lastgroup == "bare" and end > start + 1 and text[end - 1] == ".":
             end -= 1
         yield start, end
+    for match in _INVERTED.finditer(text):
+        if not match["value"].isalpha():
+            yield match.span("value")
     for match in _IMPLICIT.finditer(text):
         value = match["value"].removesuffix(".")
         if any(c.isdigit() or c in "_@#$%&*" for c in value) or "." in value:

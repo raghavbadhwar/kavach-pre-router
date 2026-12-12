@@ -1,6 +1,7 @@
 """Evaluate compact privacy, echo, credential and latency targets independently."""
 import argparse
 import json
+import re
 from pathlib import Path
 
 from evaluation.coverage_gate import compare
@@ -8,13 +9,27 @@ from evaluation.coverage_gate import compare
 CREDENTIAL_LABELS = {"password", "pin", "api_key", "http_cookie", "cvv", "creditcardcvv"}
 
 
-def evaluate(root):
+def _regression(report):
+    from evaluation.check_v7 import complete
+
+    shards = report.get("shards", [])
+    return (report.get("ok") is True and report.get("mode") == "regression"
+            and report.get("checkout_stable") is True
+            and re.fullmatch(r"[0-9a-f]{40}(?:[0-9a-f]{24})?", report.get("tested_commit") or "") is not None
+            and report.get("failed") == report.get("skipped") == 0
+            and complete(shards) and report.get("passed") == sum(s["passed"] for s in shards))
+
+
+def evaluate(root, *, v7=False):
     def read(name):
         return json.loads((root / f"{name}.json").read_bytes())
 
     checks = {}
     pages = set()
-    for dataset in ("nv", "ai", "fresh-nv", "fresh-ai"):
+    datasets = ("nv", "ai", "fresh-nv", "fresh-ai")
+    if v7:
+        datasets += ("confirm-nv", "confirm-ai")
+    for dataset in datasets:
         prefix, _, source = dataset.rpartition("-")
         stage = f"{prefix}-" if prefix else ""
         new = read(f"{stage}new-{source}")
@@ -43,16 +58,35 @@ def evaluate(root):
         raise ValueError("alternate fixture changed")
     t = alternate["totals"]
     checks["alternate_credentials"] = t["full"] == t["private"] == 120 and not t.get("held")
-    latency = read("new-time")
-    for name in ("contact", "task", "memo"):
-        sample = latency[name]
-        checks[name] = sample["pairs"] == sample["exact"] == 300 and 0 <= sample["p95_ms"] < 30
+    timings = [("", "new-time", 300)]
+    if v7:
+        base, candidate = read("base-challenge"), read("new-challenge")
+        digest = base["fixture_sha256"]
+        if (not re.fullmatch(r"[0-9a-f]{64}", digest) or candidate["fixture_sha256"] != digest
+                or digest in (challenge["fixture_sha256"], alternate["fixture_sha256"])):
+            raise ValueError("invalid or reused challenge fixture")
+        for report in (base, candidate):
+            if report["totals"]["rows"] != 132 or report["totals"]["private"] != 120:
+                raise ValueError("expected 132 rows and 120 credentials")
+        t = candidate["totals"]
+        checks["challenge_credentials"] = t["full"] == 120 and not any(
+            t.get(k) for k in ("held", "held_private", "partial", "missed")
+        )
+        checks["regression"] = _regression(read("regression"))
+        timings.append(("changed_", "new-changed", 100))
+    for prefix, filename, pairs in timings:
+        latency = read(filename)
+        for name in ("contact", "task", "memo"):
+            sample = latency[name]
+            checks[prefix + name] = sample["pairs"] == sample["exact"] == pairs and 0 <= sample["p95_ms"] < 30
     return checks
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path)
-    checks = evaluate(parser.parse_args().directory)
+    parser.add_argument("--v7", action="store_true", help="Also require V7 confirmation, challenge, changed replies and regression.")
+    args = parser.parse_args()
+    checks = evaluate(args.directory, v7=args.v7)
     print(json.dumps(checks, indent=2))
     raise SystemExit(0 if all(checks.values()) else 1)

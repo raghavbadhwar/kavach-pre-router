@@ -59,6 +59,14 @@ _CODE_CONTEXT = re.compile(
     r"|\b(?:enter|use|set|type|provide) [^\s,]{1,256} as (?:the |your |my )?(?:password|passphrase|passcode)\b",
     re.I,
 )
+# Independently catch credential assignments with a device qualifier or
+# a preceding code. A masked value is a comma here, never a literal secret.
+_PASSWORD_CONTEXT = re.compile(
+    r"""\b(?:password|passwd|pwd|passphrase|access token|api key) (?:for|on) """
+    r"""[^:;,.!?\r\n]{1,64}? (?:is|was|=) +[^\s,;]"""
+    r"""|(?<!\S)(?=[^\s,;]{0,127}[\d_!#@$%&*])[^\s,;]{3,128} (?:is|was) """
+    r"""(?:[\w-]+ ){0,4}(?:password|passwd|pwd|passphrase|api key|access token)\b""", re.I,
+)
 _RESIDUAL = re.compile(
     r"""\b(?:(?:http[ _-]?|set-)?cookies?\b(?:[ _-]?(?:value|identifier|header))?["'*`]{0,3}"""
     r"""\s*+(?:[:=]|(?:is|was|as)\b)?\s*+["'`]?[\w.-]+=|"""
@@ -188,7 +196,8 @@ def check_egress(content, private_terms=()):
                 if ("kavach_" in folded or re.search(r"<\s*+kavach\b", visible, re.I)
                         or _EMAIL.search(visible) or _PHONE.search(visible) or _SSN.search(visible) or _card(visible)
                         or _UNCERTAIN.search(visible) or _PARTIAL.search(normalized)
-                        or _CODE_CONTEXT.search(visible) or (visible != normalized and _TORN_SECRET.search(normalized))
+                        or _CODE_CONTEXT.search(visible) or _PASSWORD_CONTEXT.search(visible)
+                        or (visible != normalized and _TORN_SECRET.search(normalized))
                         or _RESIDUAL.search(visible) or _SECRET.search(visible) or _LABELED.search(visible) or _LABELED_NUMBER.search(visible)
                         or (not fixed and any(term in folded for term in terms))):
                     _hold()

@@ -20,6 +20,11 @@ def test_profile_context(text, expected):
 
 
 @pytest.mark.parametrize("text,expected", [
+    ("Our counsel at Park, Reed & Silva.", "Park, Reed & Silva"),
+    ("Firmware tested on Linux, Windows and Android.", None),
+    ("This applies to patients 65 years and up.", "65 years"),
+    ("The plan runs for 4 years.", None),
+    ("Eye-color: grey.", "grey"),
     ("Visit on Thu, 22 May 2025.", "Thu, 22 May 2025"),
     ("Blood group of the donor was confirmed earlier.", None),
     ("Blood type of the donor was determined to be B+.", "B+"),

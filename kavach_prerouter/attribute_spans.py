@@ -29,7 +29,7 @@ _HONORIFIC = re.compile(r"\b(?:Ms|Mr|Mrs|Mx|Dr|Prof)\.(?=[ \t]*[A-Z,])|\bMiss(?=
 _AGE = re.compile(
     r"\b(?:age(?:d| group)?|dob|date of birth)\b[*\x22]{0,2}[ \t]*+(?:is\b|of\b|as\b|[:,=|–—-])?"
     r"\*{0,2}[ \t]*+[(]?(?P<value>\d{1,2}/\d{2}(?![\d/])|\d{1,3}(?: years?(?: old)?)?\b(?![/-]\d))"
-    r"|\b(?P<years>\d{1,3})(?= age group\b| years? (?:kids|children|boys|girls|and up|of age)| old\b| (?:patient|applicant)\b)", re.I,
+    r"|\b(?P<years>\d{1,3}(?: years?)?)(?= (?:age group|old|patient|applicant)\b)|\b(?P<duration>\d{1,3} years?)(?= (?:kids|children|boys|girls|and up|of age)\b)", re.I,
 )
 _IDENTITY = re.compile(
     r"\b(?:(?:cisgender|transgender|transsexual|transexual|intersex|two[- ]spirit|"
@@ -65,7 +65,7 @@ _POSTAL = re.compile(
 
 
 _EYES = re.compile(
-    r"\b(?:eye colou?r|eyes? (?:are|of))[: =-]+(?P<color>amber|blue|brown|gr[ae]y|green|hazel|black)\b"
+    r"\b(?:eye[- ]colou?r|eyes? (?:are|of))[: =-]+(?P<color>amber|blue|brown|gr[ae]y|green|hazel|black)\b"
     r"|\b(?P<adj>amber|blue|brown|gr[ae]y|green|hazel|black)(?= eyes?\b|[- ]eyed\b)", re.I,
 )
 _STATURE = re.compile(
@@ -91,9 +91,15 @@ _DEPARTMENT = re.compile(
 
 
 _AFFILIATION = re.compile(
-    r"(?i:\b(?:employment in|role in|works? in|working in|employee in|department[:=]|"
+    r"(?i:\b(?:employment in|role in|member of team|on team|works? in|working in|employee in|department[:=]|"
     r"your (?:expertise|experience|performance|contributions?) in) +(?:the )?)"
     r"(?P<value>[A-Z][a-z]{2,24}(?: [A-Z][a-z]{2,24})?)\b"
+)
+# Partnership names often lack an Inc./LLP suffix. Require an affiliation
+# or transaction cue, three name components and a conjunction.
+_PARTNERSHIP = re.compile(
+    r"(?i:\b(?:at|from|by|for|with|employed by|between|firm|company)[: =]+)"
+    r"(?P<value>[A-Z][a-z'’-]{1,31}, [A-Z][a-z'’-]{1,31},? (?:and|&) [A-Z][a-z'’-]{1,31})\b"
 )
 _CALENDAR = re.compile(
     r"\b(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun), [0-3]?\d (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d{4}\b"
@@ -111,7 +117,7 @@ def spans(text):
         if _PHYSICAL.search(text, max(0, match.start() - 60), match.end() + 25):
             yield match.span()
     for pattern in (_FIELD, _LANGUAGE, _TITLE, _AGE, _RACE, _POSTAL, _COUNTY, _REGION,
-                    _EYES, _EMPLOYMENT, _BLOOD, _DEPARTMENT, _AFFILIATION, _EDUCATION):
+                    _EYES, _EMPLOYMENT, _BLOOD, _DEPARTMENT, _AFFILIATION, _PARTNERSHIP, _EDUCATION):
         for match in pattern.finditer(text):
             yield match.span(match.lastgroup)
     for pattern in (_HONORIFIC, _IDENTITY, _CALENDAR):

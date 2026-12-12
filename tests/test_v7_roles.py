@@ -10,7 +10,7 @@ MODEL = json.loads(Path(role_detector.__file__).with_name("roles.json").read_byt
 
 
 @pytest.mark.parametrize("role", ["customer service representative", "Senior Network Engineer",
-                                  "Regional Operations Analyst", "tax preparer", "pharmacist"])
+                                  "Regional Operations Analyst", "tax preparer", "pharmacist", "purchasing agent", "bus driver"])
 def test_role_in_personal_context(role):
     text = f"👤 I work as a {role}. Call before 5."
     assert role in [text[a:b] for a, b in role_detector.spans(text, MODEL)]

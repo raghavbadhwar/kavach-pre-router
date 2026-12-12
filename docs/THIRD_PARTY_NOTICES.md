@@ -61,3 +61,7 @@ under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 The [trainer](../evaluation/train_phrases.py) lowercases phrases and
 selects them by labeled and total document frequency. The original
 dataset and external ONNX assets are excluded from the source archive.
+
+## Occupational vocabulary
+
+The compact detector includes a modified extract of the [O*NET® 30.0 Database](https://www.onetcenter.org/db_releases.html) by the U.S. Department of Labor, Employment and Training Administration (USDOL/ETA), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). O*NET® is a trademark of USDOL/ETA. Kavach converts words from Alternate Titles, Sample of Reported Titles and Task Statements into rounded likelihood scores in `kavach_prerouter/roles.json`. USDOL/ETA has not approved, endorsed or tested these modifications.

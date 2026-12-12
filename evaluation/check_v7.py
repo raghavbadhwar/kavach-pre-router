@@ -20,7 +20,8 @@ ASSETS = ("KAVACH_TEST_NER_DIR", "KAVACH_TEST_COMPACT_DIR", "KAVACH_TEST_GLINER_
 SMOKE = ("tests/test_context_privacy.py", "tests/test_egress_guard.py",
          "tests/test_v63_credentials.py", "tests/test_v7_runner.py",
          "tests/test_v7_client.py", "tests/test_v7_credentials.py", "tests/test_v7_egress.py",
-         "tests/test_v7_reply.py", "tests/test_v7_attributes.py", "tests/test_v7_speed.py")
+         "tests/test_v7_reply.py", "tests/test_v7_attributes.py", "tests/test_v7_speed.py",
+         "tests/test_v7_gate.py", "tests/test_v7_duration.py")
 
 
 # Loaded only in pytest children. Capture the collection before pytest_shards

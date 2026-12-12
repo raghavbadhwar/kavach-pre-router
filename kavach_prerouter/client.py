@@ -1,16 +1,16 @@
 """Local chat-completions client and MCP stdio bridge for Kavach."""
 
 import argparse
+from http.client import HTTPConnection, HTTPException
 import json
 import re
 import sys
 from pathlib import Path
-
-import httpx
+from urllib.parse import urlsplit
 
 from .document_worker import MAX_PROMPT_BYTES, MAX_UPLOAD_BYTES
 from .errors import GatewayError
-from .local_transport import authorization, local_client
+from .local_transport import _loopback_origin, authorization, local_client
 
 _RESPONSE_LIMIT = 2 * 1024 * 1024
 _MCP_LINE_LIMIT = 128 * 1024
@@ -53,12 +53,58 @@ def _read_limited(path, limit):
     return data
 
 
-def _request(client, prompt, model, document=None, *, require_masked=False):
+def _validate(prompt):
     if not isinstance(prompt, str) or not prompt.strip() or len(prompt.encode("utf-8")) > MAX_PROMPT_BYTES:
         raise ValueError
+
+
+def _payload(prompt, model):
+    return {"model": model, "messages": [{"role": "user", "content": prompt}]}
+
+
+def _answer(body, success, require_masked):
+    if not success:
+        try:
+            error = json.loads(body).get("error", {}).get("code", "")
+        except (ValueError, AttributeError, TypeError):
+            error = ""
+        code = error if isinstance(error, str) and re.fullmatch(r"[a-z_]{1,64}", error) else "gateway_error"
+        raise RequestError(code)
+    return _chat_text(json.loads(body), require_masked)
+
+
+def _ask_local(gateway, token_file, prompt, model):
+    """One plain HTTP request to a validated loopback address.
+
+    HTTPConnection has no environment proxies, redirect or cookie handling.
+    Keep the full transport for HTTPS, multipart uploads and persistent MCP.
+    """
+    _validate(prompt)
+    origin = _loopback_origin(gateway)
+    if origin is None or not origin.startswith("http://"):
+        raise ValueError
+    headers = {"Authorization": authorization(token_file), "Content-Type": "application/json"}
+    target = urlsplit(origin)
+    connection = HTTPConnection(target.hostname, target.port, timeout=5)
+    try:
+        connection.connect()
+        connection.sock.settimeout(100)
+        data = json.dumps(_payload(prompt, model), ensure_ascii=False, separators=(",", ":")).encode()
+        connection.request("POST", _COMPLETIONS, data, headers)
+        with connection.getresponse() as response:
+            body = response.read(_RESPONSE_LIMIT + 1)
+            if len(body) > _RESPONSE_LIMIT or response.length:
+                raise ValueError
+            return _answer(body, 200 <= response.status < 300, False)
+    finally:
+        connection.close()
+
+
+def _request(client, prompt, model, document=None, *, require_masked=False):
+    _validate(prompt)
     if document is None:
         req = client.build_request("POST", _COMPLETIONS,
-                                  json={"model": model, "messages": [{"role": "user", "content": prompt}]})
+                                  json=_payload(prompt, model))
     else:
         req = client.build_request("POST", _DOCUMENT,
                                   data={"purpose": "assistants", "prompt": prompt, "model": model},
@@ -71,23 +117,14 @@ def _request(client, prompt, model, document=None, *, require_masked=False):
             body.extend(chunk)
             if len(body) > _RESPONSE_LIMIT:
                 raise ValueError
-        if not reply.is_success:
-            try:
-                error = json.loads(body).get("error", {}).get("code", "")
-            except (ValueError, AttributeError, TypeError):
-                error = ""
-            code = error if isinstance(error, str) and re.fullmatch(r"[a-z_]{1,64}", error) else "gateway_error"
-            raise RequestError(code)
-        try:
-            data = json.loads(body)
-        except (ValueError, UnicodeDecodeError):
-            raise ValueError from None
-        return _chat_text(data, require_masked)
+        return _answer(body, reply.is_success, require_masked)
     finally:
         reply.close()
 
 
 def _client(gateway, token_file, mcp=False):
+    import httpx
+
     client = local_client(gateway, token_file)
     client.timeout = httpx.Timeout(100, connect=5)
     if mcp:
@@ -159,14 +196,20 @@ def main(argv=None):
             sub.add_argument("prompt", nargs="?")
     args = parser.parse_args(argv)
     try:
-        if args.action == "mcp":
-            _mcp(args.gateway, args.token_file, args.model)
-            return 0
-        prompt = args.prompt if args.prompt is not None else sys.stdin.read(MAX_PROMPT_BYTES + 1)
-        if len(prompt.encode("utf-8")) > MAX_PROMPT_BYTES:
-            raise ValueError
-        with _client(args.gateway, args.token_file) as client:
-            answer = _request(client, prompt, args.model, args.file)
+        if args.action == "ask":
+            prompt = args.prompt if args.prompt is not None else sys.stdin.read(MAX_PROMPT_BYTES + 1)
+        if args.action == "ask" and not args.file and args.gateway.startswith("http://"):
+            answer = _ask_local(args.gateway, args.token_file, prompt, args.model)
+        else:
+            import httpx
+            try:
+                if args.action == "mcp":
+                    _mcp(args.gateway, args.token_file, args.model)
+                    return 0
+                with _client(args.gateway, args.token_file) as client:
+                    answer = _request(client, prompt, args.model, args.file)
+            except httpx.HTTPError:
+                raise ValueError from None
         print(answer)
         return 0
     except RequestError as exc:
@@ -175,7 +218,7 @@ def main(argv=None):
         else:
             print(f"Kavach request failed ({exc.code}).", file=sys.stderr)
         return 1
-    except (ValueError, OSError, httpx.HTTPError, GatewayError):
+    except (ValueError, OSError, HTTPException, GatewayError, RecursionError):
         print("Kavach request failed validation or could not reach the local gateway.", file=sys.stderr)
         return 2
 

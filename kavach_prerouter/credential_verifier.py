@@ -17,6 +17,13 @@ _CONFIRM = re.compile(
     r"(?P<value>\d{3,4})(?=$|[.!?;,](?!\d)|[ \t]+(?:when|where|on)\b)", re.I,
 )
 _PAYMENT = re.compile(r"\b(?:\d{13,19}|password|credentials?|cvv|cvc|otp|pin|(?:credit|debit) card)\b", re.I)
+# Bare codes in a list need an explicit privacy or payment context. Keep the
+# conjunction visible and exclude quantities, ranges and decimal values.
+_PAIR = re.compile(
+    r"\b(?P<first>\d{4,19})(?:,[ \t]+|[ \t]+(?:and|or|&)[ \t]+)(?P<second>\d{3,4})"
+    r"(?=$|[.!?;,](?!\d)|[ \t]+(?:and|or|to)\b)", re.I,
+)
+_PRIVATE = re.compile(r"\b(?:sensitive|confidential|private|personal) (?:data|details|information|records)\b", re.I)
 _SUFFIX = re.compile(
     r"\b(?:files?|records?|accounts?|numbers?|references?)\b[^.!?;\r\n]{0,64}?"
     r"\bending (?:in|with) (?P<value>\d{3,6})\b(?![./-]\d)", re.I,
@@ -26,6 +33,10 @@ _CUE = re.compile(
     r"\b(?:verify|authenticate|log in|sign in|unlock|password|passphrase|"
     r"temporary|one[- ]time|credentials?|access)\b", re.I,
 )
+_AUTH = re.compile(
+    r"\b(?:security|credentials?|password|login|authentication|sign (?:up|in)|log in|register)\b|"
+    r"[\w.+-]@[\w.-]+\.[a-z]{2,}", re.I,
+)
 _CAMEL = re.compile(r"[a-z]*(?:[A-Z][a-z]+)+[0-9]*")
 
 
@@ -34,6 +45,13 @@ def spans(text):
     for match in _CONFIRM.finditer(text):
         if _PAYMENT.search(text, max(0, match.start() - 128), match.start()):
             yield match.span("value")
+    for match in _PAIR.finditer(text):
+        start = match.start()
+        window = max(0, start - 96)
+        years = all(1900 <= int(match[name]) <= 2100 for name in ("first", "second"))
+        if _PAYMENT.search(text, window, start) or (not years and _PRIVATE.search(text, window, start)):
+            yield match.span("first")
+            yield match.span("second")
     for match in _SUFFIX.finditer(text):
         if not 1900 <= int(match["value"]) <= 2100:
             yield match.span("value")
@@ -47,7 +65,7 @@ def spans(text):
         yield a, b
     for match in _TOKEN.finditer(text):
         value = match[0]
-        if _CAMEL.fullmatch(value) or len(set(value)) < 7:
+        if len(set(value)) < 7:
             continue
         # Count digit transitions separately. Ignoring digits makes generated
         # credentials with a single uppercase letter look like ordinary words.
@@ -56,6 +74,18 @@ def spans(text):
             continue
         changes = sum(a != b for a, b in zip(classes, classes[1:]))
         start = match.start()
+        # Generated alphabetic secrets may resemble a compound product name.
+        # Require frequent case changes, varied letters and a local auth cue.
+        camel = _CAMEL.fullmatch(value)
+        if value.isalpha() and changes >= 5:
+            variety = len(set(value.lower())) / len(value)
+            irregular = changes * 2 > len(value) and variety >= 0.75
+            if (irregular or (not camel and variety >= 0.85)) and _AUTH.search(
+                    text, max(0, start - 64), match.end() + 64):
+                yield match.span()
+                continue
+        if camel:
+            continue
         if classes.count(0) >= 2 and changes >= 5:
             yield match.span()
         elif changes >= 3 and classes.count(1) >= 3 and classes.count(2) >= 3:
