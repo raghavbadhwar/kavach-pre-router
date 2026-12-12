@@ -580,3 +580,17 @@ Next command to reproduce the outstanding industry failures from the repository 
 ```sh
 bash evaluation/disconnected.sh -m evaluation.assist_replay
 ```
+
+## Privacy Core V5.1
+
+12 December 2026 UTC. Runtime `607d299300262ff02874cd88329fe37d6c55e1fa`,
+baseline `6dfa7db6a395ab3a3d5f0d9f4de8c02828485c5f`. Workbench unchanged.
+261 focused tests passed. Frozen synthetic diagnostic passed 50,000/50,000.
+[Public comparisons and remaining failures](../privacy-core-v5.1.md) include
+one unresolved finance case for compact. Owner retains merge and deployment.
+
+Next command with the staged compact assets on the evaluation host
+
+```sh
+KAVACH_ASSIST_NER_DIR=/tmp/v5/small .venv/bin/python -m evaluation.assist_replay
+```

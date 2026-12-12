@@ -26,7 +26,7 @@ In a second terminal, try a fictional contact.
 
 The launcher issues separate 15-minute human and agent credentials. Renew local credentials with `./setup-kavach.sh --no-install`.
 
-### V5 Privacy Core
+### V5.1 Privacy Core
 
 For a new Codex installation with the optional compact English PII detector, run the following from the checkout.
 
@@ -151,9 +151,11 @@ Keep keys, tokens, vault contents and real documents out of chat and logs.
 
 ## Verification and release status
 
-Runtime `5b83352` passed **1,245 Python tests** and **38 workbench tests**. A disconnected CLI replay sent the approved bytes once to simulated OpenRouter and blocked reuse. A local Qwen replay restored the fictional contact for the human CLI and kept it masked for MCP.
+[V5.1 results and reproduction](docs/privacy-core-v5.1.md) · Runtime `607d299` passed 261 focused tests and 50,000 generated round trips. On nine public industry examples, compact passed eight and GLiNER passed seven. GLiNER still hid all six neutral controls. Keep free-form cloud traffic under review.
 
-**Keep free-form cloud requests under review.** Across 500 additional English synthetic records, V5 with compact detection fully masked 68.5% of processed labels. GLiNER covered 92.6% but hid more useful information and passed only 3 of 9 industry examples. [Accuracy and latency](docs/privacy-core-v5.md) · [Release checks](docs/superpowers/checkpoints.md#privacy-core-v5)
+The earlier V5 runtime `5b83352` passed **1,245 Python tests** and **38 workbench tests**. A disconnected CLI replay sent the approved bytes once to simulated OpenRouter and blocked reuse. A local Qwen replay restored the fictional contact for the human CLI and kept it masked for MCP.
+
+**V5 baseline.** Across 500 additional English synthetic records, V5 with compact detection fully masked 68.5% of processed labels. GLiNER covered 92.6% but hid more useful information and passed only 3 of 9 industry examples. [Accuracy and latency](docs/privacy-core-v5.md) · [Release checks](docs/superpowers/checkpoints.md#privacy-core-v5)
 
 For the paired File #8,412 demo, build the workbench with Node.js 24 and run the bundled replay from the repository root. It verifies the ₹94.2 crore allowed bid, ₹17.8 crore excess, source citations, and ordered approvals. [Fixture and historical verification](evaluation/verification.md)
 
