@@ -58,3 +58,13 @@ def test_approved_markdown_preserves_delimiters():
     masked = mask_prompt(scope, "fixture", text, [], vault)
     assert "fictional" not in masked
     assert check_reply(scope, "fixture", masked, masked, vault)["answer"] == text
+
+
+@pytest.mark.parametrize("text,secret", [
+    ("Passphrase = forest wind cloud\nOwner: demo", "forest wind cloud"),
+    ("The OTP for account access was 323 111.", "323 111"),
+    ("Admin password – gr@pe13!in\nRetries 9", "gr@pe13!in"),
+])
+def test_credential_boundaries(text, secret):
+    from kavach_prerouter.credential_spans import spans as protected
+    assert secret in [text[a:b] for a, b in protected(text)]

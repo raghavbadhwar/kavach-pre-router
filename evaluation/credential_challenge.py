@@ -100,11 +100,16 @@ CONTROLS = (
 )
 
 
-def evaluate(assets):
+def evaluate(assets, *, alternate=False):
+    if alternate:
+        from evaluation import credential_variants as suite
+        cases, controls, digest = suite.CASES, suite.CONTROLS, suite.FROZEN
+    else:
+        cases, controls, digest = CASES, CONTROLS, FROZEN
     rows = [(label, template.replace('~', value))
-            for label, (values, templates) in CASES.items() for template in templates for value in values]
-    rows.extend(('control', line) for line in CONTROLS)
-    if sha256(json.dumps(rows).encode()).hexdigest() != FROZEN:
+            for label, (values, templates) in cases.items() for template in templates for value in values]
+    rows.extend(('control', line) for line in controls)
+    if sha256(json.dumps(rows).encode()).hexdigest() != digest:
         raise ValueError('Credential challenge changed')
     ner = load_ner(assets)
     groups, total = defaultdict(Counter), Counter()
@@ -127,13 +132,15 @@ def evaluate(assets):
                 total.update(row)
         finally:
             ledger.close()
-    return dict(fixture_sha256=FROZEN, totals=total, categories=groups,
+    return dict(fixture_sha256=digest, totals=total, categories=groups,
                 all_credentials_hidden=total['full'] == total['private'] == 120)
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--assets', type=Path, required=True)
-    result = evaluate(parser.parse_args().assets)
+    parser.add_argument("--alternate", action="store_true")
+    args = parser.parse_args()
+    result = evaluate(args.assets, alternate=args.alternate)
     print(json.dumps(result, indent=2))
     raise SystemExit(0 if result['all_credentials_hidden'] else 1)

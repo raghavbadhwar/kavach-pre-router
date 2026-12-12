@@ -15,6 +15,17 @@ _LOGIN = (r"(?:user[ _-]?(?:name|id)|login[ _-]?(?:name|id)|screen[ _-]?name|"
 _GAP = r"""["']?[ \t]*(?:(?:is|was|equals|ending in)\b[ \t]*)?(?:[:=#–—-][ \t]*)?["'\x60]?"""
 _DIGITS = r"\d(?:[ \t-]?\d){2,18}(?!\w)"
 _NUMBER = re.compile(rf"\b(?:{_CODE}|{_ACCOUNT})\b\.?{_GAP}(?P<value>{_DIGITS})", re.I)
+# A purpose may intervene between a verification label and its digits.
+_PURPOSE_CODE = re.compile(
+    rf"\b{_CODE}\b[ \t]+for[ \t]+[^:;!?\r\n]{{1,64}}?(?:[ \t]+(?:is|was)\b|[:=])"
+    rf"[ \t]*(?P<value>{_DIGITS})", re.I,
+)
+# In a line-oriented record the field, not the first space, bounds a
+# passphrase. Quoted values keep the narrower delimiter-aware parser.
+_PHRASE_LINE = re.compile(
+    r"^[ \t]*(?:[a-z][\w-]*[ \t]+){0,3}pass[ _-]?phrase[ \t]*[:=—–][ \t]*+"
+    r"""(?P<value>[^\s"'`“‘<][^\r\n;|]{0,510}\S)[ \t]*\r?$""", re.I | re.M,
+)
 _REVERSE = re.compile(
     rf"(?<!\w)(?P<value>{_DIGITS})[ \t]+(?:is|as)[ \t]+(?:(?:your|my|the)[ \t]+)?"
     rf"(?:{_CODE}|{_ACCOUNT})\b", re.I,
@@ -28,7 +39,7 @@ _VERIFY = re.compile(
 # stronger evidence so that instructions like "password requirements" survive.
 _ASSIGNED = re.compile(
     rf"""\b{_LOGIN}\b\*{{0,2}}(?:[ \t]+for[ \t]+[^:.\r\n]{{1,64}}?)?["']?[ \t]*"""
-    r"""(?:[:=]|\b(?:is|was|to)\b|(?<=[ \t])(?=["'\x60]))[ \t]*"""
+    r"""(?:[:=—–]|\b(?:is|was|to)\b|(?<=[ \t])(?=["'\x60]))[ \t]*"""
     r"""(?:"(?P<double>(?:\\.|[^"\\\r\n])++)"|'(?P<single>[^'\r\n]++)'|"""
     r"""`(?P<code>[^`\r\n]++)`|(?P<bare>[^\s,;\]}"']+))""", re.I,
 )
@@ -104,7 +115,7 @@ def spans(text):
                 raise GatewayError(422, "unverified_protected_value")
             if match["value"].strip():
                 yield match.span("value")
-    for pattern in (_NUMBER, _REVERSE, _VERIFY, _HANDLE, _BANK_CODE, _SWIFT, _IDENTIFIER, _AUTH):
+    for pattern in (_NUMBER, _PURPOSE_CODE, _PHRASE_LINE, _REVERSE, _VERIFY, _HANDLE, _BANK_CODE, _SWIFT, _IDENTIFIER, _AUTH):
         for match in pattern.finditer(text):
             yield match.span("value")
     for match in _BEFORE_LABEL.finditer(text):

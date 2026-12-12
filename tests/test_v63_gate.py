@@ -14,6 +14,8 @@ def test_sprint_requires_all_independent_checks(tmp_path):
             save(f"{stage}-{dataset}", page_sha256=[dataset],
                  totals=dict(processed_rows=500, exact_echo=495, full=495, missed=5))
         save(f"{stage}-credentials", fixture_sha256="fixed", totals=dict(private=120, full=120))
+    for stage in ("blind", "alternate"):
+        save(stage, fixture_sha256="other", totals=dict(private=120, full=120))
     times = {name: dict(pairs=300, exact=300, p95_ms=29) for name in ("contact", "task", "memo")}
     save("new-time", **times)
     assert all(evaluate(tmp_path).values())

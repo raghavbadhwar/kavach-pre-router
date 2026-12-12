@@ -24,6 +24,11 @@ def evaluate(root):
         raise ValueError("credential fixture changed")
     t = challenge["totals"]
     checks["credentials"] = t["full"] == t["private"] == 120 and not t.get("held")
+    alternate = read("alternate")
+    if alternate["fixture_sha256"] != read("blind")["fixture_sha256"]:
+        raise ValueError("alternate fixture changed")
+    t = alternate["totals"]
+    checks["alternate_credentials"] = t["full"] == t["private"] == 120 and not t.get("held")
     latency = read("new-time")
     for name in ("contact", "task", "memo"):
         sample = latency[name]
