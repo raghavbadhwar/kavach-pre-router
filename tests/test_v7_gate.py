@@ -19,7 +19,8 @@ class SprintGate(unittest.TestCase):
                 for dataset in ("nv", "ai"):
                     self.save(f"{prefix}{stage}-{dataset}", page_sha256=[prefix + dataset],
                               by_label={"password": {"full": 1}},
-                              totals=dict(full=495, missed=5, processed_rows=500, exact_echo=495))
+                              totals=dict(full=495, missed=5, processed_rows=500, exact_echo=495,
+                                          other_chars=100, other_chars_hidden=5))
             self.save(f"{stage}-credentials", fixture_sha256="a" * 64, totals=dict(private=120, full=120))
             self.save(f"{stage}-challenge", fixture_sha256="c" * 64, totals=dict(rows=132, private=120, full=120))
         for name in ("blind", "alternate"):
@@ -42,7 +43,8 @@ class SprintGate(unittest.TestCase):
     def test_all_criteria_and_legacy_mode(self):
         self.assertTrue(all(evaluate(self.root, v7=True).values()))
         self.save("confirm-new-nv", page_sha256=["confirm-nv"], by_label={"pin": {"partial": 1}},
-                  totals=dict(full=494, missed=6, processed_rows=500, exact_echo=494))
+                  totals=dict(full=494, missed=6, processed_rows=500, exact_echo=494,
+                              other_chars=100, other_chars_hidden=5))
         self.save("new-challenge", fixture_sha256="c" * 64, totals=dict(rows=132, private=120, full=119, held=1))
         self.save("new-changed", contact=dict(pairs=100, exact=99, p95_ms=12),
                   task=dict(pairs=99, exact=99, p95_ms=12), memo=dict(pairs=100, exact=100, p95_ms=30))
@@ -75,3 +77,37 @@ class SprintGate(unittest.TestCase):
         self.save("chat-new", **chat)
         results = evaluate(self.root, v7=True)
         self.assertEqual({k for k, v in results.items() if not v}, {"cli_speed", "agent_replies"})
+
+    def test_v7_checks_completion_and_unlabelled_masking_per_dataset(self):
+        for processed, hidden, failures in (
+            (475, 5, set()),
+            (474, 5, {"nv_completion"}),
+            (1, 5, {"nv_completion"}),
+            (475, 6, {"nv_unlabelled_masking"}),
+            (475, -1, {"nv_unlabelled_masking"}),
+            (475, None, {"nv_unlabelled_masking"}),
+        ):
+            with self.subTest(processed=processed, hidden=hidden):
+                totals = dict(full=1, processed_rows=processed, exact_echo=processed,
+                              held_rows=500 - processed, other_chars=100)
+                if hidden is not None:
+                    totals["other_chars_hidden"] = hidden
+                for stage in ("base", "new"):
+                    self.save(f"{stage}-nv", page_sha256=["nv"], by_label={"password": {"full": 1}},
+                              totals=totals)
+                results = evaluate(self.root, v7=True)
+                self.assertEqual({k for k, v in results.items() if not v}, failures)
+                self.assertTrue(all(evaluate(self.root).values()))
+
+    def test_v7_matches_optional_candidate_commits_to_regression(self):
+        commit = self.run_report["tested_commit"]
+        self.assertNotIn("candidate_commit", evaluate(self.root, v7=True))
+        cli = dict(calls=25, median_ms=90, p95_ms=100, candidate_commit=commit)
+        self.save("new-cli", **cli)
+        timing = json.loads((self.root / "new-time.json").read_bytes())
+        self.save("new-time", **timing, candidate_commit=commit)
+        self.assertTrue(evaluate(self.root, v7=True)["candidate_commit"])
+        for mismatch in ("a" * 40, None, 42, "invalid"):
+            self.save("new-cli", **(cli | {"candidate_commit": mismatch}))
+            self.assertFalse(evaluate(self.root, v7=True)["candidate_commit"])
+        self.assertNotIn("candidate_commit", evaluate(self.root))

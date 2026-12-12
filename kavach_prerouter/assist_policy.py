@@ -84,6 +84,7 @@ class AssistPolicy:
     decider_threshold: float = 0.9
     ner: Model | None = None
     file_digest: str = ""
+    gliner_dir: str | None = None
 
     @classmethod
     def load(cls, path):
@@ -126,6 +127,13 @@ class AssistPolicy:
                 if "ner_profile" in obj and MODELS[obj["ner_profile"]] != ner:
                     raise GatewayError(500, "assist_ner_profile_mismatch")
                 digest = hashlib.sha256(data + b"\0" + (ner.weights + ner.tokenizer).encode()).hexdigest()
+            gliner_dir = os.getenv("KAVACH_ASSIST_GLINER_DIR")
+            if gliner_dir is not None:
+                if not gliner_dir or ner != MODELS["compact"]:
+                    raise GatewayError(500, "assist_ner_profile_mismatch")
+                model = MODELS["gliner"]
+                identity = "selective-v1:" + model.weights + model.tokenizer
+                digest = hashlib.sha256((digest + identity).encode()).hexdigest()
             return cls(Path(path), digest, obj["local_model"], apps,
                        _strings(obj.get("private_terms", [])), _strings(obj.get("hold_terms", [])),
                        _strings(obj.get("tools", []), TOOL_NAME), obj.get("decider", False),
@@ -133,7 +141,7 @@ class AssistPolicy:
                        context_memory=obj.get("context_memory", False),
                        semantic_aliases=obj.get("semantic_aliases", False),
                        ordered_reply=obj.get("ordered_reply", False), decider_threshold=threshold,
-                       ner=ner, file_digest=file_digest)
+                       ner=ner, file_digest=file_digest, gliner_dir=gliner_dir)
         except (OSError, TypeError, ValueError, KeyError, RecursionError):
             raise GatewayError(500, "invalid_assist_policy") from None
 

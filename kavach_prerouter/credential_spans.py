@@ -36,6 +36,24 @@ _VERIFY = re.compile(
     r"\b(?:enter|use|type)[ \t]+(?P<value>\d(?:[ -]?\d){3,7})[ \t]+"
     r"to[ \t]+(?:verify|authenticate|sign in|log in|login|unlock)\b", re.I,
 )
+# Keep field decorations outside the value. A code may be introduced by
+# a qualifier even when the field itself is plain prose.
+_CODE_FIELD = re.compile(
+    rf"\b{_CODE}\b(?:[ _-]+(?:code|number|value))?[*`]{{0,2}}[ \t]*+"
+    r"(?:(?:provided|supplied|assigned|given)[ \t]+)?(?:is\b|was\b|[:=|])"
+    r"[ *`\t]*+(?P<value>\d{3,8})\b", re.I,
+)
+# A short code is sensitive in a list of banking identifiers or next to
+# payment authentication instructions, not merely because it is numeric.
+_BANK_LIST = re.compile(
+    r"\b[A-Z]{6}[A-Z0-9]{2}(?:[A-Z0-9]{3})?[,;][ \t]*"
+    r"(?P<value>\d{3,4})(?=[,;][ \t]*\d{4,8}\b)", re.ASCII,
+)
+_CARD_AUTH = re.compile(
+    r"\b\d{13,19}\b[^.!?;\r\n]{0,64}?\b(?:secure(?:d)? with|protect(?:ed)? with|enter|use|utilize)"
+    r"[ \t]+(?:(?:a|the|your)[ \t]+)?(?P<value>\d{3,6})"
+    r"(?=$|[.,!?;](?!\d)|[ \t]+(?:for|to) (?:confirm(?:ation)?|verify|verification|authenticate|authentication)\b)", re.I,
+)
 _CODE_SUFFIX = re.compile(
     r"\b(?P<value>\d{3,8})\b(?=[ \t]+(?:code to (?:connect|access|unlock|log in|verify)|"
     r"is (?:required |needed )?to (?:verify|authenticate|sign in)|on (?:your|the) card)\b)", re.I,
@@ -146,9 +164,16 @@ _SESSION = re.compile(
     rf'(?<![\w.-])(?P<value>(?:(?P<key>[\w.-]++)={_COOKIE_DATA}|eyJ[\w-]++\.[\w-]++\.[\w-]++)'
     rf'(?P<attrs>(?:;[ \t]*+(?:{_ATTR}))*+);?)', re.I,
 )
+# Match compound cookie values separately so that an unrelated first
+# column never conceals an independently recognizable session key.
+_PIPE_COOKIE = re.compile(
+    rf'(?<![\w.|-])(?P<value>[\w.-]++={_COOKIE_DATA}(?:\|[\w.-]++={_COOKIE_DATA})++'
+    rf'(?:;[ \t]*+(?:{_ATTR}))++;?)', re.I,
+)
 # Signed tokens and analytics identifiers have stable wire formats,
 # independent of the application's name for the cookie.
 _COOKIE_ID = re.compile(
+    r"[\w.-]++=[A-Za-z0-9_./+-]{80,}+|"
     r"(?:[\w.-]++=)?eyJ[\w-]{8,}+\.[\w-]{3,}+\.[\w-]{8,}+|"
     r"[\w.-]++=GA\d{1,2}\.\d{1,2}\.\d{6,12}\.\d{8,12}(?!\w)"
 )
@@ -162,7 +187,9 @@ def spans(text):
     """Yield source offsets. The caller handles duplicates and bounded repeats."""
     for match in _UUID.finditer(text):
         yield match.span()
-    for pattern in (_COOKIE, _COOKIE_EXAMPLE, _SESSION, _XML):
+    for pattern in (_COOKIE, _COOKIE_EXAMPLE, _SESSION, _PIPE_COOKIE, _XML):
+        if pattern is _PIPE_COOKIE and ("|" not in text or ";" not in text):
+            continue
         if pattern is _SESSION and "=" not in text and ";" not in text and "eyJ" not in text:
             continue
         for match in pattern.finditer(text):
@@ -173,7 +200,8 @@ def spans(text):
                 raise GatewayError(422, "unverified_protected_value")
             if match["value"].strip():
                 yield match.span("value")
-    for pattern in (_NUMBER, _PURPOSE_CODE, _PHRASE_LINE, _REVERSE, _VERIFY, _CODE_SUFFIX,
+    for pattern in (_CODE_FIELD, _BANK_LIST, _CARD_AUTH, _NUMBER, _PURPOSE_CODE, _PHRASE_LINE,
+                    _REVERSE, _VERIFY, _CODE_SUFFIX,
                     _CARD_PREFIX, _CARD_SUFFIX, _HANDLE, _BANK_CODE, _SWIFT, _IDENTIFIER, _AUTH):
         for match in pattern.finditer(text):
             yield match.span("value")

@@ -18,12 +18,29 @@ _LANGUAGE = re.compile(
 # Bounded title case after a reference to an individual, not every role in a job advert.
 _TITLE = re.compile(
     r"(?i:\b(?:dear|hello|hi|regards|your|our|their|his|her|as|i am|she is|he is|"
-    r"report to|prepared by|contacting|assigned to|position of|working as|works as)\b,?"
+    r"reports? to|promoted to|appointed as|my role is|prepared by|contacting|"
+    r"assigned to|position of|working as|works as)\b,?"
     r"(?: (?:a|an|the|new|experienced))? )"
     r"(?P<value>(?:[A-Z][\w-]{1,25} ){0,4}(?:Administrator|Adviser|Advisor|Agent|Analyst|Architect|"
     r"Assistant|Associate|Consultant|Coordinator|Designer|Developer|Director|Engineer|Executive|"
     r"Facilitator|Liaison|Manager|Officer|Operator|Orchestrator|Planner|Producer|Representative|"
     r"Scientist|Specialist|Strategist|Supervisor|Technician))\b"
+)
+# Lowercase prose needs a stronger personal cue than title case.
+_ROLE = re.compile(
+    r"\b(?:works? as|worked as|employed as|my role is|promoted to|appointed as|"
+    r"(?:my|his|her|their) (?:profession|job title|position) is) (?:an? |the )?"
+    r"(?P<role>(?:(?:senior|junior|lead|principal|chief|registered|clinical|financial|"
+    r"sales|software|security|data|project|product|operations|research|marketing|medical) ){0,3}"
+    r"(?:engineer|analyst|scientist|manager|consultant|director|officer|specialist|"
+    r"developer|architect|physician|nurse|accountant|attorney|lawyer|teacher|professor|"
+    r"coordinator|supervisor|designer|technician|administrator|surgeon|pharmacist))\b", re.I,
+)
+# A scheduling cue keeps quantities, durations and ordinary decimals visible.
+_SCHEDULE = re.compile(
+    r"\b(?:at|until|scheduled for|appointment(?: time)?[:=]|arrival time[:=]|departure time[:=]) +"
+    r"(?P<clock>(?:0?[1-9]|1[0-2])(?:[:.][0-5]\d)?[ \t]*[ap](?:\.m\b\.?|m\b)|"
+    r"(?:[01]\d|2[0-3])[0-5]\d[ \t]+(?:hrs|hours)\b|noon\b|midnight\b)", re.I,
 )
 _HONORIFIC = re.compile(r"\b(?:Ms|Mr|Mrs|Mx|Dr|Prof)\.(?=[ \t]*[A-Z,])|\bMiss(?= [A-Z]|,)")
 _AGE = re.compile(
@@ -116,7 +133,7 @@ def spans(text):
     for match in _STATURE.finditer(text):
         if _PHYSICAL.search(text, max(0, match.start() - 60), match.end() + 25):
             yield match.span()
-    for pattern in (_FIELD, _LANGUAGE, _TITLE, _AGE, _RACE, _POSTAL, _COUNTY, _REGION,
+    for pattern in (_FIELD, _LANGUAGE, _TITLE, _ROLE, _SCHEDULE, _AGE, _RACE, _POSTAL, _COUNTY, _REGION,
                     _EYES, _EMPLOYMENT, _BLOOD, _DEPARTMENT, _AFFILIATION, _PARTNERSHIP, _EDUCATION):
         for match in pattern.finditer(text):
             yield match.span(match.lastgroup)

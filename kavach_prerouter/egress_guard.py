@@ -104,10 +104,48 @@ _TORN_SECRET = re.compile(
     rf"|{_MARKER}[^.;!?\r\n]{{0,64}}\b(?:enter|confirm|provide|verify) (?:(?:the|your|correct|valid) ){{0,2}}\d{{3,4}}(?=$|[.,;!?](?!\d))"
     rf"|\b(?:{_CREDENTIAL}|{_CODE}|bearer)\b[^;!?\r\n]{{0,48}}?{_MARKER}(?:[-./]?\w|[$!@#%&+])"
     rf"|\bcookie\b[^;!?\r\n]{{0,48}}?{_MARKER}(?:=[\w.+/-]"
-    r"|;[ \t]*+(?!(?:path|domain|max-age|samesite|expires|priority)=)[\w.-]++=[\w.+/-])"
+    r"|[;|][ \t]*+(?!(?:path|domain|max-age|samesite|expires|priority)=)[\w.-]++=[\w.+/-])"
     rf"|\b(?:confirm|verify|enter) (?:the )?{_MARKER} (?:and|&|along with) \d{{3,4}}(?=[.,;!?]|$)",
     re.I,
 )
+_PIPE_COOKIE = re.compile(
+    rf"\b(?:http[ _-]?|set-)?cookies?\b(?:[ _-]?(?:value|header))?[ \t]*\|[ \t]*"
+    rf"(?:[\w.-]++|{_MARKER})[ \t]*=[ \t]*(?!{_MARKER})[^\s|;,]", re.I,
+)
+_ACTION_CODE = re.compile(
+    r"\b(?:enter|type|confirm|verify|provide|prepare|share)[ \t]+(?:(?:the|your|correct|valid)[ \t]+){0,2}"
+    r"\d{3,4}(?=$|[.!?;,](?!\d)|[ \t]+(?:when|where|to proceed|to complete)\b)", re.I,
+)
+_SECURITY = re.compile(
+    rf"\b(?:{_CODE}|password|credentials?|login|security|authentication|payment|(?:credit|debit) card)\b", re.I,
+)
+_OPAQUE = re.compile(r"(?<![\w-])[A-Za-z0-9_-]{10,128}(?![\w-])")
+_AUTH = re.compile(
+    r"\b(?:sign in|log in|login|access|authenticate|authentication|password|passphrase|credentials?|security|unlock)\b", re.I,
+)
+_PRODUCT = re.compile(r"[a-z]*(?:[A-Z][a-z]+)+[0-9]*")
+
+
+def _credential_risk(text):
+    # Require nearby context so counts and product names remain usable.
+    for match in _ACTION_CODE.finditer(text):
+        if _SECURITY.search(text, max(0, match.start() - 96), match.end() + 48):
+            return True
+    for match in _OPAQUE.finditer(text):
+        token = match[0]
+        if token.islower() or token.isupper():
+            continue
+        if not _AUTH.search(text, max(0, match.start() - 80), match.end() + 64):
+            continue
+        letters = [c.isupper() for c in token if c.isalpha()]
+        flips = sum(a != b for a, b in zip(letters, letters[1:]))
+        if _PRODUCT.fullmatch(token) and flips * 2 <= len(token):
+            continue
+        if len(set(token)) >= 7 and (flips >= 5 or flips >= 3 and (sum(letters) >= 5 or any(c.isdigit() for c in token))):
+            return True
+    return False
+
+
 _ESCAPE = re.compile(r"\\u([0-9a-fA-F]{4})")
 # Common visual substitutions, after Unicode compatibility normalization.
 _CONFUSABLE = str.maketrans("аесорхуіјΑΒΕΖΗΙΚΜΝΟΡΤΧΥаеѕ", "aecopxyijABEZHIKMNOPTXYaes")
@@ -203,6 +241,7 @@ def check_egress(content, private_terms=()):
                         or _UNCERTAIN.search(visible) or _PARTIAL.search(normalized)
                         or _CODE_CONTEXT.search(visible) or _PASSWORD_CONTEXT.search(visible)
                         or (visible != normalized and _TORN_SECRET.search(normalized))
+                        or _PIPE_COOKIE.search(normalized) or _credential_risk(visible)
                         or _RESIDUAL.search(visible) or _SECRET.search(visible) or _LABELED.search(visible) or _LABELED_NUMBER.search(visible)
                         or (not fixed and any(term in folded for term in terms))):
                     _hold()

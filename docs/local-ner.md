@@ -1,6 +1,6 @@
 # Optional offline English NER
 
-Choose one detector. All three run locally with pinned weights and tokenizers. Deterministic checks remain active. Benchmark the intended document types before enabling cloud use.
+Choose one primary detector. All three run locally with pinned weights and tokenizers. Deterministic checks remain active. Benchmark the intended document types before enabling cloud use.
 
 | Policy `ner_profile` | Installer flag | What the detector adds |
 | --- | --- | --- |
@@ -99,3 +99,14 @@ cmp /tmp/roles.json kavach_prerouter/roles.json
 ```
 
 The assistant reuses the last compact prediction only within one request. Exact copies of submitted user text can use the original context for local verification when the caller has reveal permission. Changed replies are checked independently. A timeout or retention duration on a line by itself may be kept for local-only assistant tasks. Explicit private terms still apply. These rules do not authorize cloud dispatch.
+
+## Optional second pass for the compact assistant
+
+With compact already configured, stage the pinned GLiNER assets separately on a connected machine. Transfer the directory to the gateway before starting it.
+
+```sh
+.venv/bin/python -m evaluation.stage_local_ner /path/to/gliner --profile gliner
+KAVACH_ASSIST_GLINER_DIR=/path/to/gliner ./kavach-data/assist/kavach serve
+```
+
+Both models load locally at startup. The assistant runs GLiNER when compact leaves certain mixed-case strings or short numbers in a payment or authentication context. It combines both sets of spans. This mode needs additional memory and can increase latency. Missing or invalid assets stop startup. Changing modes invalidates pending approvals. Keep human review enabled for free-form cloud requests.

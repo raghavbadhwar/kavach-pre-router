@@ -257,6 +257,9 @@ class Assistant:
             if not directory:
                 raise GatewayError(500, "local_ner_unavailable")
             self.ner = load_ner(directory, self.policy.ner)
+            if self.policy.gliner_dir:
+                from .selective_ner import supplement
+                self.ner = supplement(self.ner, self.policy.gliner_dir)
         self.cloud = ConnectedProvider.from_env() if self.policy.cloud_apps else None
         if self.policy.cloud_apps and (self.cloud is None or self.cloud.model != self.policy.model
                                        or self.cloud.provider != self.policy.provider):

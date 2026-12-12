@@ -142,15 +142,23 @@ def load_ner(directory, profile=None):
             if any(not 0 <= a < b <= len(text) for a, b in offsets):
                 raise ValueError("invalid offsets")
             found = []
+            # All windows are unpadded, single-segment inputs. Reuse only
+            # their constant masks within this call, trimming the final window.
+            shape = (1, min(_WINDOW, len(ids)) + 2)
+            attention = np.ones(shape, dtype=np.int64)
+            segments = np.zeros(shape, dtype=np.int64)
             for start in range(0, len(ids), _STEP):
                 end = min(start + _WINDOW, len(ids))
                 batch = np.asarray([[cls, *ids[start:end], sep]], dtype=np.int64)
-                feeds = {"input_ids": batch, "attention_mask": np.ones_like(batch),
-                         "token_type_ids": np.zeros_like(batch)}
+                width = end - start + 2
+                if width < shape[1]:
+                    attention = attention[:, :width]
+                    segments = segments[:, :width]
+                feeds = {"input_ids": batch, "attention_mask": attention, "token_type_ids": segments}
                 logits, = session.run(None, feeds)
                 if logits.shape != (1, end - start + 2, profile.classes) or not np.isfinite(logits).all():
                     raise ValueError("invalid model output")
-                labels = np.argmax(logits[0, 1:-1], axis=-1)
+                labels = np.argmax(logits[0, 1:-1], axis=-1).tolist()
                 current = None
                 for (a, b), label in zip(offsets[start:end], labels):
                     # Standard ignores MISC. Compact protects all non-O tags.
