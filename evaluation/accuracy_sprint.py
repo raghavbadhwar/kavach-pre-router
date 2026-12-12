@@ -5,20 +5,34 @@ from pathlib import Path
 
 from evaluation.coverage_gate import compare
 
+CREDENTIAL_LABELS = {"password", "pin", "api_key", "http_cookie", "cvv", "creditcardcvv"}
+
 
 def evaluate(root):
     def read(name):
         return json.loads((root / f"{name}.json").read_bytes())
 
     checks = {}
-    for dataset in ("nv", "ai"):
-        new = read(f"new-{dataset}")
-        result = compare(read(f"base-{dataset}"), new)
+    pages = set()
+    for dataset in ("nv", "ai", "fresh-nv", "fresh-ai"):
+        prefix, _, source = dataset.rpartition("-")
+        stage = f"{prefix}-" if prefix else ""
+        new = read(f"{stage}new-{source}")
+        result = compare(read(f"{stage}base-{source}"), new)
+        if pages.intersection(new["page_sha256"]):
+            raise ValueError("reused source page")
+        pages.update(new["page_sha256"])
         t = new["totals"]
         if t["processed_rows"] + t.get("held_rows", 0) != 500:
             raise ValueError("expected 500 source records per dataset")
         checks[f"{dataset}_coverage"] = result["passed"]
         checks[f"{dataset}_echo"] = 99 * t["processed_rows"] <= 100 * t["exact_echo"] <= 100 * t["processed_rows"]
+        secrets = [counts for label, counts in new["by_label"].items()
+                   if label.lower() in CREDENTIAL_LABELS]
+        checks[f"{dataset}_credentials"] = bool(secrets) and all(
+            counts.get("full", 0) > 0 and not counts.get("missed") and not counts.get("partial")
+            for counts in secrets
+        )
     prior, challenge = read("base-credentials"), read("new-credentials")
     if prior["fixture_sha256"] != challenge["fixture_sha256"]:
         raise ValueError("credential fixture changed")
