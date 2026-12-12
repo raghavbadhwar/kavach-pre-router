@@ -52,3 +52,12 @@ under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Kavach
 converted synthetic span annotations to binary token labels, trained a
 linear classifier on hashed text features and quantized the resulting
 coefficients. [Training code](../evaluation/train_context.py).
+
+V6.3 retrains the compact context weights on additional validated NVIDIA
+Nemotron-PII records and derived occupation examples. The [phrase verifier
+data](../kavach_prerouter/_verified_phrases.py) is also derived from
+[NVIDIA Corporation, Nemotron-PII](https://huggingface.co/datasets/nvidia/Nemotron-PII)
+under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+The [trainer](../evaluation/train_phrases.py) lowercases phrases and
+selects them by labeled and total document frequency. The original
+dataset and external ONNX assets are excluded from the source archive.

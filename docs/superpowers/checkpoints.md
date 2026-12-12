@@ -663,3 +663,24 @@ bash evaluation/disconnected.sh -m evaluation.compact_latency /tmp/v5/small --pa
 ```
 
 Gate-only follow-up `5a694956644eb2943258afeaffb19129758a101c` passed both tests with `.venv/bin/python -m pytest -q tests/test_v62_gate.py`. Next command from the unpacked source directory is `python -m evaluation.coverage_gate --pair ../evidence/base-nv.json ../evidence/new-nv.json --pair ../evidence/base-ai.json ../evidence/new-ai.json`. Expected exit 1. Resolve remaining misses and excess masking before reassessing on fresh records.
+
+## 2026-12-12 UTC · V6.3 accuracy sprint
+
+Tested runtime `b4da03caf36414f3251468c9d5fafcd5d8c0325e` against V6.2 `01e435b7eea6e5de81105946fbe8ecc252943f88`. Same six test asset variables as V6.2. Shards passed 483, 482 and 482 tests. MaskFlow smoke, standalone demo and nine industry cases passed. [Measured results and release blockers](../privacy-core-v6.3.md). No production merge, deployment or site acceptance.
+
+```sh
+for i in 1 2 3; do .venv/bin/python -m pytest -q -rs -p evaluation.pytest_shards --kavach-test-shard "$i/3"; done
+.venv/bin/python evaluation/maskflow_smoke.py
+.venv/bin/python -m evaluation.demo
+KAVACH_ASSIST_NER_DIR=/tmp/v5/small .venv/bin/python -m evaluation.assist_replay
+bash evaluation/disconnected.sh -m evaluation.independent_v52 --assets /tmp/v5/small
+bash evaluation/disconnected.sh -m evaluation.credential_challenge --assets /tmp/v5/small
+bash evaluation/disconnected.sh -m evaluation.credential_challenge --alternate --assets /tmp/v5/small
+for p in /tmp/k63/release /tmp/k63/fresh; do
+  bash evaluation/disconnected.sh -m evaluation.english_coverage "$p/page.json" --assets /tmp/v5/small
+  bash evaluation/disconnected.sh -m evaluation.english_coverage "$p"/ai*.json --assets /tmp/v5/small
+done
+bash evaluation/disconnected.sh -m evaluation.compact_latency /tmp/v5/small --pairs 300
+```
+
+The evaluation-only update at `36c4ae96d2a7583e17e0f3a983143c8a5d60a10f` added the second public sample and credential-specific criteria. Its test passed with `.venv/bin/python -m pytest -q tests/test_v63_gate.py`. Next command from the unpacked source directory is `python -m evaluation.accuracy_sprint ../evidence`. Expected exit 1. Investigate contextual codes, passwords and partial cookie masking before another fresh evaluation.

@@ -45,6 +45,10 @@ the deployment CPU quota and concurrency level.
 
 ### V6.2 context detector
 
+Use the V6.2 archive or source commit `01e435b` for the earlier weights and trainer.
+
+### V6.3 context detector
+
 The compact profile also loads a 2 MiB classifier from
 `kavach_prerouter/context.bin`. Keep this file with the Python sources.
 Missing or modified weights cause a hold. The standard and GLiNER profiles
@@ -59,10 +63,26 @@ Run from the repository root.
 
 ```sh
 OPENBLAS_NUM_THREADS=1 "$work/venv/bin/python" -m evaluation.train_context "$work" "$work/context.bin"
+"$work/venv/bin/python" -m evaluation.train_phrases "$work" > "$work/phrases.py"
+cmp "$work/phrases.py" kavach_prerouter/_verified_phrases.py
 sha256sum "$work/context.bin" kavach_prerouter/context.bin
 ```
 
 The shipped file has SHA-256
-`4ebc0bc51d2d1d70f41404fe9148296432769ff8929454041e11cb10e551da8e`.
+`cfcd9fca1ad95462ed0f7a8e6f302e832ae4d2ff665d58368d1239c4f0e04845`.
 The trainer prints token-level calibration diagnostics. See the
-[release evaluation](privacy-core-v6.2.md) for full-span and document results.
+[release evaluation](privacy-core-v6.3.md) for full-span and document results.
+
+
+The classifier uses hashed token and neighbor features. An uncertain
+alphabetic token can trigger a phrase check on the same text. The phrase
+table is fitted separately using the same synthetic source. Agreement is
+correlated, so this step cannot certify safe release. The verifier can add
+a whole phrase even if only one word was ambiguous. Credential rules run
+regardless of classifier confidence. These checks require no external API.
+
+Training uses three preprocessing workers and substantially more memory
+than inference. The 101,000 training examples include 21,000 generated
+variations of four templates. The other 80,000 examples are distinct
+validated NVIDIA records. The next 2,000 valid records are used for
+calibration only. Runtime dependencies are unchanged.
