@@ -610,3 +610,21 @@ Next command to inspect the outstanding compact challenge cases on the evaluatio
 ```sh
 bash evaluation/disconnected.sh -m evaluation.independent_v52 --assets /tmp/v5/small
 ```
+
+## Privacy Core V5.3
+
+12 December 2026 UTC. Baseline `035aba82b0b0c3059dd0004b1f8f32b6920880f1`.
+Runtime `ff19c63e4e76a7af4fe4c5bcde38ad80216df62d`. Workbench unchanged.
+Python 3.12 passed 435 + 434 + 434 tests. MaskFlow and the local demo passed.
+The [paired evaluation](../privacy-core-v5.3.md) records 500 development
+documents, 500 reserved documents and 300 cross-dataset records. Live synthetic
+OpenRouter probes passed on reviewed text and documents and a separate tool
+route using a test-only HTTPS proxy. The nine-case replay still passes 8/9
+with compact or GLiNER and 7/9 with rules. Independent sealed testing and
+operator acceptance remain open. Owner controls merge and deployment.
+
+Next command on the evaluation host to reproduce the remaining finance conflict
+
+```sh
+KAVACH_ASSIST_NER_DIR=/tmp/v5/small .venv/bin/python -m evaluation.assist_replay
+```

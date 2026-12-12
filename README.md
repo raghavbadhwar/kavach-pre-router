@@ -7,7 +7,7 @@ Use a local model offline or send approved English requests to a cloud model. Ka
 [Quickstart](#quickstart) · [Architecture](#architecture) · [Operator setup](docs/offline-privacy-operations.md) · [API reference](docs/gateway-api.md) · [Verification](#verification-and-release-status)
 
 > [!IMPORTANT]
-> This checkout is a release candidate. Live cloud acceptance, broader English privacy qualification, and target-site acceptance remain open. [Verification record](docs/superpowers/checkpoints.md)
+> This checkout is a release candidate. Live synthetic OpenRouter probes passed. Broader privacy qualification and target-site acceptance remain open. [Verification record](docs/superpowers/checkpoints.md)
 
 ## Try the assistant
 
@@ -26,7 +26,7 @@ In a second terminal, try a fictional contact.
 
 The launcher issues separate 15-minute human and agent credentials. Renew local credentials with `./setup-kavach.sh --no-install`.
 
-### V5.2 Privacy Core
+### V5.3 Privacy Core
 
 For a new Codex installation with the optional compact English PII detector, run the following from the checkout.
 
@@ -151,9 +151,9 @@ Keep keys, tokens, vault contents and real documents out of chat and logs.
 
 ## Verification and release status
 
-[V5.2 evidence and training guide](docs/privacy-core-v5.2.md) · Runtime `261d178` passed 1,280 Python tests. On 500 NVIDIA synthetic records, compact fully covered 151 of 478 processed documents, up from 110. Both versions held 22. Compact passed 34 of 40 separate challenge cases in both versions. GLiNER reduced median detection time by 28% on 100 examples.
+[V5.3 evaluation](docs/privacy-core-v5.3.md) · Runtime `ff19c63` passed 1,303 Python tests. On 500 reserved synthetic NVIDIA records, compact fully covered 190 of 491 processed documents, up from 143. Both versions held nine. A separate 300-record AI4Privacy comparison was unchanged.
 
-**Review free-form cloud traffic locally.** On the nine industry examples, compact and GLiNER each passed eight. GLiNER still obscured every designated neutral control. Live OpenRouter and independent site qualification remain open. [Provider tests](docs/provider-matrix.md) · [Previous results](docs/privacy-core-v5.1.md)
+**Keep free-form cloud requests under review.** Two OpenRouter free routes passed limited live checks with synthetic data through a test-only HTTPS proxy. Muse Ember returned masked answers for agents and Kavach restored authorized answers locally. ScaleDown returned a masked tool argument. [Provider checks](docs/provider-matrix.md) · [V5.2 training guide](docs/privacy-core-v5.2.md)
 
 For the paired File #8,412 demo, build the workbench with Node.js 24 and run the bundled replay from the repository root. It verifies the ₹94.2 crore allowed bid, ₹17.8 crore excess, source citations, and ordered approvals. [Fixture and historical verification](evaluation/verification.md)
 

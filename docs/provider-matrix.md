@@ -29,8 +29,9 @@ bash evaluation/disconnected.sh -m evaluation.qualification.egress \
 cat "$out/trace.json"
 ```
 
-No live credentials were configured. The results establish local request and
-reply behavior only. Actual downstream model availability, retention, compliance,
+The offline tests above use fictional credentials. A separate
+[live V5.3 run](privacy-core-v5.3.md#live-cloud-checks) used two free routes
+with synthetic content and a test-only HTTPS proxy. Ongoing model availability, retention, compliance,
 latency and response quality remain unverified. For a connected pilot, follow
 [operator setup](assistant.md) and use fictional fixtures with an authorized
 provider and model. Never submit customer data to establish compatibility.
