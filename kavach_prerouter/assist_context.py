@@ -4,6 +4,7 @@ from dataclasses import replace
 
 from .codex_privacy import MAX_PROMPT_BYTES, contextual_values
 from .errors import GatewayError
+from .financial_spans import bid_operands
 from .person_context import discover
 from .protection import TOKEN
 
@@ -29,7 +30,8 @@ class Context:
                 raise GatewayError(413, "assist_request_too_large")
             visible = TOKEN.sub(lambda m: " " * len(m[0]), text)
             if ner and text not in self.inferred:
-                spans = tuple(ner(visible))
+                operands = bid_operands(scope, visible)
+                spans = tuple(s for s in ner(visible) if not operands or tuple(s) not in operands)
                 self.inferred[text] = spans
                 self.learned.update(visible[a:b] for a, b in spans)
             if policy.context_memory:

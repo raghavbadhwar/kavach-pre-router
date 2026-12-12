@@ -1,4 +1,4 @@
-"""Compact profile only. Mark complete financial values and credential candidates."""
+"""Compact financial and credential candidates, plus local procurement operands."""
 
 import re
 
@@ -58,3 +58,27 @@ def spans(text):
         a, b = match.span()
         if any(c.isdigit() for c in value) or _ACCESS.search(text, max(0, a - 64), b + 32):
             yield a, b
+
+
+# A closed arithmetic clause for the local procurement workflow. Never infer
+# permission to release other currency amounts from a document's topic.
+_PROCUREMENT = re.compile(r"\b(?:tender|procurement|auction)\b", re.I)
+_BID = re.compile(
+    r"(?:^|(?<=[.!?;\n]))[ \t]*(?P<clause>base[ \t]+"
+    r"(?P<base>(?P<currency>₹|INR|USD|EUR|GBP|[$€£])[ \t]*(?P<x>[0-9]{1,9}(?:\.[0-9]{1,2})?))"
+    r"(?P<scale>[ \t]+(?:crore|lakh|million|billion))?,[ \t]*"
+    r"rate[ \t]+[0-9]{1,3}(?:\.[0-9]{1,4})?%,[ \t]*bid[ \t]+"
+    r"(?P<bid>(?P=currency)[ \t]*(?P<y>[0-9]{1,9}(?:\.[0-9]{1,2})?))"
+    r"(?(scale)(?P=scale)))(?=[.!?;](?:\s|$)|\n|$)", re.I,
+)
+
+
+def bid_operands(scope, text, *, sent=None):
+    """Exempt only exact local operands from inferred masks, never explicit ones."""
+    if (getattr(scope, "policy", None) != "ONPREM_ONLY"
+            or (scope.domain, scope.task) != ("privacy", "assist")
+            or "bid" not in text.lower() or not _PROCUREMENT.search(text if sent is None else sent)):
+        return set()
+    return {m.span(group) for m in _BID.finditer(text)
+            if sent is None or re.search(re.escape(m["clause"]) + r'(?=[.!?;](?:\s|"|$)|["\n]|$)', sent)
+            for group in ("base", "x", "bid", "y")}

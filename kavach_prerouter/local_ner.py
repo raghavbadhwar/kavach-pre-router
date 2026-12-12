@@ -106,10 +106,10 @@ def load_ner(directory, profile=None):
             from .gliner_ner import load
             return load(model_bytes, tokenizer_bytes)
         if profile == MODELS["compact"]:
-            from . import attribute_spans, context_detector, financial_spans, identifier_model
+            from . import attribute_spans, context_detector, credential_verifier, financial_spans, identifier_model
 
             data = _verified(Path(__file__).with_name("context.bin"),
-                             "4ebc0bc51d2d1d70f41404fe9148296432769ff8929454041e11cb10e551da8e")
+                             "cfcd9fca1ad95462ed0f7a8e6f302e832ae4d2ff665d58368d1239c4f0e04845")
             weights = memoryview(np.frombuffer(data, dtype="<i2").astype("=i2", copy=False))
         tokenizer = Tokenizer.from_str(tokenizer_bytes.decode("utf-8"))
         tokenizer.no_truncation()
@@ -167,6 +167,7 @@ def load_ner(directory, profile=None):
             if profile == MODELS["compact"]:
                 found.extend(identifier_model.spans(text))
                 found.extend(financial_spans.spans(text))
+                found.extend(credential_verifier.spans(text))
                 found.extend(attribute_spans.spans(text))
                 found.extend(context_detector.spans(text, weights))
             return _scheduled_counts(text, _complete_spans(text, found))

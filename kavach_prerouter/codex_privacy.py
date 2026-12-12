@@ -10,6 +10,7 @@ import unicodedata
 from . import contact_spans, credential_spans, documents, field_spans, structural_packs
 from .document_worker import validate_text
 from .errors import GatewayError
+from .financial_spans import bid_operands
 from .json_input import strict_loads
 from .policy import AMOUNT, DATE_VALUE, TASKS
 from .protection import Declarations, TOKEN, TOKEN_PREFIX, analyze_text, require_hidden
@@ -239,7 +240,7 @@ def contextual_values(text):
             for match in pattern.finditer(text)}
 
 
-def _fact_spans(text):
+def _fact_spans(text, operands=()):
     yield from contact_spans.spans(text)
     yield from field_spans.spans(text)
     for identifier in _IDENTIFIER.finditer(text):
@@ -249,7 +250,9 @@ def _fact_spans(text):
     for time in _CLOCK.finditer(text):
         yield time.span()
     for amount in _FOREIGN_AMOUNT.finditer(text):
-        yield amount.span("amount" if amount["amount"] else "suffix_amount")
+        span = amount.span("amount" if amount["amount"] else "suffix_amount")
+        if span not in operands:
+            yield span
     for amount in _FINANCIAL_AMOUNT.finditer(text):
         yield amount.span("amount")
     if _PRIVATE_EVENT.search(text):
@@ -263,7 +266,7 @@ def _fact_spans(text):
         for occurrence in re.finditer(r"(?<!\w)" + re.escape(value) + r"(?!\w)", text, re.IGNORECASE):
             yield occurrence.span()
     for amount in AMOUNT.finditer(text):
-        if any(amount[group] for group in ("currency_in", "currency_out")):
+        if amount.span("amount") not in operands and any(amount[group] for group in ("currency_in", "currency_out")):
             yield amount.span("amount")
 
 
@@ -308,7 +311,7 @@ def mask_prompt(scope, release_id, text, sensitive_values, vault, *, csv_source=
     required, people = declarations.request_values({"input": analysis_text})
     required |= documents.document_values(analysis_text, declarations, csv_source=csv_source)
     people |= declarations.people(analysis_text)
-    explicit.extend(_fact_spans(analysis_text))
+    explicit.extend(_fact_spans(analysis_text, bid_operands(scope, analysis_text)))
     explicit.extend(_credential_spans(analysis_text))
     plan = analyze_text(analysis_text, protected=required, structural=True, people=people, extra_spans=explicit)
     if history:
@@ -379,8 +382,9 @@ def check_reply(scope, release_id, sent_prompt, text, vault, *, private_terms=()
             if _escaped_credential_key(part):
                 parts[index] = "[REDACTED]"
                 continue
-            spans = list(ranges)
-            spans.extend(_fact_spans(part))
+            operands = bid_operands(scope, part, sent=sent_prompt)
+            spans = [s for s in ranges if s not in operands]
+            spans.extend(_fact_spans(part, operands))
             spans.extend(_credential_spans(part))
             for term in private_terms:
                 spans.extend(m.span() for m in re.finditer(re.escape(term), part, re.IGNORECASE))

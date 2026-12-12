@@ -2,6 +2,8 @@
 import re
 from zlib import crc32
 
+from ._verified_phrases import PHRASES
+
 SIZE = 1 << 20
 _TOKEN = re.compile(r"\w+(?:['’_-]\w+)*|[^\w\s]")
 _SHAPE = re.compile(r"[A-Z]+|[a-z]+|\d+")
@@ -25,9 +27,22 @@ def features(text):
         yield m.span(), tuple(crc32(value.encode(), j) & (SIZE-1) for j, value in enumerate(values))
 
 
+_PHRASE = re.compile(r"\b(?:" + "|".join(map(re.escape, sorted(PHRASES, key=lambda p: (-len(p), p)))) + r")\b", re.I)
+
+
+def verify_phrases(text, uncertain):
+    """Require both local classifier evidence and an independent phrase match."""
+    if uncertain:
+        for match in _PHRASE.finditer(text):
+            cutoff = -192 if " " in match[0] else -64
+            if any(uncertain.get(i, -193) >= cutoff for i in range(*match.span())):
+                yield match.span()
+
+
 def spans(text, weights, threshold=-128):
     """Join contiguous private tokens, including intervening horizontal spaces."""
     pending = None
+    uncertain = {}
     for (a, b), row in features(text):
         # Small counts in business tasks are easily confused with ages.
         # Specific age, PIN and CVV rules continue to run independently.
@@ -35,13 +50,16 @@ def spans(text, weights, threshold=-128):
         minimum = threshold
         if token.isdigit() and len(token) < 4:
             minimum = 320
-        elif token.isalpha():
+        elif token.isalpha() or token.replace("-", "").isalpha():
             # A blanked placeholder removes the lexical context used in training.
             blanked = " " * 16 in text[max(0, a-24):a] or " " * 16 in text[b:b+24]
             minimum = 256 if token.islower() or blanked else 96
         elif "_" in token and token.islower() and not any(c.isdigit() for c in token):
             minimum = 192
-        if sum(weights[i] for i in row) < minimum:
+        score = sum(weights[i] for i in row)
+        if token.isalpha() and -192 <= score < minimum:
+            uncertain[a] = score
+        if score < minimum:
             continue
         if not any(c.isalnum() for c in text[a:b]):
             continue
@@ -53,3 +71,4 @@ def spans(text, weights, threshold=-128):
             pending = a, b
     if pending:
         yield pending
+    yield from verify_phrases(text, uncertain)
