@@ -34,3 +34,27 @@ def test_public_text(source):
 ])
 def test_explicit_fields(text, value):
     assert value in [text[a:b] for a, b in spans(text)]
+
+
+@pytest.mark.parametrize("text,secret", [
+    ("Enter c@noe?8.0 as your password.", "c@noe?8.0"),
+    ("Passphrase was “four other ordinary words”.", "four other ordinary words"),
+    ("Temporary password (synonym).", "synonym"),
+    ("Set ‘test’ as the temporary PIN.", "test"),
+])
+def test_unusual_wrapping(text, secret):
+    from kavach_prerouter.credential_spans import spans as protected
+    assert any(secret in text[a:b] for a, b in protected(text))
+
+
+def test_approved_markdown_preserves_delimiters():
+    from kavach_prerouter.codex_privacy import check_reply, mask_prompt
+    from kavach_prerouter.security import Scope
+    from tests.test_context_privacy import FakeVault
+
+    scope = Scope("demo", "case", "session", domain="privacy", task="assist", capabilities={"reveal"})
+    vault = FakeVault()
+    text = "Change the passphrase to `one fictional example` before noon."
+    masked = mask_prompt(scope, "fixture", text, [], vault)
+    assert "fictional" not in masked
+    assert check_reply(scope, "fixture", masked, masked, vault)["answer"] == text

@@ -32,6 +32,19 @@ _ASSIGNED = re.compile(
     r"""(?:"(?P<double>(?:\\.|[^"\\\r\n])++)"|'(?P<single>[^'\r\n]++)'|"""
     r"""`(?P<code>[^`\r\n]++)`|(?P<bare>[^\s,;\]}"']+))""", re.I,
 )
+# An instruction may put the credential before its label. Keep embedded
+# punctuation intact, including punctuation absent from typical identifiers.
+_BEFORE_LABEL = re.compile(
+    r"\b(?:use|set|enter|type|choose|provide)[ \t]+"
+    r"""(?P<value>“[^”\r\n]{1,512}”|‘[^’\r\n]{1,512}’|"[^"\r\n]{1,512}"|'[^'\r\n]{1,512}'|`[^`\r\n]{1,512}`|[^\s]{1,512})"""
+    r"[ \t]+(?:as|for)[ \t]+(?:(?:the|a|my|our|your|new|temporary|access)[ \t]+){0,3}"
+    r"(?:password|passphrase|passwd|pwd|pin|passcode|api[ _-]?key|access[ _-]?token)\b", re.I,
+)
+_WRAPPED = re.compile(
+    rf"\b(?:{_LOGIN}|{_CODE})\b[ \t]*(?:(?:is|was|to)\b|[:=])?[ \t]*"
+    r"(?:“(?P<double>[^”\r\n]{1,512})”|‘(?P<single>[^’\r\n]{1,512})’|"
+    r"\((?P<paren>[^()\r\n]{1,512})\))", re.I,
+)
 _IMPLICIT = re.compile(
     rf"""\b(?:{_LOGIN}s?|user|log[ \t]+in[ \t]+as|signed[ \t]+in[ \t]+as)\b,?[ \t]++"""
     r"(?:(?:such as|like|provided is)[ \t]++)?"
@@ -94,6 +107,10 @@ def spans(text):
     for pattern in (_NUMBER, _REVERSE, _VERIFY, _HANDLE, _BANK_CODE, _SWIFT, _IDENTIFIER, _AUTH):
         for match in pattern.finditer(text):
             yield match.span("value")
+    for match in _BEFORE_LABEL.finditer(text):
+        yield match.span("value")
+    for match in _WRAPPED.finditer(text):
+        yield match.span(match.lastgroup)
     for match in _ASSIGNED.finditer(text):
         start, end = match.span(match.lastgroup)
         if match.lastgroup == "bare" and end > start + 1 and text[end - 1] == ".":

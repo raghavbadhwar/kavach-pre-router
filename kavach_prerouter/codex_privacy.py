@@ -377,7 +377,12 @@ def check_reply(scope, release_id, sent_prompt, text, vault, *, private_terms=()
         if not part:
             continue
         label = _field_label(part, parts[index+1], sent_prompt) if index+1 < len(parts) else None
-        key = (part, ranges, label)
+        # Splitting a Markdown code span at its approved placeholder can
+        # make the opening backtick look like a one-character password.
+        code = (index + 2 < len(parts) and part.endswith("`")
+                and parts[index + 2].startswith("`")
+                and part + parts[index + 1] + "`" in sent_prompt)
+        key = (part, ranges, label, code)
         if key not in checked:
             if _escaped_credential_key(part):
                 parts[index] = "[REDACTED]"
@@ -385,7 +390,8 @@ def check_reply(scope, release_id, sent_prompt, text, vault, *, private_terms=()
             operands = bid_operands(scope, part, sent=sent_prompt)
             spans = [s for s in ranges if s not in operands]
             spans.extend(_fact_spans(part, operands))
-            spans.extend(_credential_spans(part))
+            spans.extend(s for s in _credential_spans(part)
+                         if not (code and s == (len(part) - 1, len(part))))
             for term in private_terms:
                 spans.extend(m.span() for m in re.finditer(re.escape(term), part, re.IGNORECASE))
             checked[key] = analyze_text(part, structural=True, extra_spans=spans, field_label=label).render(
