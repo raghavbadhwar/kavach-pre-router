@@ -562,3 +562,21 @@ Next diagnostic command, expected to report two failures until the remaining pub
 ```sh
 bash evaluation/disconnected.sh -m evaluation.assist_replay
 ```
+
+## Privacy Core V5
+
+12 December 2026 UTC. Baseline `74ba8d48f5c01f31d0e3b74abcb6033ca768a883`.
+Runtime `5b83352b9fc613aa34bf19957239dca2f0e440db`, unchanged workbench tree
+`75e2151272632468b2d7655e4adc76cd5c53b465`. Separate Linux SDK example
+`f2a715fbad8ebeb8ccd6696b0432523aabfd605b`.
+
+- Python 3.12 passed 415 tests in each of three shards, 1,245 total. The disconnected 194-test subset passed. MaskFlow, demo, paired workbench replay, review and routing checks passed. Node 24 passed 38 tests, typecheck and production build.
+- The reviewed CLI sent the approved request once to a simulated OpenRouter endpoint. Replay was blocked. Managed local Qwen restored the CLI contact and kept MCP masked. Traces of the subset and both replays recorded zero non-loopback attempts and zero unresolved destinations. No live OpenRouter inference was tested.
+- The [English comparison](../privacy-core-v5.md) reports 500 fresh records, two development samples and 50,000 synthetic template cases. The nine-case industry diagnostic still fails with rules, compact and GLiNER. Keep free-form dispatch under review. Independent sealed evaluation, signed site installation, recovery and operator acceptance remain open. The owner controls merge and deployment.
+- Separate reference check only. AgentCloak 1.0.0 linux/amd64 manifest `sha256:4cef0de9a4779b8f93776d354b6ec2453865da2940c22f4a53c487a55ca4f825` reported healthy at startup and after restart.
+
+Next command to reproduce the outstanding industry failures from the repository root with the default detector configuration
+
+```sh
+bash evaluation/disconnected.sh -m evaluation.assist_replay
+```

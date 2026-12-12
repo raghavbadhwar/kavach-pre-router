@@ -44,8 +44,9 @@ their canonical path privately, and exports `KAVACH_ASSIST_NER_DIR` only for
 `kavach serve`. Re-running setup without the option preserves the stored path.
 Use `--no-install --ner-assets DIR` to update only the stored path.
 
-For an online install that also downloads and stages the pinned assets, use
-`--with-ner`:
+For online installation choose one [detector](local-ner.md). Use
+`--with-compact-ner` for a small English model or `--with-gliner` for higher
+coverage under review. For the original model use either command below.
 
 ```sh
 ./setup-kavach.sh --with-ner

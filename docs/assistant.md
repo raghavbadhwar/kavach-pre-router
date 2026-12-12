@@ -8,6 +8,7 @@ The `kavach-private` model serves English text through the CLI, Chat Completions
 | V2 | Restrict applications, model, destination and public wording. Mask private fields. Optionally require a local privacy assessment | Exercise held, malformed, expired, changed-policy and wrong-scope requests |
 | V3 | Recheck conversation history and named tool calls, buffer text streams, and give agents submit-only credentials | Replay across users and verify the CLI, MCP and SDK paths |
 | V4 | Check outgoing OpenRouter bytes and sign checked exchanges. Optionally add English entity recognition, expiring corrections and typed aliases | Compare the signed digests with captured bytes and reject a changed alias |
+| V5 | Detect additional English identifiers and labeled fields, select a pinned detector, and route one trusted SDK command | Run the [evaluation](privacy-core-v5.md) and [command preflight](connect.md) |
 
 ## Run locally
 
@@ -26,6 +27,14 @@ Use stdin for sensitive prompts to keep them out of shell history. The assistant
 The managed runtime waits up to 90 seconds for a provider read by default. This accommodates buffered CPU generation on a busy host. The CLI and MCP client use a 100-second read timeout. The gateway checks the complete reply before displaying any text.
 
 For an existing OpenAI-compatible local server, use `./setup-kavach.sh --external-local`, set `local_model` in the private policy to its model ID, and export `KAVACH_LOCAL_URL` as its loopback origin before starting the gateway. For offline provisioning, stage locked wheels for the target platform and the four verified model assets in advance. Place the assets in the data directory's `assets/` folder and set `KAVACH_WHEELHOUSE` to the absolute wheel directory. The installer then uses pip in no-index mode and verifies the staged assets. Follow the [signed transfer procedure](../evaluation/qualification/offline-operator.md) for site acceptance.
+
+## V5 detection and integration
+
+V5 adds masking of English phone and SSN formats, groupings of financial credentials, and labeled values in Markdown, JSON and delimited tables. Eight-digit declared accounts support equivalent separators. Some unlabeled numbers and public field names can be masked. Irregular tables, ambiguous prose and embedded files still need inspection.
+
+Use [connect](connect.md) to configure a trusted child process. An agent that can open its own provider connections needs additional OS or network isolation. MCP registration alone cannot enforce that boundary. Keep untrusted processes away from the launcher's keys and human credential.
+
+Select the [local detector](local-ner.md) using the installer. To require one specific detector, add `"ner_profile": "compact"`, `"ner_profile": "gliner"` or `"ner_profile": "standard"` to the private policy. Restart the gateway. Missing or mismatched assets stop startup. Model changes alter the policy digest and require resubmission of pending reviews.
 
 ## V4 privacy controls
 
