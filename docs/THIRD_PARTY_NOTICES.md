@@ -45,3 +45,10 @@ license](https://creativecommons.org/licenses/by/4.0/). Kavach lowercased
 recurrent attribute phrases and filtered them by annotation frequency
 with [this script](../evaluation/train_profile_terms.py). No source documents
 are bundled with the vocabulary.
+
+The [compact context weights](../kavach_prerouter/context.bin) are derived
+from [NVIDIA Corporation, Nemotron-PII](https://huggingface.co/datasets/nvidia/Nemotron-PII)
+under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Kavach
+converted synthetic span annotations to binary token labels, trained a
+linear classifier on hashed text features and quantized the resulting
+coefficients. [Training code](../evaluation/train_context.py).

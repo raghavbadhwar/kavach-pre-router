@@ -645,3 +645,21 @@ Next command on the evaluation host to repeat the compact overhead check
 ```sh
 bash evaluation/disconnected.sh -m evaluation.compact_latency /tmp/v5/small --pairs 300
 ```
+
+## 2026-12-12 UTC · V6.2 compact English
+
+Runtime `9e6e31331c21ddcd2f740abd4608f65c943733e1` against V6 `cd83723daa60c206c1782dc8004c298a874fcb4a`. [Paired results and limitations](../privacy-core-v6.2.md). The three shards passed 470, 470 and 469 tests with the prepared asset paths. MaskFlow smoke and standalone demo passed. The compact industry replay failed the finance case. The two live probes were synthetic only. No production merge or deployment.
+
+```sh
+export KAVACH_TEST_GLINER_DIR=/tmp/v5/gliner KAVACH_TEST_COMPACT_DIR=/tmp/v5/small KAVACH_TEST_NER_DIR=/tmp/kavach-ner KAVACH_NATIVE_LIB=/tmp/kavach-rust/libkavach_ascii.so KAVACH_TEST_HAPROXY_ROOT=/tmp/v3-proxy/verified KAVACH_TEST_CODEX_EXECUTABLE=/opt/codex/bin/codex
+for i in 1 2 3; do .venv/bin/python -m pytest -q -rs -p evaluation.pytest_shards --kavach-test-shard "$i/3"; done
+.venv/bin/python evaluation/maskflow_smoke.py
+.venv/bin/python -m evaluation.demo
+KAVACH_ASSIST_NER_DIR=/tmp/v5/small .venv/bin/python -m evaluation.assist_replay
+bash evaluation/disconnected.sh -m evaluation.independent_v52 --assets /tmp/v5/small
+bash evaluation/disconnected.sh -m evaluation.english_coverage /tmp/k62/page4.json --assets /tmp/v5/small
+bash evaluation/disconnected.sh -m evaluation.english_coverage /tmp/k62/ai*.json --assets /tmp/v5/small
+bash evaluation/disconnected.sh -m evaluation.compact_latency /tmp/v5/small --pairs 300
+```
+
+Gate-only follow-up `5a694956644eb2943258afeaffb19129758a101c` passed both tests with `.venv/bin/python -m pytest -q tests/test_v62_gate.py`. Next command from the unpacked source directory is `python -m evaluation.coverage_gate --pair ../evidence/base-nv.json ../evidence/new-nv.json --pair ../evidence/base-ai.json ../evidence/new-ai.json`. Expected exit 1. Resolve remaining misses and excess masking before reassessing on fresh records.

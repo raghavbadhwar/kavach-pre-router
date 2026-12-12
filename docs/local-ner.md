@@ -42,3 +42,27 @@ or obscure useful words. Review sensitive text and use explicit private
 values for known secrets. Compact and GLiNER now use up to two ONNX
 intra-op threads when the process has affinity to multiple CPUs. Test under
 the deployment CPU quota and concurrency level.
+
+### V6.2 context detector
+
+The compact profile also loads a 2 MiB classifier from
+`kavach_prerouter/context.bin`. Keep this file with the Python sources.
+Missing or modified weights cause a hold. The standard and GLiNER profiles
+do not load it. The classifier adds candidate spans. It cannot authorize a
+cloud request. Its confidence thresholds depend on token shape and context,
+so short numbers, ordinary words and text near blanked placeholders can
+still be missed. Review both the masked payload and retained task facts.
+
+To reproduce the weights, prepare the pinned training environment and
+NVIDIA training Parquet file in the [training guide](privacy-core-v5.2.md).
+Run from the repository root.
+
+```sh
+OPENBLAS_NUM_THREADS=1 "$work/venv/bin/python" -m evaluation.train_context "$work" "$work/context.bin"
+sha256sum "$work/context.bin" kavach_prerouter/context.bin
+```
+
+The shipped file has SHA-256
+`4ebc0bc51d2d1d70f41404fe9148296432769ff8929454041e11cb10e551da8e`.
+The trainer prints token-level calibration diagnostics. See the
+[release evaluation](privacy-core-v6.2.md) for full-span and document results.

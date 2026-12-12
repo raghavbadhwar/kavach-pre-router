@@ -26,7 +26,7 @@ In a second terminal, try a fictional contact.
 
 The launcher issues separate 15-minute human and agent credentials. Renew local credentials with `./setup-kavach.sh --no-install`.
 
-### V6 Privacy Core
+### V6.2 Privacy Core
 
 For a new Codex installation with the optional compact English PII detector, run the following from the checkout.
 
@@ -151,9 +151,9 @@ Keep keys, tokens, vault contents and real documents out of chat and logs.
 
 ## Verification and release status
 
-[V6 evaluation](docs/privacy-core-v6.md) · Runtime `28f2c35` passed 1,368 Python tests. On two fresh English samples of 500 records each, compact full-span coverage rose from 81.0% to 85.4% on NVIDIA and from 70.1% to 75.6% on AI4Privacy. Most incompletely protected records still passed the additional outbound check.
+[V6.2 evaluation](docs/privacy-core-v6.2.md) · Compact full-span coverage increased from 87.07% to 93.51% on NVIDIA and from 75.28% to 87.80% on AI4Privacy across 1,000 fresh English records. **Both remain below 99%.** The new detector also hid more unannotated text.
 
-**Review sensitive free-form requests locally.** The gateway can [hold suspected residual identifiers](docs/assistant.md#handling-a-cloud-privacy-hold). The live synthetic OpenRouter document probe returned a restored human response and a masked agent response. One agent attempt was rate limited. [V5.3 provider tests](docs/privacy-core-v5.3.md) · [Training guide](docs/privacy-core-v5.2.md)
+**Review sensitive free-form requests locally.** Three test passwords went unmasked. The [outbound check](docs/assistant.md#handling-a-cloud-privacy-hold) missed most incomplete records. Two synthetic OpenRouter probes verified local restoration for an authorized human and a masked answer for a submit-only agent. [Previous evaluation](docs/privacy-core-v6.md) · [Local model guide](docs/local-ner.md)
 
 For the paired File #8,412 demo, build the workbench with Node.js 24 and run the bundled replay from the repository root. It verifies the ₹94.2 crore allowed bid, ₹17.8 crore excess, source citations, and ordered approvals. [Fixture and historical verification](evaluation/verification.md)
 
