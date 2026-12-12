@@ -594,3 +594,19 @@ Next command with the staged compact assets on the evaluation host
 ```sh
 KAVACH_ASSIST_NER_DIR=/tmp/v5/small .venv/bin/python -m evaluation.assist_replay
 ```
+
+## Privacy Core V5.2
+
+12 December 2026 UTC. Runtime `261d178201b671e4f27cd2de0c39cee1926cf179`,
+baseline `7f828ced14dcc22715db0bee6e4ee4e9db91beb0`. Workbench tree unchanged.
+Python 3.12 passed 427 + 427 + 426 tests. MaskFlow, demo and disconnected
+Qwen replay passed. [Verification and reproduction](../privacy-core-v5.2.md)
+include the training, independent challenge, timing and simulated providers.
+Live provider acceptance, sealed operator assessment and site verification
+remain open. The owner handles merge and deployment.
+
+Next command to inspect the outstanding compact challenge cases on the evaluation host
+
+```sh
+bash evaluation/disconnected.sh -m evaluation.independent_v52 --assets /tmp/v5/small
+```

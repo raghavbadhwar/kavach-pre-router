@@ -26,7 +26,7 @@ In a second terminal, try a fictional contact.
 
 The launcher issues separate 15-minute human and agent credentials. Renew local credentials with `./setup-kavach.sh --no-install`.
 
-### V5.1 Privacy Core
+### V5.2 Privacy Core
 
 For a new Codex installation with the optional compact English PII detector, run the following from the checkout.
 
@@ -42,7 +42,7 @@ For a trusted OpenAI-compatible program, run `./kavach-data/assist/kavach connec
 | Installation option | Best starting point |
 | --- | --- |
 | No detector flag | Low latency for fixed templates with explicit private slots |
-| `--with-compact-ner` | English PII detection on a CPU with 29 MB of model weights |
+| `--with-compact-ner` | English BERT plus a trained identifier classifier on CPU, about 29 MB of weights |
 | `--with-gliner` | Higher coverage on free-form English documents with human review |
 | `--with-ner` | Existing installations using the original 109 MB named-entity detector |
 
@@ -151,11 +151,9 @@ Keep keys, tokens, vault contents and real documents out of chat and logs.
 
 ## Verification and release status
 
-[V5.1 results and reproduction](docs/privacy-core-v5.1.md) · Runtime `607d299` passed 261 focused tests and 50,000 generated round trips. On nine public industry examples, compact passed eight and GLiNER passed seven. GLiNER still hid all six neutral controls. Keep free-form cloud traffic under review.
+[V5.2 evidence and training guide](docs/privacy-core-v5.2.md) · Runtime `261d178` passed 1,280 Python tests. On 500 NVIDIA synthetic records, compact fully covered 151 of 478 processed documents, up from 110. Both versions held 22. Compact passed 34 of 40 separate challenge cases in both versions. GLiNER reduced median detection time by 28% on 100 examples.
 
-The earlier V5 runtime `5b83352` passed **1,245 Python tests** and **38 workbench tests**. A disconnected CLI replay sent the approved bytes once to simulated OpenRouter and blocked reuse. A local Qwen replay restored the fictional contact for the human CLI and kept it masked for MCP.
-
-**V5 baseline.** Across 500 additional English synthetic records, V5 with compact detection fully masked 68.5% of processed labels. GLiNER covered 92.6% but hid more useful information and passed only 3 of 9 industry examples. [Accuracy and latency](docs/privacy-core-v5.md) · [Release checks](docs/superpowers/checkpoints.md#privacy-core-v5)
+**Review free-form cloud traffic locally.** On the nine industry examples, compact and GLiNER each passed eight. GLiNER still obscured every designated neutral control. Live OpenRouter and independent site qualification remain open. [Provider tests](docs/provider-matrix.md) · [Previous results](docs/privacy-core-v5.1.md)
 
 For the paired File #8,412 demo, build the workbench with Node.js 24 and run the bundled replay from the repository root. It verifies the ₹94.2 crore allowed bid, ₹17.8 crore excess, source citations, and ordered approvals. [Fixture and historical verification](evaluation/verification.md)
 

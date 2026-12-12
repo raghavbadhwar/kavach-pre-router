@@ -24,3 +24,17 @@ The CPython Linux x86_64 profile pins uvloop 0.23.0 and httptools 0.9.0 alongsid
 | `httptools-0.9.0-cp312-cp312-manylinux1_x86_64.manylinux_2_28_x86_64.manylinux_2_5_x86_64.whl` | `3e3201fe4d46e0d15d7ff9fafc94a605da9eb82d2c5b9837f0368acb325481f1` |
 
 The uvloop tag pins libuv at `1cfa32ff59c076ffb6ed735bbc8c18361558661f`. The httptools tag pins http-parser at `2343fd6b5214b2ded2cdcf76de2bf60903bb90cd` and llhttp at `0e815792b167a9bd8ace259b95b7da953776c288`. [uvloop source](https://github.com/MagicStack/uvloop/tree/c5f7debaabe98bba70859aa0120db243775c255c) · [libuv license](https://github.com/libuv/libuv/blob/1cfa32ff59c076ffb6ed735bbc8c18361558661f/LICENSE) · [httptools source](https://github.com/MagicStack/httptools/tree/104198474662752f4f4845c79007100829aff442)
+
+## Compact identifier model
+
+The [decision tree](../kavach_prerouter/_identifier_weights.py) is trained on
+[Nemotron-PII by NVIDIA Corporation](https://huggingface.co/datasets/nvidia/Nemotron-PII/tree/b70ffaf5ff39e079776134c5bf4381f00a9fd1ed)
+under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+Kavach selected synthetic English records, converted labeled spans to token
+features, fitted a classifier and reduced it to integer decisions. The original
+records are downloaded separately. NVIDIA does not endorse this adaptation.
+
+Offline training uses a [separate lock](../evaluation/identifier-training.lock)
+for PyArrow (Apache-2.0), NumPy, SciPy and scikit-learn (BSD-3-Clause) and
+their dependencies. Keep the license notices in installed distributions if
+redistributing a training environment.

@@ -4,7 +4,7 @@ Choose one detector. All three run locally with pinned weights and tokenizers. D
 
 | Policy `ner_profile` | Installer flag | What the detector adds |
 | --- | --- | --- |
-| `compact` | `--with-compact-ner` | Small BERT with 24 PII categories including passwords and financial identifiers |
+| `compact` | `--with-compact-ner` | Small BERT with 24 PII categories plus a [trained identifier classifier](privacy-core-v5.2.md) for digit-bearing tokens |
 | `gliner` | `--with-gliner` | GLiNER small INT8 with 26 English labels and overlapping span windows |
 | `standard` | `--with-ner` | Original person, organization and location model |
 
