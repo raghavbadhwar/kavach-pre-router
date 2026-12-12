@@ -23,13 +23,19 @@ class Context:
         self.ner = ner
         if not policy.context_memory and not ner:
             return
+        seen = set()
         total = 0
         for text in sources:
             total += len(text.encode("utf-8"))
             if total > MAX_PROMPT_BYTES:
                 raise GatewayError(413, "assist_request_too_large")
+            # Count every occurrence toward the limit. Request-local evidence
+            # from identical source text is independent of its message index.
+            if text in seen:
+                continue
+            seen.add(text)
             visible = TOKEN.sub(lambda m: " " * len(m[0]), text)
-            if ner and text not in self.inferred:
+            if ner:
                 operands = bid_operands(scope, visible)
                 spans = tuple(s for s in ner(visible) if not operands or tuple(s) not in operands)
                 self.inferred[text] = spans

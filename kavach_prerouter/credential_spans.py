@@ -6,13 +6,14 @@ from .errors import GatewayError
 
 # Preserve separators in the value. Masking separate groups can expose the
 # length and leave the last group visible when a detector stops at a space.
-_CODE = (r"(?:pin|otp|cvv2?|cvc2?|passcode|one[ _-]?time[ _-]?(?:code|password|pin)|"
+_CODE = (r"(?:pin|otp|(?:(?:credit[ _-]?)?card[ _-]?)?(?:cvv2?|cvc2?)|ccv|passcode|one[ _-]?time[ _-]?(?:code|password|pin)|"
          r"(?:security|verification|authentication|confirmation|recovery|backup|2fa|mfa)[ _-]?code)")
 _ACCOUNT = (r"(?:(?:account|acct|a/c|card|routing|aba|iban)"
             r"(?:[ _-]?(?:number|no|id|code))?|sort[ _-]?code)")
 _LOGIN = (r"(?:user[ _-]?(?:name|id)|login[ _-]?(?:name|id)|screen[ _-]?name|"
-          r"handle|password|passwd|passphrase|pwd|access[ _-]?key|api[ _-]?key|client[ _-]?secret|access[ _-]?token)")
-_GAP = r"""["']?[ \t]*(?:(?:is|was|equals|ending in)\b[ \t]*)?(?:[:=#–—-][ \t]*)?["'\x60]?"""
+          r"handle|password|passwd|passphrase|pwd|access[ _-]?(?:key|code)|api[ _-]?key|client[ _-]?secret|"
+          r"(?:access|auth|session|csrf|xsrf|jwt)[ _-]?token|session[ _-]?(?:id|key|cookie))")
+_GAP = r"""["']?[ \t]*(?:(?:is|was|equals|ending (?:in|with))\b[ \t]*)?(?:[:=#–—-][ \t]*)?["'\x60]?"""
 _DIGITS = r"\d(?:[ \t-]?\d){2,18}(?!\w)"
 _NUMBER = re.compile(rf"\b(?:{_CODE}|{_ACCOUNT})\b\.?{_GAP}(?P<value>{_DIGITS})", re.I)
 # A purpose may intervene between a verification label and its digits.
@@ -27,19 +28,31 @@ _PHRASE_LINE = re.compile(
     r"""(?P<value>[^\s"'`“‘<][^\r\n;|]{0,510}\S)[ \t]*\r?$""", re.I | re.M,
 )
 _REVERSE = re.compile(
-    rf"(?<!\w)(?P<value>{_DIGITS})[ \t]+(?:is|as)[ \t]+(?:(?:your|my|the)[ \t]+)?"
+    rf"(?<!\w)(?P<value>{_DIGITS})[ \t]+(?:is|as)[ \t]+"
+    r"(?:(?:your|my|the|new|temporary|access)[ \t]+){0,3}"
     rf"(?:{_CODE}|{_ACCOUNT})\b", re.I,
 )
 _VERIFY = re.compile(
     r"\b(?:enter|use|type)[ \t]+(?P<value>\d(?:[ -]?\d){3,7})[ \t]+"
     r"to[ \t]+(?:verify|authenticate|sign in|log in|login|unlock)\b", re.I,
 )
+_CODE_SUFFIX = re.compile(
+    r"\b(?P<value>\d{3,8})\b(?=[ \t]+(?:code to (?:connect|access|unlock|log in|verify)|"
+    r"is (?:required |needed )?to (?:verify|authenticate|sign in)|on (?:your|the) card)\b)", re.I,
+)
+# Card security digits often follow a card number without a separate label.
+# Keep the association local. Never treat arbitrary nearby quantities as CVVs.
+_CARD_SUFFIX = re.compile(
+    r"(?<!\d)(?:\d[ -]?){12,18}\d\b[,.:]?[ \t]+"
+    r"(?:(?:issued by [a-z -]{2,24} and|(?:along )?with|and|&|code|ending (?:with|in))[ \t]+)?"
+    r"(?P<value>\d{3,4})\b(?![.,]\d|[ \t]+(?:units?|days?|items?|boxes|orders?)\b)", re.I,
+)
 
 # A direct assignment can be entirely alphabetic. In ordinary prose require
 # stronger evidence so that instructions like "password requirements" survive.
 _ASSIGNED = re.compile(
     rf"""\b{_LOGIN}\b\*{{0,2}}(?:[ \t]+for[ \t]+[^:.\r\n]{{1,64}}?)?["']?[ \t]*"""
-    r"""(?:[:=—–]|\b(?:is|was|to)\b|(?<=[ \t])(?=["'\x60]))[ \t]*"""
+    r"""(?:[:=—–]|\|(?=[ \t]*+[^\s|]{0,255}[\d!#@$_+])|\b(?:is|was|to)\b|(?<=[ \t])(?=["'\x60]))[ \t]*"""
     r"""(?:"(?P<double>(?:\\.|[^"\\\r\n])++)"|'(?P<single>[^'\r\n]++)'|"""
     r"""`(?P<code>[^`\r\n]++)`|(?P<bare>[^\s,;\]}"']+))""", re.I,
 )
@@ -58,7 +71,7 @@ _WRAPPED = re.compile(
 )
 _IMPLICIT = re.compile(
     rf"""\b(?:{_LOGIN}s?|user|log[ \t]+in[ \t]+as|signed[ \t]+in[ \t]+as)\b,?[ \t]++"""
-    r"(?:(?:such as|like|provided is)[ \t]++)?"
+    r"(?:(?:such as|like|of|provided is)[ \t]++)?"
     r"""(?P<value>[^\s,;"']{3,256})(?![^\s,;"'])""", re.I,
 )
 _HANDLE = re.compile(r"(?<![\w.+-])(?P<value>@[\w]+(?:[.-]\w+)*)(?!\w)")
@@ -97,11 +110,23 @@ _UUID = re.compile(r"(?<!\w)[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}(?!\w)", 
 # Preserve a complete header as one reversible value. Otherwise the reply
 # parser can misread the scheme left before a placeholder as a new password.
 _AUTH = re.compile(r"\bauthorization[ \t]*[:=][ \t]*(?P<value>(?:bearer|basic)[ \t]+[^\s,;\"'\]}]+)", re.I)
+_COOKIE_DATA = r'(?:"[^"\r\n]*+"|[^\s;|\x60"]++)'
+_ATTR = (rf'expires=[^;\r\n]{{1,48}}?GMT|(?:path|domain|max-age|samesite|priority)={_COOKIE_DATA}'
+         r'|secure\b|httponly\b|partitioned\b')
 _COOKIE = re.compile(
-    r"\b(?:http[ _-]?|set-)?cookie\b[*]{0,2}[ \t]*+(?:[:=,]|(?:is|to|like|named|used is)\b)?[*]{0,2}[ \t]*+"
-    r'(?P<value>[\w.-]+=(?:"[^"\r\n]*"|[^\s;|\x60]+)'
-    r'(?:;[ \t]*+(?:expires=[^;\r\n]{1,48}?GMT|[\w.-]+=(?:"[^"\r\n]*"|[^\s;|\x60]+)'
-    r'|secure\b|httponly\b|partitioned\b))*)', re.I,
+    r"\b(?:http[ _-]?|set-)?cookies?\b[*]{0,2}[ \t]*+(?:(?:value|identifier)[ \t]*)?"
+    r"(?:[:=,]|(?:is|was|to|as|like|named|used is)\b)?[*]{0,2}[ \t]*+[\x60\x22']?"
+    rf'(?P<value>[\w.-]++={_COOKIE_DATA}(?:;[ \t]*+(?:{_ATTR}|[\w.-]++={_COOKIE_DATA}))*+;?)', re.I,
+)
+# Exported cookie records may omit the HTTP header entirely. Require either a
+# session key or a cookie attribute. Do not consume unrelated settings.
+_SESSION = re.compile(
+    rf'(?<![\w.-])(?P<value>(?:(?P<key>[\w.-]++)={_COOKIE_DATA}|eyJ[\w-]++\.[\w-]++\.[\w-]++)'
+    rf'(?P<attrs>(?:;[ \t]*+(?:{_ATTR}))*+);?)', re.I,
+)
+_SESSION_KEY = re.compile(
+    r'(?:user[_.-]?)?session(?:[_.-]?(?:id|key|token|cookie))?|(?:csrf|xsrf|jwt|auth)[_.-]?token|'
+    r'ab[_.-]test[_.-](?:variant|group)', re.I,
 )
 
 
@@ -109,13 +134,18 @@ def spans(text):
     """Yield source offsets. The caller handles duplicates and bounded repeats."""
     for match in _UUID.finditer(text):
         yield match.span()
-    for pattern in (_COOKIE, _XML):
+    for pattern in (_COOKIE, _SESSION, _XML):
+        if pattern is _SESSION and "=" not in text and ";" not in text:
+            continue
         for match in pattern.finditer(text):
+            if pattern is _SESSION and not match["attrs"] and not _SESSION_KEY.fullmatch(match["key"] or ""):
+                continue
             if len(match["value"]) > 512:
                 raise GatewayError(422, "unverified_protected_value")
             if match["value"].strip():
                 yield match.span("value")
-    for pattern in (_NUMBER, _PURPOSE_CODE, _PHRASE_LINE, _REVERSE, _VERIFY, _HANDLE, _BANK_CODE, _SWIFT, _IDENTIFIER, _AUTH):
+    for pattern in (_NUMBER, _PURPOSE_CODE, _PHRASE_LINE, _REVERSE, _VERIFY, _CODE_SUFFIX,
+                    _CARD_SUFFIX, _HANDLE, _BANK_CODE, _SWIFT, _IDENTIFIER, _AUTH):
         for match in pattern.finditer(text):
             yield match.span("value")
     for match in _BEFORE_LABEL.finditer(text):

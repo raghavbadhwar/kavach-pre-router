@@ -8,7 +8,7 @@ import re
 import unicodedata
 
 from . import contact_spans, credential_spans, documents, field_spans, structural_packs
-from .document_worker import validate_text
+from .document_worker import MAX_PROMPT_BYTES, validate_text
 from .errors import GatewayError
 from .financial_spans import bid_operands
 from .json_input import strict_loads
@@ -17,7 +17,6 @@ from .protection import Declarations, TOKEN, TOKEN_PREFIX, analyze_text, require
 
 
 CODEX_PROMPTS = "/internal/v1/codex/prompts"
-MAX_PROMPT_BYTES = 64 * 1024
 _MAX_DISCLOSURE_BYTES = 16 * 1024
 _KEYS = {"schema_version", "reviewed_masked_text", "document_fields"}
 _CLOCK = re.compile(
@@ -350,6 +349,55 @@ def _field_label(part, token, sent):
     return None
 
 
+def _submitted_message(sent, text):
+    if sent == text:
+        return True
+    if not sent.startswith("["):
+        return False
+    try:
+        messages = strict_loads(sent)
+    except (ValueError, RecursionError):
+        return False
+    return isinstance(messages, list) and any(
+        isinstance(m, dict) and m.get("role") == "user" and m.get("content") == text for m in messages
+    )
+
+
+def _source_parts(scope, release_id, sent, text, vault, ner, parts):
+    """Restore context for local inference only on an unchanged submitted message."""
+    if (len(parts) == 1 or "reveal" not in scope.capabilities
+            or getattr(ner, "source_context", False) is not True or not _submitted_message(sent, text)):
+        return None
+    # NUL is forbidden in submitted text. Resolve unique tokens in one scoped
+    # read, bound repeated-value expansion and keep offsets in source units.
+    keys = tuple(dict.fromkeys(parts[1::2]))
+    try:
+        values = vault.restore(scope, "\0".join(keys), release_id=release_id).split("\0")
+    except GatewayError as error:
+        if error.code != "invalid_vault_token":
+            raise
+        return None
+    if len(values) != len(keys):
+        return None
+    source = parts.copy()
+    table = dict(zip(keys, values))
+    source[1::2] = [table[token] for token in parts[1::2]]
+    if sum(map(len, source)) > MAX_PROMPT_BYTES or len("".join(source).encode()) > MAX_PROMPT_BYTES:
+        return None
+    return source
+
+
+def _reply_plan(scope, part, sent_prompt, ranges, private_terms, label=None, code=False):
+    operands = bid_operands(scope, part, sent=sent_prompt)
+    spans = [s for s in ranges if s not in operands]
+    spans.extend(_fact_spans(part, operands))
+    spans.extend(s for s in _credential_spans(part)
+                 if not (code and s == (len(part) - 1, len(part))))
+    for term in private_terms:
+        spans.extend(m.span() for m in re.finditer(re.escape(term), part, re.IGNORECASE))
+    return analyze_text(part, structural=True, extra_spans=spans, field_label=label)
+
+
 def check_reply(scope, release_id, sent_prompt, text, vault, *, private_terms=(), remember=None, ner=None,
                 include_masked=False):
     """Restore only tokens from the exact approved prompt in this request's vault."""
@@ -363,9 +411,18 @@ def check_reply(scope, release_id, sent_prompt, text, vault, *, private_terms=()
     if text.upper().count("KAVACH_") != len(tokens) or set(tokens) - set(TOKEN.findall(sent_prompt)):
         raise GatewayError(502, "unapproved_reply_placeholder")
     parts = re.split(f"({TOKEN.pattern})", text)
-    # Run the optional model once. Never reuse evidence across requests or contexts.
-    marker = getattr(ner, "placeholder", "")
-    entities = ner(TOKEN.sub(lambda m: marker.center(len(m[0])), text)) if ner else ()
+    # Preserve context around issued tokens. These values never reach the
+    # checked masked answer. Restore again below to enforce expiry at reveal.
+    source = _source_parts(scope, release_id, sent_prompt, text, vault, ner, parts)
+    if source is not None:
+        original = "".join(source)
+        plan = _reply_plan(scope, original, sent_prompt, ner(original), private_terms)
+        entities = plan.ranges
+    else:
+        marker = getattr(ner, "placeholder", "")
+        entities = ner(TOKEN.sub(lambda m: marker.center(len(m[0])), text)) if ner else ()
+        source = parts
+        plan = None
     checked = {}
     cursor = 0
     for index in range(0, len(parts), 2):
@@ -373,8 +430,16 @@ def check_reply(scope, release_id, sent_prompt, text, vault, *, private_terms=()
         end = cursor + len(part)
         ranges = tuple((max(0, a - cursor), min(len(part), b - cursor))
                        for a, b in entities if a < end and b > cursor)
-        cursor = end + (len(parts[index+1]) if index+1 < len(parts) else 0)
+        cursor = end + (len(source[index+1]) if index+1 < len(parts) else 0)
         if not part:
+            continue
+        if _escaped_credential_key(part):
+            parts[index] = "[REDACTED]"
+            continue
+        if plan is not None:
+            # Only public spans are rendered. Token values never enter parts.
+            if ranges:
+                parts[index] = replace(plan, text=part, ranges=ranges).render(lambda *_: "[REDACTED]")
             continue
         label = _field_label(part, parts[index+1], sent_prompt) if index+1 < len(parts) else None
         # Splitting a Markdown code span at its approved placeholder can
@@ -384,18 +449,8 @@ def check_reply(scope, release_id, sent_prompt, text, vault, *, private_terms=()
                 and part + parts[index + 1] + "`" in sent_prompt)
         key = (part, ranges, label, code)
         if key not in checked:
-            if _escaped_credential_key(part):
-                parts[index] = "[REDACTED]"
-                continue
-            operands = bid_operands(scope, part, sent=sent_prompt)
-            spans = [s for s in ranges if s not in operands]
-            spans.extend(_fact_spans(part, operands))
-            spans.extend(s for s in _credential_spans(part)
-                         if not (code and s == (len(part) - 1, len(part))))
-            for term in private_terms:
-                spans.extend(m.span() for m in re.finditer(re.escape(term), part, re.IGNORECASE))
-            checked[key] = analyze_text(part, structural=True, extra_spans=spans, field_label=label).render(
-                lambda _value, _is_name: "[REDACTED]",
+            checked[key] = _reply_plan(scope, part, sent_prompt, ranges, private_terms, label, code).render(
+                lambda *_: "[REDACTED]",
             )
         parts[index] = checked[key]
     text = "".join(parts)

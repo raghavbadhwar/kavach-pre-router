@@ -1,5 +1,6 @@
 """Conversational privacy route shared by SDK, CLI, document and agent clients."""
 
+import hashlib
 import json
 import os
 import re
@@ -223,6 +224,25 @@ def _answer(scope, path, release, outbound, names, reply, vault, policy, ner, al
                                               "type": "message", "status": "completed", "content": [part]}]}, checked_bytes
 
 
+def _request_detector(detector):
+    """Reuse one deterministic prediction within this call, never across requests."""
+    if getattr(detector, "source_context", False) is not True:
+        return detector
+    previous = None
+    spans = ()
+
+    def detect(text):
+        nonlocal previous, spans
+        digest = hashlib.sha256(text.encode("utf-8")).digest()
+        if digest != previous:
+            spans = tuple(detector(text))
+            previous = digest
+        return spans
+
+    detect.source_context = True
+    return detect
+
+
 class Assistant:
     def __init__(self, filename, sender, vault, offload):
         self.policy = AssistPolicy.load(filename)
@@ -303,21 +323,22 @@ class Assistant:
         release = operation["task_id"]
         await self.offload(self.vault.validate_tokens, scope, operation["masked_prompt"], release_id=release)
         context = await self.offload(assist_context.Context, self.policy, self.vault, scope, (), self.ner)
-        return await self._dispatch(scope, REVIEWS, release, payload, [], context.policy, approved=wire.content)
+        return await self._dispatch(scope, REVIEWS, release, payload, [], context.policy, ner=self.ner, approved=wire.content)
 
     async def run(self, scope, path, body, *, document=None):
         await self.offload(self.policy.authorize, scope)
         # Stable across a conversation, disjoint across actors, destinations and policy changes.
         release = f"assist/{scope.actor}/{scope.policy}/{self.policy.digest}"
+        ner = _request_detector(self.ner)
         try:
             payload, names, policy = await self.offload(
-                _prepare, scope, self.policy, self.vault, release, path, body, document, self.ner,
+                _prepare, scope, self.policy, self.vault, release, path, body, document, ner,
             )
         except (ValueError, TypeError, RecursionError):
             _invalid()
-        return await self._dispatch(scope, path, release, payload, names, policy)
+        return await self._dispatch(scope, path, release, payload, names, policy, ner=ner)
 
-    async def _dispatch(self, scope, path, release, payload, names, policy, *, approved=None):
+    async def _dispatch(self, scope, path, release, payload, names, policy, *, ner, approved=None):
         if self.policy.decider:
             context = [{"role": item["role"], "content": item.get("content") or
                         json.dumps(item["tool_calls"], ensure_ascii=False)} for item in payload["messages"][1:]]
@@ -356,7 +377,7 @@ class Assistant:
         await self.offload(self.policy.authorize, scope)
         try:
             result, checked_bytes = await self.offload(
-                _answer, scope, path, release, payload, names, reply, self.vault, policy, self.ner, aliases,
+                _answer, scope, path, release, payload, names, reply, self.vault, policy, ner, aliases,
             )
             result["kavach_verification"]["receipt"] = self.signer.issue(
                 scope=[scope.realm, scope.tenant, scope.matter, scope.session, scope.application,

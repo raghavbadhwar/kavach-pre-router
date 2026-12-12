@@ -10,6 +10,7 @@ from xml.etree import ElementTree
 from zipfile import ZipFile
 
 
+MAX_PROMPT_BYTES = 64 * 1024
 MAX_UPLOAD_BYTES = 2 * 1024 * 1024
 MAX_EXTRACTED_BYTES = 2 * 1024 * 1024
 MAX_PDF_PAGES = 50

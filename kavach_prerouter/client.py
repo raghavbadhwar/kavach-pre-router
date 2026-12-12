@@ -8,10 +8,9 @@ from pathlib import Path
 
 import httpx
 
-from .codex_privacy import MAX_PROMPT_BYTES
-from .document_worker import MAX_UPLOAD_BYTES
+from .document_worker import MAX_PROMPT_BYTES, MAX_UPLOAD_BYTES
 from .errors import GatewayError
-from .reviewer import authorization, local_client
+from .local_transport import authorization, local_client
 
 _RESPONSE_LIMIT = 2 * 1024 * 1024
 _MCP_LINE_LIMIT = 128 * 1024

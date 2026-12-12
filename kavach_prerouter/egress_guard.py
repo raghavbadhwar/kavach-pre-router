@@ -19,26 +19,49 @@ _PHONE = re.compile(
     r"(?=\W|$|x\d|ext\.?\d)", re.I,
 )
 _SSN = re.compile(r"(?<!\w)\d{3}[ .\t-]{0,3}\d{2}[ .\t-]{0,3}\d{4}(?!\w)")
+_CODE = (
+    r"(?:pin|otp|cvv2?|cvc2?|ccv|(?:credit[ _-]?)?card[ _-]?(?:cvv|cvc|verification[ _-]?value)|"
+    r"one[ _-]?time[ _-]?(?:password|code|pin)|"
+    r"(?:access|security|verification|authentication|confirmation|backup|recovery|2fa|mfa)[ _-]?code)"
+)
 _LABELED_NUMBER = re.compile(
-    r"""(?ix)\b(?:pin|cvc2?|cvv2?|otp|account|acct|card|routing|sort[ _-]?code|
-        phone|tel(?:ephone)?|mobile|fax|ssn|social[ _-]?security|one[ _-]?time[ _-]?code|
-        (?:security|verification|authentication|recovery|2fa|mfa)[ _-]?code)
+    rf"""(?ix)\b(?:{_CODE}|account|acct|card|routing|sort[ _-]?code|
+        phone|tel(?:ephone)?|mobile|fax|ssn|social[ _-]?security)
         (?:[ _-]?(?:number|no|id))?\b\.?["']?\s*+
-        (?:[:=\#-]|is\b|was\b)?\s*+["']?\+?\(?\d(?:[ .()-]{0,4}+\d){2,18}\b"""
+        (?:[:=\#-]|is\b|was\b)?\s*+["']?\+?\(?\d(?:[ .()-]{{0,4}}+\d){{2,18}}\b"""
 )
 _CARD = re.compile(r"(?<!\d)(?:\d[ -]?){12,18}\d(?!\d)")
-_SECRET = re.compile(r"(?i)(?<![\w-])(?:sk-(?:proj-|or-v1-)?[\w-]{20,}|gh[pousr]_[a-z0-9]{20,}|xox[baprs]-[a-z0-9-]{20,}|AKIA[A-Z0-9]{16})(?![\w-])")
+_SECRET = re.compile(
+    r"(?<![\w-])(?:sk-(?:proj-|or-v1-)?[\w-]{20,}|gh[pousr]_[a-z0-9]{20,}|"
+    r"xox[baprs]-[a-z0-9-]{20,}|AKIA[A-Z0-9]{16}|eyJ[\w-]{8,}+\.[\w-]{3,}+\.[\w-]{8,}+)(?![\w-])", re.I,
+)
+_SESSION = r"(?:session[ _-]?(?:id|cookie|key)|(?:csrf|xsrf|jwt)[ _-]?token|sid|jsessionid)"
 _CREDENTIAL = (
-    r"(?:(?:access|auth|refresh|service|session|security|personal[ _-]?access)[ _-]?token|"
+    rf"(?:{_SESSION}|"
+    r"(?:access|auth|refresh|service|session|security|personal[ _-]?access)[ _-]?token|"
     r"(?:api|private|secret)[ _-]?key|client[ _-]?secret|"
     r"password|passwd|pwd|passphrase|passcode|authorization|iban|user[ _-]?name)"
 )
 _LABELED = re.compile(
-    rf"""\b{_CREDENTIAL}\b["']?\s*+(?:[:=]|\b(?:is|was)\b)\s*+["']?"""
-    r"""(?:(?:bearer|basic)\s+)?+[^\s,;\]}"']+""", re.I,
+    rf"""\b(?:{_CREDENTIAL}\b["'*`]{{0,3}}(?:\s*+(?:[:=]|\b(?:is|was)\b)|[ \t]*+-[ \t])"""
+    r"""|(?:password|passphrase|passcode|pwd) of\b)\s*+["'`“‘]?"""
+    r"""(?:(?:bearer|basic)\s+)?+[^\s,;\]}"'`“‘]+""", re.I,
+)
+# Keep code checks tied to a security context. Bare three- and four-digit
+# quantities, generic status codes and product identifiers are common.
+_CODE_CONTEXT = re.compile(
+    rf"\b{_CODE}\b[ \t]+for[ \t]+[^:;!?\r\n]{{1,64}}?(?:[ \t]+(?:is|was)\b|[:=])[ \t]*\d{{2,8}}\b"
+    r"|\b(?:card|account)\b[^.;!?\r\n]{0,48}\bending (?:in|with) \d{3,4}\b"
+    r"|\b\d{3,8} (?:is required )?to (?:authenticate|log in|sign in|unlock|verify)\b"
+    r"|\b\d{3,8} code (?:to|for) (?:connect|access|authenticate|log in|verify)\b"
+    r"|\bcode[ :=]+\d{3,4} (?:on|for) (?:your |the )?(?:credit |debit )?card\b"
+    rf"|\b\d(?:[ -]?\d){{2,7}} (?:is|as) (?:(?:the|your|my|new|temporary|access) ){{0,3}}{_CODE}\b"
+    r"|\b(?:enter|use|set|type|provide) [^\s,]{1,256} as (?:the |your |my )?(?:password|passphrase|passcode)\b",
+    re.I,
 )
 _RESIDUAL = re.compile(
-    r"\b(?:(?:http[ _-]?|set-)?cookie\b\s*+(?:[:=]|is\b)?\s*+[\w.-]+=|"
+    r"""\b(?:(?:http[ _-]?|set-)?cookies?\b(?:[ _-]?(?:value|identifier|header))?["'*`]{0,3}"""
+    r"""\s*+(?:[:=]|(?:is|was|as)\b)?\s*+["'`]?[\w.-]+=|"""
     r"(?:pin|otp|(?:backup|recovery|verification)[ _-]?code|vat[ _-]?(?:id|number))\b"
     r"(?:[ \t]+for[ \t]+[^:=;,\.\r\n]{1,64}?)?\s*+[:=]\s*+[\"']?(?=[\w-]{0,95}\d)[\w-]+)", re.I,
 )
@@ -50,19 +73,28 @@ _PRIVATE_ID = (
     r"health[ _-]?plan[ _-]?(?:beneficiary[ _-]?)?number|licen[cs]e[ _-]?(?:plate|number))"
 )
 _UNCERTAIN = re.compile(
-    rf"""\b(?:{_PRIVATE_ID}|{_CREDENTIAL}|bearer)\b["'*`.]{{0,3}}\s*+"""
+    rf"""\b(?:{_PRIVATE_ID}|{_CREDENTIAL}|{_CODE}|bearer)\b["'*`.]{{0,3}}\s*+"""
     r"""(?:(?:is|was|of)\b|[:=#|])?\s*+["'*`]{0,3}\s*+(?=[\w./+-]{0,95}\d)[\w./+-]{3,}"""
     r"|-----BEGIN (?:[A-Z0-9]+ )?PRIVATE KEY-----", re.I,
 )
 _SECRET_KEY = re.compile(
     rf"{_PRIVATE_ID}|{_CREDENTIAL}|(?:http[ _-]?|set-)?cookie|"
-    r"(?:recovery|backup)[ _-]?code|otp|pin|cvv2?|cvc2?|ssn|social[ _-]?security[ _-]?number|"
+    rf"{_CODE}|ssn|social[ _-]?security[ _-]?number|"
     r"(?:account|acct|card|routing|phone|mobile|telephone)[ _-]?(?:number|no)", re.I,
 )
 _ALIAS = re.compile(r"\[(?:EMAIL|PHONE|PERSON|NAME|ADDRESS|ID|SECRET|ACCOUNT|PRIVATE|PII|VALUE|DATE|AMOUNT)_[0-9]+_[0-9a-f]{8}\]")
 # A placeholder embedded in a number is evidence of possible partial masking.
 _MARKER = rf"(?:{TOKEN.pattern}|{_ALIAS.pattern})"
 _PARTIAL = re.compile(rf"(?:(?<=\d)[-./]?{_MARKER}|{_MARKER}[-./]?\d)")
+# Check before collapsing markers. Otherwise a partly hidden credential
+# can look like harmless punctuation or an unrelated second field.
+_TORN_SECRET = re.compile(
+    rf"\b(?:{_CREDENTIAL}|{_CODE}|bearer)\b[^;!?\r\n]{{0,48}}?{_MARKER}(?:[-./]?\w|[$!@#%&+])"
+    rf"|\bcookie\b[^;!?\r\n]{{0,48}}?{_MARKER}(?:=[\w.+/-]"
+    r"|;[ \t]*+(?!(?:path|domain|max-age|samesite|expires|priority)=)[\w.-]++=[\w.+/-])"
+    rf"|\b(?:confirm|verify|enter) (?:the )?{_MARKER} (?:and|&|along with) \d{{3,4}}(?=[.,;!?]|$)",
+    re.I,
+)
 _ESCAPE = re.compile(r"\\u([0-9a-fA-F]{4})")
 # Common visual substitutions, after Unicode compatibility normalization.
 _CONFUSABLE = str.maketrans("аесорхуіјΑΒΕΖΗΙΚΜΝΟΡΤΧΥаеѕ", "aecopxyijABEZHIKMNOPTXYaes")
@@ -95,6 +127,21 @@ def _hold():
     raise GatewayError(422, "egress_privacy_hold")
 
 
+def _chat_messages(body):
+    """Recognize the gateway's plain chat envelope, never embedded JSON."""
+    if not (isinstance(body, dict) and isinstance(body.get("model"), str)
+            and set(body) in ({"model", "messages"}, {"model", "messages", "provider", "store", "stream"})):
+        return None
+    messages = body["messages"]
+    if (isinstance(messages, list) and 2 <= len(messages) <= 25
+            and messages[0] == {"role": "system", "content": _SYSTEM_INSTRUCTION}
+            and all(isinstance(m, dict) and set(m) == {"role", "content"}
+                    and m["role"] in ("user", "assistant", "system", "developer")
+                    and isinstance(m["content"], str) for m in messages[1:])):
+        return messages
+    return None
+
+
 def check_egress(content, private_terms=()):
     """Hold suspected sensitive material without disclosing it in errors."""
     try:
@@ -104,23 +151,27 @@ def check_egress(content, private_terms=()):
             _hold()
         remaining = [10000]
 
-        def inspect(value, depth=0):
+        messages = _chat_messages(body) if terms else None
+
+        def inspect(value, depth=0, *, message=False, fixed=False):
             remaining[0] -= 1
             if remaining[0] < 0 or depth > 16:
                 _hold()
             if isinstance(value, dict):
                 for key, item in value.items():
-                    inspect(key, depth + 1)
+                    # Learned words such as "age" can occur in "messages".
+                    # Exclude only exact protocol literals from term matching.
+                    inspect(key, depth + 1, fixed=messages is not None and value is body and key == "messages")
                     field = _normalized(key).strip()
                     if _SECRET_KEY.fullmatch(field):
                         if field.casefold() == "authorization" and isinstance(item, str):
                             item = re.sub(r"(?i)^(?:bearer|basic)[ \t]+", "", item)
                         if not (isinstance(item, str) and (TOKEN.fullmatch(item) or _ALIAS.fullmatch(item))):
                             _hold()
-                    inspect(item, depth + 1)
+                    inspect(item, depth + 1, fixed=message and (key == "role" or value is messages[0]))
             elif isinstance(value, list):
                 for item in value:
-                    inspect(item, depth + 1)
+                    inspect(item, depth + 1, message=value is messages)
             elif type(value) is int:
                 digits = str(value)
                 if (_card(digits) or _PHONE.fullmatch(digits) or _SSN.fullmatch(digits)
@@ -137,8 +188,9 @@ def check_egress(content, private_terms=()):
                 if ("kavach_" in folded or re.search(r"<\s*+kavach\b", visible, re.I)
                         or _EMAIL.search(visible) or _PHONE.search(visible) or _SSN.search(visible) or _card(visible)
                         or _UNCERTAIN.search(visible) or _PARTIAL.search(normalized)
+                        or _CODE_CONTEXT.search(visible) or (visible != normalized and _TORN_SECRET.search(normalized))
                         or _RESIDUAL.search(visible) or _SECRET.search(visible) or _LABELED.search(visible) or _LABELED_NUMBER.search(visible)
-                        or any(term in folded for term in terms)):
+                        or (not fixed and any(term in folded for term in terms))):
                     _hold()
                 # Arguments and embedded JSON carry another layer of escaped strings.
                 if normalized.lstrip().startswith(("{", "[")):

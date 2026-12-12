@@ -27,21 +27,22 @@ _TITLE = re.compile(
 )
 _HONORIFIC = re.compile(r"\b(?:Ms|Mr|Mrs|Mx|Dr|Prof)\.(?=[ \t]*[A-Z,])|\bMiss(?= [A-Z]|,)")
 _AGE = re.compile(
-    r"\b(?:age(?:d| group)?|dob|date of birth)\b[*\x22]{0,2}[ \t]*+(?:is\b|of\b|as\b|[:,=|])?"
-    r"\*{0,2}[ \t]*+(?P<value>\d{1,2}/\d{2}(?![\d/])|\d{1,3}(?: years?(?: old)?)?\b(?![/-]\d))"
-    r"|\b(?P<years>\d{1,3})(?= age group\b| years? (?:kids|children|boys|girls)\b)", re.I,
+    r"\b(?:age(?:d| group)?|dob|date of birth)\b[*\x22]{0,2}[ \t]*+(?:is\b|of\b|as\b|[:,=|–—-])?"
+    r"\*{0,2}[ \t]*+[(]?(?P<value>\d{1,2}/\d{2}(?![\d/])|\d{1,3}(?: years?(?: old)?)?\b(?![/-]\d))"
+    r"|\b(?P<years>\d{1,3})(?= age group\b| years? (?:kids|children|boys|girls|and up|of age)| old\b| (?:patient|applicant)\b)", re.I,
 )
 _IDENTITY = re.compile(
     r"\b(?:(?:cisgender|transgender|transsexual|transexual|intersex|two[- ]spirit|"
-    r"gender[- ](?:fluid|variant|nonconforming)|agender|bigender|multigender|omnigender|"
+    r"gender[- ](?:fluid|variant|nonconforming)|agender|bigender|multigender|omnigender|genderflux|androgynous|"
     r"non[- ]binary)(?: (?:person|man|woman|male|female))?|"
-    r"(?:male to female|female to male)(?: transsexual (?:man|woman))?)\b"
+    r"(?:(?:male to female|female to male) )?(?:trans|cis|t\*) (?:man|woman|male|female)|"
+    r"(?:male to female|female to male)(?: (?:transsexual|transgender) (?:man|woman))?)\b"
     r"(?! (?:connectors?|plugs?|sockets?|adapters?|threads?)\b)", re.I,
 )
 _RACE = re.compile(
     r"\b(?:identif(?:y|ies|ying) as(?: the)?|race(?:[ /]ethnicity)?(?: is| of)?|ethnicity(?: is| of)?)"
     r"[ :|\t]+(?P<value>white|black|asian|hispanic|latino|multiracial)\b"
-    r"|\b(?P<adj>white|black|asian|hispanic|latino|multiracial)(?= (?:race|ethnicity|participants?|male|female)\b)",
+    r"|\b(?P<adj>white|black|asian|hispanic|latino|multiracial)(?= (?:race|ethnicity|ethnicities|participants?|male|female|individuals?|patients?)\b)",
     re.I,
 )
 # County suffixes and postal delimiters make these location spans more specific
@@ -63,11 +64,56 @@ _POSTAL = re.compile(
 )
 
 
+_EYES = re.compile(
+    r"\b(?:eye colou?r|eyes? (?:are|of))[: =-]+(?P<color>amber|blue|brown|gr[ae]y|green|hazel|black)\b"
+    r"|\b(?P<adj>amber|blue|brown|gr[ae]y|green|hazel|black)(?= eyes?\b|[- ]eyed\b)", re.I,
+)
+_STATURE = re.compile(
+    r"""\b(?:[1-9]\d{1,2} ?(?:cm|centimet(?:er|re)s?)|[012]\.\d{1,2} ?m)\b|\b[2-8]['′] ?(?:1[01]|[0-9])["″]""", re.I,
+)
+_PHYSICAL = re.compile(
+    r"\b(?:height|tall|stature|patient|child|biometric\w*|physique|bod(?:y|ies)|eyes?|weighs?|weight)\b", re.I,
+)
+_EMPLOYMENT = re.compile(
+    r"\b(?:i am|i'm|she is|he is|they are|employment status|works?|working|employed|has been|was|is)"
+    r"[ :=-]+(?:(?:currently|a|an|recently|as|of) ){0,2}(?P<value>full[- ]time|part[- ]time|retired|laid off|"
+    r"unemployed|self[- ]employed|on leave|freelance|contractor)\b", re.I,
+)
+_BLOOD = re.compile(
+    r"(?i:\b(?:blood(?: (?:group|type))?|type of blood)\b"
+    r"(?: of [^:;!?\n]{1,48}? (?:is|was)(?: determined to be)?)?[: =-]+(?:is )?)"
+    r"(?P<value>(?:AB|A|B|O)(?:[+−-]| (?:positive|negative)))(?!\w)",
+)
+_DEPARTMENT = re.compile(
+    r"(?i:\b(?:assigned to|position in|member of|our|their|team) +(?:the )?)"
+    r"(?P<value>[A-Z][a-z]{2,24}(?: [A-Z][a-z]{2,24})?)(?= (?:team|department|unit|sector|field|division)\b)"
+)
+
+
+_AFFILIATION = re.compile(
+    r"(?i:\b(?:employment in|role in|works? in|working in|employee in|department[:=]|"
+    r"your (?:expertise|experience|performance|contributions?) in) +(?:the )?)"
+    r"(?P<value>[A-Z][a-z]{2,24}(?: [A-Z][a-z]{2,24})?)\b"
+)
+_CALENDAR = re.compile(
+    r"\b(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun), [0-3]?\d (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d{4}\b"
+)
+_EDUCATION = re.compile(
+    r"\b(?:education(?:al)? (?:level|attainment)|highest qualification)[: =-]+(?:(?:of|is) )?"
+    r"(?P<value>(?:less than )?\d{1,2}(?:st|nd|rd|th)(?: to \d{1,2}th)? grade(?:, no diploma)?|"
+    r"(?:undergraduate|graduate|postgraduate|college|university|secondary|high school)(?: level)?)\b", re.I,
+)
+
+
 def spans(text):
     """Yield half-open spans without rewriting the source or changing offsets."""
-    for pattern in (_FIELD, _LANGUAGE, _TITLE, _AGE, _RACE, _POSTAL, _COUNTY, _REGION):
+    for match in _STATURE.finditer(text):
+        if _PHYSICAL.search(text, max(0, match.start() - 60), match.end() + 25):
+            yield match.span()
+    for pattern in (_FIELD, _LANGUAGE, _TITLE, _AGE, _RACE, _POSTAL, _COUNTY, _REGION,
+                    _EYES, _EMPLOYMENT, _BLOOD, _DEPARTMENT, _AFFILIATION, _EDUCATION):
         for match in pattern.finditer(text):
             yield match.span(match.lastgroup)
-    for pattern in (_HONORIFIC, _IDENTITY):
+    for pattern in (_HONORIFIC, _IDENTITY, _CALENDAR):
         for match in pattern.finditer(text):
             yield match.span()

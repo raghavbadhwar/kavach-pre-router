@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 import hashlib
+import json
 import os
 import re
 from pathlib import Path
@@ -106,8 +107,11 @@ def load_ner(directory, profile=None):
             from .gliner_ner import load
             return load(model_bytes, tokenizer_bytes)
         if profile == MODELS["compact"]:
-            from . import attribute_spans, context_detector, credential_verifier, financial_spans, identifier_model
+            from . import attribute_spans, context_detector, credential_verifier
+            from . import financial_spans, identifier_model, role_detector
 
+            roles = json.loads(_verified(Path(__file__).with_name("roles.json"),
+                                         "5e8d0909050c284a5c33902361c663510e8ebdb1613f182d1bc427de60efc31e"))
             data = _verified(Path(__file__).with_name("context.bin"),
                              "cfcd9fca1ad95462ed0f7a8e6f302e832ae4d2ff665d58368d1239c4f0e04845")
             weights = memoryview(np.frombuffer(data, dtype="<i2").astype("=i2", copy=False))
@@ -169,11 +173,13 @@ def load_ner(directory, profile=None):
                 found.extend(financial_spans.spans(text))
                 found.extend(credential_verifier.spans(text))
                 found.extend(attribute_spans.spans(text))
+                found.extend(role_detector.spans(text, roles))
                 found.extend(context_detector.spans(text, weights))
             return _scheduled_counts(text, _complete_spans(text, found))
         except Exception:
             raise _hold() from None
 
+    detect.source_context = profile == MODELS["compact"]
     return detect
 
 

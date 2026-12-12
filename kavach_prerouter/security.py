@@ -1,8 +1,6 @@
 """Authenticated caller scope, encrypted local storage and destination enforcement."""
 
-import base64
 import hmac
-import ipaddress
 import json
 import os
 from random import Random
@@ -13,7 +11,6 @@ from contextlib import closing, contextmanager
 from dataclasses import dataclass, field, replace
 from http.cookiejar import CookieJar, DefaultCookiePolicy
 from pathlib import Path
-from urllib.parse import urlsplit
 
 import httpx
 from cryptography.exceptions import InvalidTag
@@ -22,6 +19,7 @@ from maskflow_pack_intl.surrogates import person_name_surrogate
 
 from . import structural_packs
 from .errors import GatewayError
+from .local_transport import _b64, _loopback_origin, _unb64
 from .observability import audit_event
 from .protection import TOKEN, TOKEN_PREFIX, TextPlan, analyze_text
 from .revocations import CREDENTIAL_ID, REALM, Revocations
@@ -32,7 +30,6 @@ CAPABILITIES = frozenset({"submit", "review", "reveal", "operate", "advise", "de
 QUALIFIED_CLAIMS = frozenset({"domain", "task", "sub", "jti", "realm", "capabilities"})
 FILE_RECORD_PREFIX = b"KAVACH_FILE_V1\0"
 SCOPE_LABEL = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}")
-BASE64URL = re.compile(r"[a-zA-Z0-9_-]+")
 FILE_PATH = re.compile(r"/v1/files/[a-zA-Z0-9_-]{1,128}(?:/content)?")
 FILE_REFERENCE = re.compile(r"[a-zA-Z0-9_-]{1,128}")
 MULTIPART_TYPE = re.compile(r"multipart/form-data; boundary=[a-zA-Z0-9_-]{1,70}")
@@ -84,19 +81,6 @@ def _json(value) -> bytes:
 
 def _mac(key: bytes, value: bytes) -> bytes:
     return hmac.digest(key, value, "sha256")
-
-
-def _b64(value: bytes) -> str:
-    return base64.urlsafe_b64encode(value).rstrip(b"=").decode("ascii")
-
-
-def _unb64(value: str) -> bytes:
-    if BASE64URL.fullmatch(value) is None:
-        raise ValueError
-    result = base64.urlsafe_b64decode(value + "=" * (-len(value) % 4))
-    if _b64(result) != value:
-        raise ValueError
-    return result
 
 
 def _unique_json(pairs) -> dict:
@@ -757,30 +741,6 @@ class Vault:
         with self._connection(write=True) as connection:
             connection.execute("DELETE FROM entries WHERE scope = ? AND kind IN ('file', 'file_reference') AND identifier = ?",
                                (owner, identifier))
-
-
-def _loopback_origin(url: str | None) -> str | None:
-    if url is None:
-        return None
-    try:
-        if not url or any(character.isspace() for character in url):
-            raise ValueError
-        parts = urlsplit(url)
-        if (parts.scheme not in ("http", "https") or not parts.hostname
-                or parts.username is not None or parts.password is not None
-                or parts.path not in ("", "/") or "?" in url or "#" in url):
-            raise ValueError
-        address = ipaddress.ip_address(parts.hostname)
-        if not address.is_loopback or getattr(address, "scope_id", None) is not None:
-            raise ValueError
-        if parts.port == 0:
-            raise ValueError
-        host = f"[{address}]" if isinstance(address, ipaddress.IPv6Address) else str(address)
-        default_port = 443 if parts.scheme == "https" else 80
-        port = f":{parts.port}" if parts.port not in (None, default_port) else ""
-        return f"{parts.scheme}://{host}{port}"
-    except ValueError:
-        raise GatewayError(500, "invalid_provider_origin") from None
 
 
 class _RejectProviderCookies(DefaultCookiePolicy):

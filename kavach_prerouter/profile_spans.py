@@ -11,7 +11,18 @@ _PERSONAL = re.compile(
     r"ethnicity|religion|gender|education|affiliation|political views?|orientation|marital status)\b",
     re.I,
 )
-_TERMS = re.compile(r"\b(?:" + "|".join(map(re.escape, sorted(TERMS, key=lambda v: (-len(v), v)))) + r")\b", re.I)
+
+
+def phrase_pattern(terms):
+    """Group literal alternatives by initial, retaining longest-first matches."""
+    groups = {}
+    for term in sorted(terms, key=lambda t: (-len(t), t)):
+        groups.setdefault(term[0], []).append(re.escape(term[1:]))
+    branches = [re.escape(key) + "(?:" + "|".join(rest) + ")" for key, rest in groups.items()]
+    return re.compile(r"\b(?:" + "|".join(branches) + r")\b", re.I)
+
+
+_TERMS = phrase_pattern(TERMS)
 _ATTRIBUTES = re.compile(
     r"\b(?!(?:female|male) (?:connector|socket|plug|adapter|thread)s?\b)"
     r"(?:female|male|transgender|cisgender|non[- ]binary|genderfluid|genderqueer|"

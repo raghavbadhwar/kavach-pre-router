@@ -4,9 +4,7 @@ import argparse
 import base64
 import binascii
 import json
-import os
 import re
-import stat
 import sys
 from pathlib import Path
 
@@ -18,26 +16,7 @@ from .documents import MAX_SENSITIVE_VALUES_BYTES
 from .document_worker import MAX_UPLOAD_BYTES
 from .errors import GatewayError
 from .json_input import strict_loads
-from .security import _loopback_origin
-
-def authorization(token_file):
-    fd = os.open(token_file, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-    with os.fdopen(fd, "rb") as stream:
-        info = os.fstat(fd)
-        if not stat.S_ISREG(info.st_mode) or info.st_mode & 0o077:
-            raise ValueError
-        token = stream.read(16385).strip()
-    if not re.fullmatch(rb"[!-~]{1,16384}", token):
-        raise ValueError
-    return "Bearer " + token.decode("ascii")
-
-
-def local_client(gateway, token_file):
-    origin = _loopback_origin(gateway)
-    if origin is None:
-        raise ValueError
-    return httpx.Client(base_url=origin, trust_env=False, follow_redirects=False,
-                        headers={"Authorization": authorization(token_file)}, timeout=45)
+from .local_transport import authorization, local_client
 
 
 def submit_file(gateway, token_file, source, route, *, upload, sensitive_file=None):

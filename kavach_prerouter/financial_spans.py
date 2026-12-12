@@ -22,7 +22,7 @@ _BANK = re.compile(
     r"[ \t,:=#()-]{1,8}(?P<value>\d{6,18}(?:-\d{2,8}){0,3})(?![\w-])", re.I,
 )
 _ISSUER = re.compile(
-    r"\b(?:issued by|issuer|payments? (?:via|through|with)|card provider)[ \t:=-]+"
+    r"\b(?:issued by|issuer(?: is| being| was)?|payments? (?:via|through|with)|card (?:provider|with|from|via))[ \t:=-]+"
     r"(?P<value>visa|master[ _-]?card|amex|american[ _-]express|discover|jcb|diners club|maestro|unionpay)\b",
     re.I,
 )

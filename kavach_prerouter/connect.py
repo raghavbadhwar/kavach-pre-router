@@ -9,8 +9,7 @@ import httpx
 
 from .errors import GatewayError
 from .json_input import strict_loads
-from .reviewer import local_client
-from .security import _unb64
+from .local_transport import _unb64, local_client
 
 # Do not inherit cloud credentials, proxy settings or SDK-specific routing overrides.
 _INHERIT = ("PATH", "HOME", "USER", "TERM", "LANG", "LC_ALL", "LC_CTYPE", "VIRTUAL_ENV")
