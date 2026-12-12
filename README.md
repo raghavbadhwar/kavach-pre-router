@@ -26,7 +26,7 @@ In a second terminal, try a fictional contact.
 
 The launcher issues separate 15-minute human and agent credentials. Renew local credentials with `./setup-kavach.sh --no-install`.
 
-### V5.3 Privacy Core
+### V6 Privacy Core
 
 For a new Codex installation with the optional compact English PII detector, run the following from the checkout.
 
@@ -42,7 +42,7 @@ For a trusted OpenAI-compatible program, run `./kavach-data/assist/kavach connec
 | Installation option | Best starting point |
 | --- | --- |
 | No detector flag | Low latency for fixed templates with explicit private slots |
-| `--with-compact-ner` | English BERT plus a trained identifier classifier on CPU, about 29 MB of weights |
+| `--with-compact-ner` | English BERT, identifier classifier and context-sensitive profile terms on CPU, about 29 MB of weights |
 | `--with-gliner` | Higher coverage on free-form English documents with human review |
 | `--with-ner` | Existing installations using the original 109 MB named-entity detector |
 
@@ -151,9 +151,9 @@ Keep keys, tokens, vault contents and real documents out of chat and logs.
 
 ## Verification and release status
 
-[V5.3 evaluation](docs/privacy-core-v5.3.md) · Runtime `ff19c63` passed 1,303 Python tests. On 500 reserved synthetic NVIDIA records, compact fully covered 190 of 491 processed documents, up from 143. Both versions held nine. A separate 300-record AI4Privacy comparison was unchanged.
+[V6 evaluation](docs/privacy-core-v6.md) · Runtime `28f2c35` passed 1,368 Python tests. On two fresh English samples of 500 records each, compact full-span coverage rose from 81.0% to 85.4% on NVIDIA and from 70.1% to 75.6% on AI4Privacy. Most incompletely protected records still passed the additional outbound check.
 
-**Keep free-form cloud requests under review.** Two OpenRouter free routes passed limited live checks with synthetic data through a test-only HTTPS proxy. Muse Ember returned masked answers for agents and Kavach restored authorized answers locally. ScaleDown returned a masked tool argument. [Provider checks](docs/provider-matrix.md) · [V5.2 training guide](docs/privacy-core-v5.2.md)
+**Review sensitive free-form requests locally.** The gateway can [hold suspected residual identifiers](docs/assistant.md#handling-a-cloud-privacy-hold). The live synthetic OpenRouter document probe returned a restored human response and a masked agent response. One agent attempt was rate limited. [V5.3 provider tests](docs/privacy-core-v5.3.md) · [Training guide](docs/privacy-core-v5.2.md)
 
 For the paired File #8,412 demo, build the workbench with Node.js 24 and run the bundled replay from the repository root. It verifies the ₹94.2 crore allowed bid, ₹17.8 crore excess, source citations, and ordered approvals. [Fixture and historical verification](evaluation/verification.md)
 

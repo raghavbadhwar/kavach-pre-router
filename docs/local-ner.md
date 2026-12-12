@@ -31,3 +31,14 @@ The [pinned model registry](../kavach_prerouter/local_ner.py) records the exact 
 
 - Model: [Xenova/bert-base-NER](https://huggingface.co/Xenova/bert-base-NER), quantized ONNX at revision `8e892123e8b7c2c0c2bd1dcb598b7d244c4e53aa`; based on [dslim/bert-base-NER](https://huggingface.co/dslim/bert-base-NER). Model card declares MIT. Model SHA-256: `caaee70a5518ec7f9e46e5308fcc9263a8c227703a9ce46cf61c69a552349648`; tokenizer SHA-256: `343989712a36cd8b253efeaf8baf6a08b9d2583f78e395e83832e8ee9f8d8ee1`.
 - Direct runtime packages: ONNX Runtime 1.22.1 (MIT) and Hugging Face Tokenizers 0.21.4 (Apache-2.0). The separate lock records exact versions and hashes of all transitive packages. Applicable transitive licenses include MIT, Apache-2.0, BSD, MPL-2.0, Zlib and CC0; consult the installed distributions' license files when redistributing them.
+
+## V6 compact behavior
+
+The compact profile supplements the identifier classifier with a local
+phrase list learned from synthetic training records, financial and personal
+attribute patterns, and contextual checks. It detects words in text and
+does not assign an attribute to an individual. It can miss unfamiliar terms
+or obscure useful words. Review sensitive text and use explicit private
+values for known secrets. Compact and GLiNER now use up to two ONNX
+intra-op threads when the process has affinity to multiple CPUs. Test under
+the deployment CPU quota and concurrency level.

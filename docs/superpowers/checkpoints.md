@@ -628,3 +628,20 @@ Next command on the evaluation host to reproduce the remaining finance conflict
 ```sh
 KAVACH_ASSIST_NER_DIR=/tmp/v5/small .venv/bin/python -m evaluation.assist_replay
 ```
+
+## Privacy Core V6
+
+12 December 2026 UTC. Runtime `28f2c35d536189403279a97af99f78c3ba530fef`.
+Baseline `e5bcf76b2d035e5dae5d883856151bd64df94bd4`. Unchanged workbench.
+Python 3.12 passed 456 tests per shard, 1,368 in total. The traced guard subset
+passed 92 checks with no non-loopback attempts or unresolved destinations.
+MaskFlow and the local demo passed. [Paired results](../privacy-core-v6.md)
+cover 1,000 fresh English records, the local HTTP latency benchmark and
+the synthetic live OpenRouter document probe. The 99% target remains open.
+Independent site acceptance, merge and deployment remain with the owner.
+
+Next command on the evaluation host to repeat the compact overhead check
+
+```sh
+bash evaluation/disconnected.sh -m evaluation.compact_latency /tmp/v5/small --pairs 300
+```

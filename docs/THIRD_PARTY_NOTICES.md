@@ -38,3 +38,10 @@ Offline training uses a [separate lock](../evaluation/identifier-training.lock)
 for PyArrow (Apache-2.0), NumPy, SciPy and scikit-learn (BSD-3-Clause) and
 their dependencies. Keep the license notices in installed distributions if
 redistributing a training environment.
+
+The [compact profile vocabulary](../kavach_prerouter/_profile_terms.py)
+uses the same NVIDIA Corporation Nemotron-PII source and [CC BY 4.0
+license](https://creativecommons.org/licenses/by/4.0/). Kavach lowercased
+recurrent attribute phrases and filtered them by annotation frequency
+with [this script](../evaluation/train_profile_terms.py). No source documents
+are bundled with the vocabulary.

@@ -173,3 +173,17 @@ print(response.output_text)
 ```
 
 The local recognizers cover selected identifiers and contextual patterns. They can miss unlabelled facts. The automatic cloud path depends on the approved literals and private slots, with the model's own previously checked replies permitted for the bound conversation. Broader English accuracy and live provider qualification require separate evidence.
+
+## Handling a cloud privacy hold
+
+If the reviewed request returns HTTP 422 with `egress_privacy_hold`, the
+final check found material that may still be sensitive. Signals include
+credential declarations, private-key headers, exposed identifier fields
+and digits joined to a placeholder. The check does not report the original
+value in errors. Review the source locally. Include each entire identifier
+in `sensitive_values` when resubmitting the review, or use a trusted local
+workflow. Prepare the new request and check its exact bytes before approval.
+Avoid automatic retries or changing providers to clear the hold.
+
+The check cannot recognize every sensitive fact. A successful check alone
+does not establish that disclosure is safe.
