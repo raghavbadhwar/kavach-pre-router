@@ -170,6 +170,7 @@ export PYTHONPATH="$ROOT"
 export PYTHONSAFEPATH=1
 case "${1:-serve}" in
   ask) shift; exec "$PY" -m kavach_prerouter.client ask --token-file "$DIR/human.token" "$@" ;;
+  draft) shift; exec "$PY" -m kavach_prerouter.drafts --token-file "$DIR/agent.token" "$@" ;;
   mcp) shift; exec "$PY" -m kavach_prerouter.client mcp --token-file "$DIR/agent.token" "$@" ;;
   connect) shift; exec "$PY" -m kavach_prerouter.connect "$DIR/agent.token" "$@" ;;
   submit) shift; exec "$PY" -m kavach_prerouter.reviewer submit --token-file "$DIR/human.token" "$@" ;;
@@ -194,7 +195,7 @@ case "${1:-serve}" in
     exec "$PY" -m kavach_prerouter.reviewer "${GATEWAY_ARGS[@]}" --token-file "$DIR/human.token" "$REVIEW_ID" assist-dispatch "${REVIEW_ARGS[@]}"
     ;;
   serve) shift || : ;;
-  *) echo 'Usage: kavach [serve [args] | ask [args] | mcp [args] | connect [--gateway ORIGIN] -- COMMAND [args] | submit [args] | review [args] | dispatch REVIEW_ID [args]]' >&2; exit 2 ;;
+  *) echo 'Usage: kavach [serve [args] | ask [args] | draft KIND [args] | mcp [args] | connect [--gateway ORIGIN] -- COMMAND [args] | submit [args] | review [args] | dispatch REVIEW_ID [args]]' >&2; exit 2 ;;
 esac
 export KAVACH_PROFILE=high-assurance
 export KAVACH_GATEWAY_SIGNING_KEY_FILE="$DIR/signing-key"

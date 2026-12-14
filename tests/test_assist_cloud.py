@@ -34,7 +34,7 @@ def answer(text):
 
 
 @contextmanager
-def connected(tmp_path, monkeypatch, *, decider=False, reviewed=False, **settings):
+def connected(tmp_path, monkeypatch, *, decider=False, reviewed=False, extra_templates=(), **settings):
     key = create_keys(tmp_path)
     ledger = Revocations.initialize(tmp_path / "ledger.sqlite")
     policy = tmp_path / "policy"
@@ -44,7 +44,7 @@ def connected(tmp_path, monkeypatch, *, decider=False, reviewed=False, **setting
         **settings, "decider": decider, "cloud": {
             **({"reviewed_text": True} if reviewed else {}),
             "applications": ["desk"], "model": "example/fixture", "provider": "example",
-            "templates": ["Draft a note for {private} about {private}.", "Make it shorter.",
+            "templates": [*extra_templates, "Draft a note for {private} about {private}.", "Make it shorter.",
                           "Summarize this.", "Contact: {private}", "Lookup {private}", "Status: {private}"],
         },
     }))
