@@ -52,6 +52,8 @@ _LABELED = re.compile(
 _CODE_CONTEXT = re.compile(
     r"\b(?:billing|billed|payment|paid|charge)\b[^.!?;\r\n]{0,48}\b(?:through|via|using) +(?!19\d\d|20\d\d)\d{3,4}(?=$|[.,;!?](?!\d))"
     r"|\b(?:via|through|using) +\d{3,4} +credits?\b[^\r\n]{0,80}\b(?:credit|card|bank|debit) +issuer\b"
+    r"|\bcard (?:security|verification|safety)\b[^.!?;\r\n]{0,64} \d{3,4}(?=$|[.,;!?](?!\d))"
+    r"|\b(?:share|disclose|expose|send)\b[^.!?;\r\n]{0,32}\b(?:personal|private|sensitive) \d{3,4}(?=$|[.,;!?](?!\d))"
     rf"|\b{_CODE}(?: (?:code|number|value))?,? (?:which|that|provided|assigned) (?:is|was) \d{{3,8}}\b"
     rf"|\b{_CODE}\b[ \t]+for[ \t]+[^:;!?\r\n]{{1,64}}?(?:[ \t]+(?:is|was)\b|[:=])[ \t]*\d{{2,8}}\b"
     r"|\b(?:card|account)\b[^.;!?\r\n]{0,48}\bending (?:in|with) \d{3,4}\b"
@@ -101,6 +103,7 @@ _PARTIAL = re.compile(rf"(?:(?<=\d)[-./]?{_MARKER}|{_MARKER}[-./]?\d)")
 # can look like harmless punctuation or an unrelated second field.
 _TORN_SECRET = re.compile(
     rf"\bcard {_MARKER} (?:is|was) \d{{3,4}}(?=[.,;!?](?!\d)|$)"
+    rf"|{_MARKER} having \d{{3,4}}(?=$|[.,;!?](?!\d))"
     rf"|\b(?:information|details|identifiers|data) (?:like|including|such as) \d{{3,4}} (?:and|or) {_MARKER}"
     rf"|\b\d{{3,4}} (?:of|on|for) card {_MARKER}"
     rf"|{_MARKER}[^.;!?\r\n]{{0,64}}\b(?:enter|confirm|provide|verify) (?:(?:the|your|correct|valid) ){{0,2}}\d{{3,4}}(?=$|[.,;!?](?!\d))"
@@ -111,7 +114,9 @@ _TORN_SECRET = re.compile(
     re.I,
 )
 _PIPE_COOKIE = re.compile(
-    rf"\b(?:http[ _-]?|set-)?cookies?\b(?:[ _-]?(?:value|header))?[ \t]*\|[ \t]*"
+    r"\bcookies?[, ]+(?:such as|including|for example)[, ]+[\w.-]++=[^\s,;]"
+    r"|(?<![\w.-])[\w.-]++=[^\s|;,]++ +cookies?\b"
+    rf"|\b(?:http[ _-]?|set-)?cookies?\b(?:[ _-]?(?:value|header))?[ \t]*\|[ \t]*"
     rf"(?:[\w.-]++|{_MARKER})[ \t]*=[ \t]*(?!{_MARKER})[^\s|;,]", re.I,
 )
 _ACTION_CODE = re.compile(
@@ -132,6 +137,8 @@ _PRODUCT = re.compile(r"[a-z]*(?:[A-Z][a-z]+)+[0-9]*")
 
 def _credential_risk(text):
     # Require nearby context so counts and product names remain usable.
+    if re.search(r"(?m)^[ \t]*+[A-Za-z]\w{5,48}\d\d[!$%#@*]++[ \t]*+\r?$", text):
+        return True
     for match in _ACTION_CODE.finditer(text):
         if _SECURITY.search(text, max(0, match.start() - 96), match.end() + 48):
             return True

@@ -65,8 +65,21 @@ _CARD_PREFIX = re.compile(
 )
 _CARD_SUFFIX = re.compile(
     r"(?<!\d)(?:\d[ -]?){12,18}\d\b[,.:]?[ \t]+"
-    r"(?:(?:issued by [a-z -]{2,24} and|(?:along )?with|and(?: (?:the|its|your))?|is|was|&|code|ending (?:with|in))[ \t]+)?"
+    r"(?:(?:issued by [a-z -]{2,24} and|(?:along )?with|and(?: (?:the|its|your))?|is|was|having|&|code|ending (?:with|in))[ \t]+)?"
     r"(?P<value>\d{3,4})\b(?![.,]\d|[ \t]+(?:units?|days?|items?|boxes|orders?)\b)", re.I,
+)
+
+# A code can appear as the first entry in a list or a card security example.
+# Require the example to end at punctuation or the next field.
+_CODE_EXAMPLE = re.compile(
+    r"\b(?:card (?:security|verification|safety)\b[^.!?;\r\n]{0,48}\b(?:like|including|such as)|"
+    r"(?:share|expose|send|disclose) (?:(?:your|my|their) )?(?:personal|private|sensitive)) "
+    r"(?P<value>\d{3,4})(?=$|[.!?,;](?!\d))", re.I,
+)
+# A standalone line may contain just the access value. Include the final
+# symbol in that case, while leaving punctuation in normal prose alone.
+_ACCESS_LINE = re.compile(
+    r"^[ \t]*+(?P<value>[A-Za-z][A-Za-z0-9_]{5,48}[0-9]{2}[!$%#@*]++)(?=[ \t]*+\r?$)", re.M,
 )
 
 # A direct assignment can be entirely alphabetic. In ordinary prose require
@@ -202,6 +215,12 @@ _COOKIE = re.compile(
     r"(?:[:=,]|(?:is|was|to|as|like|named|used is)\b)?[*]{0,2}[ \t]*+[\x60\x22']?"
     rf'(?P<value>[\w.-]++={_COOKIE_DATA}(?:;[ \t]*+(?:{_ATTR}|[\w.-]++={_COOKIE_DATA}))*+;?)', re.I,
 )
+# A prose example may precede or follow its cookie label.
+_COOKIE_PROSE = re.compile(
+    r"\bcookies?[, ]++(?:such as|for example|including)[, ]++"
+    r"(?P<after>[\w.-]++=[\w./+%=-]++)|"
+    r"(?<![\w.-])(?P<before>[\w.-]++=[\w./+%=-]++)(?=[ \t]++cookies?\b)", re.I,
+)
 # Parenthesized examples carry real assignments too. Leave enclosing
 # punctuation and the following instructions outside the replacement.
 _COOKIE_EXAMPLE = re.compile(
@@ -238,7 +257,7 @@ def spans(text):
     yield from _implicit_access(text)
     for match in _UUID.finditer(text):
         yield match.span()
-    for pattern in (_COOKIE, _COOKIE_EXAMPLE, _SESSION, _PIPE_COOKIE, _XML):
+    for pattern in (_COOKIE, _COOKIE_PROSE, _COOKIE_EXAMPLE, _SESSION, _PIPE_COOKIE, _XML):
         if pattern is _PIPE_COOKIE and ("|" not in text or ";" not in text):
             continue
         if pattern is _SESSION and "=" not in text and ";" not in text and "eyJ" not in text:
@@ -247,11 +266,13 @@ def spans(text):
             if (pattern is _SESSION and not match["attrs"] and not _SESSION_KEY.fullmatch(match["key"] or "")
                     and not _COOKIE_ID.match(match["value"])):
                 continue
-            if len(match["value"]) > 512:
+            key = match.lastgroup if pattern is _COOKIE_PROSE else "value"
+            if len(match[key]) > 512:
                 raise GatewayError(422, "unverified_protected_value")
-            if match["value"].strip():
-                yield match.span("value")
-    for pattern in (_CODE_FIELD, _CODE_ACTION, _INFORMATION_LIST, _BANK_LIST, _CARD_AUTH, _NUMBER, _PURPOSE_CODE, _PHRASE_LINE,
+            if match[key].strip():
+                yield match.span(key)
+    for pattern in (_CODE_FIELD, _CODE_ACTION, _INFORMATION_LIST, _CODE_EXAMPLE, _ACCESS_LINE,
+                    _BANK_LIST, _CARD_AUTH, _NUMBER, _PURPOSE_CODE, _PHRASE_LINE,
                     _REVERSE, _VERIFY, _CODE_SUFFIX,
                     _CARD_PREFIX, _CARD_SUFFIX, _HANDLE, _BANK_CODE, _SWIFT, _IDENTIFIER, _AUTH):
         for match in pattern.finditer(text):
