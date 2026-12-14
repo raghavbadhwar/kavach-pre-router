@@ -121,6 +121,13 @@ def test_final_requires_correct_pages_and_each_individual_target():
              by_label={"password": {"full": 500}}, targets=targets(totals))
         for group in (1, 2) for page in ("ai", "nv")])
     assert final_comparison(old, old)["passed"]
+    with pytest.raises(ValueError, match="final pages"):
+        final_comparison(old, old, confirmation=True)
+    reserve = dict(old, pages=[dict(old["pages"][0], sha256=ids[f"reserve{i}-{source}"])
+                               for i in range(1, 5) for source in ("ai", "nv")])
+    assert final_comparison(reserve, reserve, confirmation=True)["passed"]
+    with pytest.raises(ValueError, match="final pages"):
+        final_comparison(reserve, reserve)
     changed = deepcopy(old)
     changed["pages"][1]["totals"]["other_chars_hidden"] = 51
     with pytest.raises(ValueError, match="thresholds"):

@@ -66,14 +66,15 @@ def compare(old, new):
     return dict(profile=old["profile"], pages=pages, totals=total)
 
 
-def final_comparison(old, new):
-    """Require the four prespecified final pages and score all of them separately."""
+def final_comparison(old, new, *, confirmation=False):
+    """Require the prespecified final pages and score all of them separately."""
     from evaluation.accuracy_sprint import CREDENTIAL_LABELS
     from evaluation.review_coverage import targets
-    from evaluation.v8_pages import MANIFEST
+    from evaluation.v8_pages import MANIFEST, RESERVE
 
     expected = json.loads(MANIFEST.read_bytes())
-    required = [expected[f"test{i}-{source}"] for i in (1, 2) for source in ("ai", "nv")]
+    groups = RESERVE if confirmation else ("test1", "test2")
+    required = [expected[f"{name}-{source}"] for name in groups for source in ("ai", "nv")]
     if [page["sha256"] for page in new["pages"]] != required:
         raise ValueError("Missing, reordered or substituted final pages")
     result = compare(old, new)
@@ -112,10 +113,13 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("baseline", type=Path)
     parser.add_argument("candidate", type=Path)
-    parser.add_argument("--v8-final", action="store_true", help="Verify fixed final sample and enforce every page target")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--confirmation", action="store_true", help="Require every page in the confirmation set")
+    mode.add_argument("--v8-final", action="store_true", help="Verify fixed final sample and enforce every page target")
     args = parser.parse_args()
-    evaluate = final_comparison if args.v8_final else compare
-    result = evaluate(json.loads(args.baseline.read_bytes()), json.loads(args.candidate.read_bytes()))
+    old, new = json.loads(args.baseline.read_bytes()), json.loads(args.candidate.read_bytes())
+    gated = args.v8_final or args.confirmation
+    result = final_comparison(old, new, confirmation=args.confirmation) if gated else compare(old, new)
     print(json.dumps(result, indent=2))
-    if args.v8_final and not result["passed"]:
+    if gated and not result["passed"]:
         raise SystemExit(1)

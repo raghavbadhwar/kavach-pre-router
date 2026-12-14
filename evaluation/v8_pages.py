@@ -1,4 +1,4 @@
-"""Reconstruct the fixed eight synthetic V8 pages from staged data. No downloads."""
+"""Reconstruct the fixed synthetic V8 pages from staged data. No downloads."""
 import argparse
 import hashlib
 from itertools import islice
@@ -8,24 +8,26 @@ from pathlib import Path
 from evaluation.train_identifiers import records
 
 GROUPS = ("dev", "validation", "test1", "test2")
+RESERVE = ("reserve1", "reserve2", "reserve3", "reserve4")
 MANIFEST = Path(__file__).with_suffix(".json")
 
 
-def nvidia(data):
+def nvidia(data, start):
     # Indices in the validated, deduplicated test split. Training uses train only.
-    selected = islice(records(data, "test", set(), 7800), 5800, None)
+    selected = islice(records(data, "test", set(), start+2000), start, None)
     for index, (text, spans) in enumerate(selected):
         labels = [dict(start=s["start"], end=s["end"], value=s["text"], label=s["label"]) for s in spans]
         yield dict(row_idx=index, truncated_cells=[], row=dict(source_text=text, language="en", privacy_mask=labels))
 
 
-def build(data, output):
+def build(data, output, *, confirmation=False):
     expected = json.loads(MANIFEST.read_bytes())
     output.mkdir(mode=0o700, exist_ok=False)
-    nv = nvidia(data)
+    skip = 2000 if confirmation else 0
+    nv = nvidia(data, 5800+skip)
     seen = set()
-    for index, name in enumerate(GROUPS):
-        offset = 6000 + 500 * index
+    for index, name in enumerate(RESERVE if confirmation else GROUPS):
+        offset = 6000 + skip + 500 * index
         ai = []
         for i in range(offset, offset+500, 100):
             ai.extend(json.loads((data / f"ai{i}.json").read_bytes())["rows"])
@@ -47,5 +49,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("data", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--confirmation", action="store_true", help="Build the four additional confirmation pairs")
     args = parser.parse_args()
-    print(json.dumps(build(args.data, args.output), indent=2))
+    print(json.dumps(build(args.data, args.output, confirmation=args.confirmation), indent=2))
