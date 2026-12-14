@@ -26,7 +26,7 @@ DOCUMENT = "/internal/v1/assist/document"
 REVIEWS = "/internal/v1/assist/reviews"
 # A pending operation must be remasked after detector semantics change.
 # Keep this version separate from the namespace for existing privacy corrections.
-_REVIEW_MASKING_VERSION = 8
+_REVIEW_MASKING_VERSION = 9
 _TOOL_PARAMETERS = {"type": "object", "properties": {"value": {"type": "string"}},
                     "required": ["value"], "additionalProperties": False}
 
@@ -164,7 +164,7 @@ def _prepare(scope, policy, vault, release, path, body, document, ner):
     return payload, names, policy
 
 
-def _answer(scope, path, release, outbound, names, reply, vault, policy, ner, aliases):
+def _answer(scope, path, release, outbound, names, reply, vault, policy, ner, aliases, reply_terms=()):
     """Discard upstream metadata. Only checked content can appear in an SDK response."""
     assert_active(scope)
     choices = reply["choices"]
@@ -208,7 +208,7 @@ def _answer(scope, path, release, outbound, names, reply, vault, policy, ner, al
             vault.assistant_history(scope, release, outbound["messages"], displayed, masked=masked)
 
         checked, masked = check_reply(
-            scope, release, sent, text, vault, private_terms=policy.private_terms, ner=ner, include_masked=True,
+            scope, release, sent, text, vault, private_terms=policy.private_terms + reply_terms, ner=ner, include_masked=True,
             remember=remember if scope.policy == "CLOUD_ALLOWED" and path != REVIEWS else None,
         )
         checked_bytes = masked.encode("utf-8")
@@ -295,7 +295,10 @@ class Assistant:
         operation = {"path": REVIEWS, "model": self.cloud.model, "task_id": release, "actor": scope.actor,
                      "masked_prompt": masked, "policy": self.policy.digest,
                      "masking_version": _REVIEW_MASKING_VERSION}
-        return queue.hold(scope, operation=operation, source={"text": text},
+        # Keep declarations inside the encrypted source, outside the proposal
+        # and its metadata. They apply to generated text for this release only.
+        source = {"text": text, "sensitive_values": sensitive_values or []}
+        return queue.hold(scope, operation=operation, source=source,
                           destination=self.cloud.destination, policy_version=version)
 
     def _check_review(self, operation):
@@ -326,7 +329,7 @@ class Assistant:
 
     async def dispatch_review(self, scope, queue, version, identifier, approval):
         await self.offload(self.policy.require_review_route, scope)
-        operation, _, wire = await self.offload(
+        operation, source, wire = await self.offload(
             queue.consume, scope, identifier, approval["version"], approval["sha256"],
             version, self.cloud.destination, {self.cloud.model}, self._check_review,
         )
@@ -334,7 +337,8 @@ class Assistant:
         release = operation["task_id"]
         await self.offload(self.vault.validate_tokens, scope, operation["masked_prompt"], release_id=release)
         context = await self.offload(assist_context.Context, self.policy, self.vault, scope, (), self.ner)
-        return await self._dispatch(scope, REVIEWS, release, payload, [], context.policy, ner=self.ner, approved=wire.content)
+        return await self._dispatch(scope, REVIEWS, release, payload, [], context.policy, ner=self.ner,
+                                    approved=wire.content, reply_terms=tuple(source["sensitive_values"]))
 
     async def run(self, scope, path, body, *, document=None):
         await self.offload(self.policy.authorize, scope)
@@ -349,7 +353,7 @@ class Assistant:
             _invalid()
         return await self._dispatch(scope, path, release, payload, names, policy, ner=ner)
 
-    async def _dispatch(self, scope, path, release, payload, names, policy, *, ner, approved=None):
+    async def _dispatch(self, scope, path, release, payload, names, policy, *, ner, approved=None, reply_terms=()):
         if self.policy.decider:
             context = [{"role": item["role"], "content": item.get("content") or
                         json.dumps(item["tool_calls"], ensure_ascii=False)} for item in payload["messages"][1:]]
@@ -390,7 +394,7 @@ class Assistant:
         await self.offload(self.policy.authorize, scope)
         try:
             result, checked_bytes = await self.offload(
-                _answer, scope, path, release, payload, names, reply, self.vault, policy, ner, aliases,
+                _answer, scope, path, release, payload, names, reply, self.vault, policy, ner, aliases, reply_terms,
             )
             result["kavach_verification"]["receipt"] = self.signer.issue(
                 scope=[scope.realm, scope.tenant, scope.matter, scope.session, scope.application,

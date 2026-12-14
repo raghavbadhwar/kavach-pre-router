@@ -18,6 +18,7 @@ from .documents import MAX_SENSITIVE_VALUES_BYTES
 from .document_worker import MAX_UPLOAD_BYTES, validate_text
 from .errors import GatewayError
 from .json_input import strict_loads
+from .literals import occurrences
 from .local_transport import authorization, local_client, read_private
 
 
@@ -102,8 +103,8 @@ def _select_csv(raw, shared, masked, values, prompt):
         if len(terms) > 64:
             raise ValueError
     table = output.getvalue()
-    for value in sorted(quoted):
-        if any(re.search(re.escape(value), source, re.I) for source in (table, prompt)):
+    for source in (table, prompt):
+        for value, _ in occurrences(source, sorted(quoted)):
             terms[value] = None
     content = table.encode()
     declarations = list(terms)

@@ -12,6 +12,7 @@ from .document_worker import MAX_PROMPT_BYTES, validate_text
 from .errors import GatewayError
 from .financial_spans import bid_operands
 from .json_input import strict_loads
+from .literals import occurrences
 from .policy import AMOUNT, DATE_VALUE, TASKS
 from .protection import Declarations, TOKEN, TOKEN_PREFIX, analyze_text, require_hidden
 
@@ -280,18 +281,15 @@ def validate_sensitive_values(sensitive_values):
 def declaration_spans(sources, values):
     """Match each literal independently within a source, including overlaps."""
     validate_sensitive_values(values)
+    required = tuple(dict.fromkeys(values))
+    missing = set(required)
     result = [[] for _ in sources]
-    for value in set(values):
-        pattern = re.compile(r"(?=(" + re.escape(value) + r"))", re.I)
-        found = False
-        for source, spans in zip(sources, result):
-            for match in pattern.finditer(source):
-                found = True
-                spans.append(match.span(1))
-                if len(spans) > structural_packs.MAX_PROTECTED_SPANS:
-                    raise GatewayError(422, "too_many_protected_values")
-        if not found:
-            raise GatewayError(422, "unverified_protected_value")
+    for source, spans in zip(sources, result):
+        for value, span in occurrences(source, required):
+            missing.discard(value)
+            spans.append(span)
+    if missing:
+        raise GatewayError(422, "unverified_protected_value")
     return result
 
 
@@ -441,8 +439,7 @@ def _reply_plan(scope, part, sent_prompt, ranges, private_terms, label=None, cod
     spans.extend(_fact_spans(part, operands))
     spans.extend(s for s in _credential_spans(part)
                  if not (code and s == (len(part) - 1, len(part))))
-    for term in private_terms:
-        spans.extend(m.span() for m in re.finditer(re.escape(term), part, re.IGNORECASE))
+    spans.extend(span for _, span in occurrences(part, private_terms))
     return analyze_text(part, structural=True, extra_spans=spans, field_label=label)
 
 

@@ -9,6 +9,7 @@ import stat
 
 from .errors import GatewayError
 from .json_input import strict_loads
+from .literals import occurrences
 from .local_ner import COMPACT_FILES, MODELS, Model, identify
 from .protection import TOKEN
 from .security import SCOPE_LABEL, require_capability
@@ -188,8 +189,7 @@ class AssistPolicy:
                 if not (reviewed and self.reviewed_text):
                     raise GatewayError(422, "privacy_review_required")
                 spans = []
-        for term in self.private_terms:
-            spans.extend(m.span() for m in re.finditer(re.escape(term), text, re.IGNORECASE))
+        spans.extend(span for _, span in occurrences(text, self.private_terms))
         return spans
 
     def verify_cloud_text(self, masked):

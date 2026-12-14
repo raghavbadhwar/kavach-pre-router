@@ -81,3 +81,70 @@ def test_all_overlapping_literal_occurrences_are_protected():
     from kavach_prerouter.codex_privacy import declaration_spans
 
     assert declaration_spans(["ABABA", "aba"], ["aBa"]) == [[(0, 3), (2, 5)], [(0, 3)]]
+
+
+@pytest.mark.parametrize("reveal", [False, True])
+def test_generated_declared_terms_stay_private_without_cross_request_memory(tmp_path, monkeypatch, reveal):
+    from tests.test_assist_cloud import answer
+    from kavach_prerouter.protection import TOKEN
+
+    with connected(tmp_path, monkeypatch, reviewed=True) as (api, auth, captures, replies, _):
+        owner, reviewer = auth(reveal=reveal), auth(actor="reviewer", reviewer=True)
+
+        def stage(values):
+            held = api.post(SUBMIT, headers=owner, json={
+                "model": MODEL, "prompt": "Check zephyrquilt for 26 parcels.", "sensitive_values": values,
+            })
+            return prepare(api, reviewer, held)
+
+        path, approval, wire = stage(["ZephyrQuilt"])
+        assert b"zephyrquilt" not in wire.lower()
+        token = TOKEN.search(wire.decode())[0]
+        assert not captures
+        assert api.post(path + "/approve", headers=reviewer, json=approval).status_code == 200
+        replies.append(answer(f"Keep {token}. New wording: ZEPHYRQUILT."))
+        result = api.post(path + "/assist-dispatch", headers=owner, json=approval)
+        assert result.status_code == 200
+        content = result.json()["choices"][0]["message"]["content"]
+        assert "ZEPHYRQUILT" not in result.text and "[REDACTED]" in content
+        assert ("zephyrquilt" if reveal else token) in content
+        assert not reveal or content.count("zephyrquilt") == 1
+        assert len(captures) == 1 and captures[0].content == wire
+        _, _, second = stage([])
+        assert b"zephyrquilt" in second
+        for path in tmp_path.glob("*.sqlite*"):
+            assert b"zephyrquilt" not in path.read_bytes().lower()
+
+
+def test_matching_boundaries_use_the_original_character_offsets():
+    from kavach_prerouter.codex_privacy import declaration_spans
+
+    assert declaration_spans(["Straße 3", "STRASSE 4"], ["strasse"]) == [[(0, 6)], [(0, 7)]]
+    assert declaration_spans(["ſky Kit İris ıce"], ["sky", "kit", "iris", "ice"])[0] == [
+        (0, 3), (4, 7), (8, 12), (13, 16),
+    ]
+
+
+def test_overlapping_policy_and_private_reply_terms_cover_every_occurrence(tmp_path):
+    from kavach_prerouter.assist_policy import AssistPolicy
+    from kavach_prerouter.codex_privacy import _reply_plan
+    from kavach_prerouter.security import Scope
+
+    path = tmp_path / "terms"
+    path.write_text(json.dumps(dict(schema_version=1, applications=["desk"], local_model="demo",
+                                    private_terms=["aba"])))
+    path.chmod(0o600)
+    policy = AssistPolicy.load(path)
+    assert policy.spans("ababa", False) == [(0, 3), (2, 5)]
+    plan = _reply_plan(Scope("one", "two", "three"), "ababa", "", [], policy.private_terms)
+    assert plan.render(lambda *_: "[REDACTED]") == "[REDACTED]"
+
+
+def test_many_overlaps_remain_bounded(monkeypatch):
+    from kavach_prerouter import literals
+    from kavach_prerouter.errors import GatewayError
+
+    monkeypatch.setattr(literals, "MAX_PROTECTED_SPANS", 2)
+    with pytest.raises(GatewayError, match="too_many_protected_values"):
+        list(literals.occurrences("aaaaa", ["aaa"]))
+    assert list(literals.occurrences("xß", ["SS"])) == [("SS", (1, 2))]
