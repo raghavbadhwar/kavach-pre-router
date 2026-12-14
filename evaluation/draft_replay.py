@@ -26,9 +26,9 @@ def evaluate(launcher, gateway, env, model, state, kind):
     rows = batch(kind)
     template = state / f"{kind}.txt"
 
-    def draft(*args):
+    def draft(*args, data=None):
         result = subprocess.run([launcher, "draft", kind, "--gateway", gateway, *args], env=env, cwd=ROOT,
-                                text=True, capture_output=True, input=json.dumps(rows), timeout=90)
+                                text=True, capture_output=True, input=data if data is not None else json.dumps(rows), timeout=90)
         if result.returncode:
             raise RuntimeError(f"{kind} failed (exit {result.returncode})")
         return result.stdout
@@ -55,10 +55,13 @@ def evaluate(launcher, gateway, env, model, state, kind):
     start = perf_counter()
     reused = json.loads(draft("--template", template))
     offline = perf_counter() - start
-    if reused != rendered or len(requests()) != first + 1:
+    table = "recipient,Office,before,currency,after\n" + "".join(
+        f"{row['recipient']},{row['facts']['Office']},80000,INR,100000\n" for row in rows)
+    csv_rendered = json.loads(draft("--template", template, "--csv", data=table))
+    if reused != rendered or csv_rendered != rendered or len(requests()) != first + 1:
         raise ValueError("Offline reuse must be identical and must not call the model")
     return dict(kind=kind, records=len(rows), public_only=True, model_requests=1, correct=len(rows),
-                identical_reuse=True, reuse_calls=0, first_ms=round(1000*elapsed), reuse_ms=round(1000*offline))
+                identical_reuse=True, csv_identical=True, reuse_calls=0, first_ms=round(1000*elapsed), reuse_ms=round(1000*offline))
 
 
 def run(root, assets, compact, gliner=None):
