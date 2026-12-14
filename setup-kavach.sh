@@ -8,6 +8,7 @@ INSTALL=1
 MANAGED=1
 umask 077
 POLICY=ONPREM_ONLY
+DRAFTS_ONLY=0
 AGENT=
 AGENT_CONFIG=
 NER_ASSETS=
@@ -22,6 +23,7 @@ while (($#)); do
     --no-install) INSTALL=0; MANAGED=0; shift ;;
     --external-local) MANAGED=0; shift ;;
     --cloud) POLICY=CLOUD_ALLOWED; MANAGED=0; shift ;;
+    --drafts-only) DRAFTS_ONLY=1; shift ;;
     --agent) [[ $# -ge 2 ]] || { echo "Missing value for --agent" >&2; exit 2; }; AGENT=$2; shift 2 ;;
     --agent-config) [[ $# -ge 2 ]] || { echo "Missing value for --agent-config" >&2; exit 2; }; AGENT_CONFIG=$2; shift 2 ;;
     --ner-assets) [[ $# -ge 2 && -n "$2" ]] || { echo "Missing value for --ner-assets" >&2; exit 2; }; NER_ASSETS=$2; shift 2 ;;
@@ -35,10 +37,14 @@ while (($#)); do
         --with-hybrid-ner) NER_PROFILE=compact; HYBRID=1 ;;
       esac
       shift ;;
-    -h|--help) echo "Usage: setup-kavach.sh [--data-dir DIR] [--python PYTHON3.12] [--no-install] [--external-local] [--cloud] [--agent codex|claude|hermes [--agent-config PATH]] [--ner-assets DIR [--gliner-assets DIR] | --with-ner | --with-compact-ner | --with-gliner | --with-hybrid-ner]"; exit 0 ;;
+    -h|--help) echo "Usage: setup-kavach.sh [--data-dir DIR] [--python PYTHON3.12] [--no-install] [--external-local] [--cloud [--drafts-only]] [--agent codex|claude|hermes [--agent-config PATH]] [--ner-assets DIR [--gliner-assets DIR] | --with-ner | --with-compact-ner | --with-gliner | --with-hybrid-ner]"; exit 0 ;;
     *) echo "Unknown option: $1" >&2; exit 2 ;;
   esac
 done
+if ((DRAFTS_ONLY)) && [[ "$POLICY" != CLOUD_ALLOWED || -z ${KAVACH_OPENROUTER_MODEL:-} || -z ${KAVACH_OPENROUTER_PROVIDER:-} ]]; then
+  echo "--drafts-only requires --cloud, KAVACH_OPENROUTER_PROVIDER and KAVACH_OPENROUTER_MODEL." >&2
+  exit 2
+fi
 if [[ -n "$AGENT_CONFIG" && -z "$AGENT" ]]; then
   echo "--agent-config requires --agent so the host format is explicit." >&2
   exit 2
@@ -135,6 +141,34 @@ if ((MANAGED)); then
   if [[ -n ${KAVACH_WHEELHOUSE:-} ]]; then ACTION=verify; fi
   "$PY" -m evaluation.qualification.model "$ACTION" --asset-dir "$DATA_DIR/assets" >/dev/null
 fi
+POLICY_FILE="$DATA_DIR/policy.json"
+if ((DRAFTS_ONLY)); then
+  # Only seed a new directory. Repeats must match the exact public policy.
+  "$PY" - "$POLICY_FILE" <<'PYDRAFT'
+import json, os, sys
+from pathlib import Path
+from kavach_prerouter.connected_provider import valid_route
+from kavach_prerouter.drafts import templates
+from kavach_prerouter.local_transport import read_private
+
+path = Path(sys.argv[1])
+provider, model = os.environ["KAVACH_OPENROUTER_PROVIDER"], os.environ["KAVACH_OPENROUTER_MODEL"]
+if not valid_route(provider, model) or max(len(provider), len(model)) > 101:
+    raise SystemExit("Invalid OpenRouter provider or model.")
+cloud = dict(applications=["personal"], model=model, provider=provider, templates=templates())
+policy = dict(schema_version=1, local_model="kavach-local", applications=["personal"], cloud=cloud)
+data = (json.dumps(policy, indent=2) + "\n").encode()
+try:
+    with path.open("xb") as stream:
+        stream.write(data)
+except FileExistsError:
+    try:
+        if read_private(path, 65536) != data:
+            raise ValueError
+    except (ValueError, OSError):
+        raise SystemExit("Policy differs. Keep it and use a new private --data-dir for --drafts-only.")
+PYDRAFT
+fi
 for key in signing-key storage-key; do
   file="$DATA_DIR/$key"
   if [[ ! -e "$file" ]]; then "${OP[@]}" keygen --output "$file" >/dev/null; fi
@@ -145,7 +179,6 @@ REVOCATIONS="$DATA_DIR/revocations.sqlite"
 if [[ ! -e "$REVOCATIONS" ]]; then "${OP[@]}" init-ledger --revocations "$REVOCATIONS" >/dev/null; fi
 [[ -f "$REVOCATIONS" && ! -L "$REVOCATIONS" ]] || { echo "Invalid revocation ledger." >&2; exit 1; }
 chmod 600 "$REVOCATIONS"
-POLICY_FILE="$DATA_DIR/policy.json"
 if [[ ! -e "$POLICY_FILE" ]]; then
   (umask 077; printf '%s\n' '{"schema_version":1,"local_model":"kavach-local","applications":["personal"]}' > "$POLICY_FILE")
 fi

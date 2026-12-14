@@ -65,3 +65,41 @@ def test_paired_setup_rotation_and_atomic_selection(tmp_path):
     assert rejected.returncode != 0 and path.read_text().splitlines() == expected
     assert run_setup(tmp_path, "--ner-assets", compact).returncode == 0
     assert path.read_text().splitlines() == expected[:1]
+
+
+def test_cloud_drafting_policy_is_explicit_exact_and_never_replaces_operator_settings(tmp_path, monkeypatch):
+    import json
+    from kavach_prerouter.assist_policy import AssistPolicy
+    from kavach_prerouter.drafts import templates
+    from tests.test_setup_kavach import payload
+
+    folder = tmp_path / "data"
+    policy_file = folder / "policy.json"
+    monkeypatch.delenv("KAVACH_OPENROUTER_MODEL", raising=False)
+    monkeypatch.setenv("KAVACH_OPENROUTER_PROVIDER", "example")
+    assert run_setup(tmp_path, "--cloud", "--drafts-only").returncode == 2
+    monkeypatch.setenv("KAVACH_OPENROUTER_MODEL", "example/fixture")
+    assert run_setup(tmp_path, "--drafts-only").returncode == 2
+    assert not folder.exists()
+    flags = ("--cloud", "--drafts-only")
+    assert run_setup(tmp_path, *flags).returncode == 0
+    policy = AssistPolicy.load(policy_file)
+    assert not policy.reviewed_text and not policy.tools
+    assert policy.cloud_apps == ("personal",) and policy.provider == "example" and policy.model == "example/fixture"
+    assert policy.templates == tuple([prompt] for prompt in templates())
+    assert policy_file.stat().st_mode & 0o777 == 0o600
+    agent = folder / "agent.token"
+    assert payload(agent)["policy"] == "CLOUD_ALLOWED"
+    assert run_setup(tmp_path, *flags).returncode == 0
+    before = agent.read_bytes()
+    monkeypatch.setenv("KAVACH_OPENROUTER_MODEL", "other/fixture")
+    assert run_setup(tmp_path, *flags).returncode != 0
+    assert agent.read_bytes() == before and json.loads(policy_file.read_bytes())["cloud"]["model"] == "example/fixture"
+
+
+def test_draft_profile_rejects_unknown_route_before_issuing_credentials(tmp_path, monkeypatch):
+    monkeypatch.setenv("KAVACH_OPENROUTER_PROVIDER", "example")
+    monkeypatch.setenv("KAVACH_OPENROUTER_MODEL", "invalid")
+    assert run_setup(tmp_path, "--cloud", "--drafts-only").returncode != 0
+    assert not (tmp_path / "data" / "policy.json").exists()
+    assert not (tmp_path / "data" / "agent.token").exists()

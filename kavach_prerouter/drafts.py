@@ -27,6 +27,10 @@ def public_instruction(kind):
             f"Here is your {kind}.\nThank you for your time.")
 
 
+def templates():
+    return [public_instruction(kind) for kind in _STYLES]
+
+
 def _wording(text, *, generated=False):
     # No evaluation or format strings. Only a single whole line can receive data.
     lines = [line.strip() for line in text.strip().splitlines() if line.strip()]
@@ -144,7 +148,7 @@ def main(argv=None):
     if args.templates:
         if args.kind:
             parser.error("Use --templates without a draft kind")
-        print(json.dumps([public_instruction(kind) for kind in _STYLES], indent=2))
+        print(json.dumps(templates(), indent=2))
         return 0
     if not args.kind:
         parser.error("Choose a draft kind")

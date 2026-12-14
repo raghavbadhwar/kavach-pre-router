@@ -19,6 +19,10 @@ _SLUG = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}(?:/[A-Za-z0-9][A-Za-z0-9._
 _MODEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*(?:/[A-Za-z0-9][A-Za-z0-9._:-]*)+\Z")
 
 
+def valid_route(provider, model):
+    return bool(provider and _SLUG.fullmatch(provider) and model and _MODEL.fullmatch(model))
+
+
 def _private_key(path):
     fd = os.open(path, os.O_RDONLY | os.O_CLOEXEC | os.O_NOFOLLOW | os.O_NONBLOCK)
     with os.fdopen(fd, "rb") as handle:
@@ -47,7 +51,7 @@ class ConnectedProvider:
         if key_file is None and provider is None and model is None:
             return None
         try:
-            if not key_file or not provider or not _SLUG.fullmatch(provider) or not model or not _MODEL.fullmatch(model):
+            if not key_file or not valid_route(provider, model):
                 raise ValueError
             return cls(_private_key(key_file), provider, model)
         except (OSError, ValueError):
