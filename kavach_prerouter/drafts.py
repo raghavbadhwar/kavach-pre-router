@@ -1,4 +1,4 @@
-"""Compose recurring drafts locally from public wording and private JSON records."""
+"""Compose recurring drafts locally from public wording and private JSON or CSV records."""
 import argparse
 from decimal import Decimal, ROUND_HALF_UP, localcontext
 import json
@@ -90,6 +90,32 @@ def _record(record):
     return recipient, "\n".join(lines)
 
 
+def _csv_batch(text):
+    import csv
+    from io import StringIO
+
+    table = csv.reader(StringIO(text, newline=""), strict=True)
+    try:
+        headers = next(table, [])
+        folded = {key.casefold() for key in headers}
+        change = {"currency", "before", "after"}
+        if ("recipient" not in headers or len(headers) > 36 or len(headers) != len(folded)
+                or (change & folded and not change.issubset(headers))):
+            raise ValueError
+        rows = []
+        for values in table:
+            if len(rows) >= 1000:
+                raise ValueError
+            facts = dict(zip(headers, values, strict=True))
+            row = {"recipient": facts.pop("recipient"), "facts": facts}
+            if "currency" in facts:
+                row["change"] = {key: facts.pop(key) for key in change}
+            rows.append(row)
+        return rows
+    except csv.Error:
+        raise ValueError from None
+
+
 def _generate(args, prompt):
     # The model call has no record argument, filename, or conversation history.
     import httpx
@@ -105,6 +131,7 @@ def main(argv=None):
     parser.add_argument("kind", nargs="?", choices=_STYLES)
     parser.add_argument("--gateway", default="http://127.0.0.1:3916")
     parser.add_argument("--token-file", type=Path, help="Submit-only credential for model requests")
+    parser.add_argument("--csv", action="store_true", help="Read CSV with a recipient header, optional currency,before,after and fact columns")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--templates", action="store_true", help="Print the three public policy templates as JSON")
     mode.add_argument("--prompt", action="store_true", help="Print the fixed public instruction and exit")
@@ -112,6 +139,8 @@ def main(argv=None):
     mode.add_argument("--use-assistant", action="store_true", help="Request wording once for the entire batch")
     mode.add_argument("--template", type=Path, help="Read reviewed three-line wording locally")
     args = parser.parse_args(argv)
+    if args.csv and (args.templates or args.prompt or args.generate):
+        parser.error("--csv requires a mode that reads records")
     if args.templates:
         if args.kind:
             parser.error("Use --templates without a draft kind")
@@ -130,13 +159,13 @@ def main(argv=None):
             raw = sys.stdin.buffer.read(MAX_JSON_BYTES + 1)
             if len(raw) > MAX_JSON_BYTES:
                 raise ValueError
-            batch = strict_loads(raw.decode("utf-8"))
+            batch = _csv_batch(raw.decode("utf-8-sig")) if args.csv else strict_loads(raw.decode("utf-8"))
             rows = batch if isinstance(batch, list) else [batch]
             if not 1 <= len(rows) <= 1000:
                 raise ValueError
             records = [_record(row) for row in rows]
         except (ValueError, RecursionError, OSError):
-            print("Invalid private records. Check the JSON fields and decimal amounts.", file=sys.stderr)
+            print("Invalid private records. Check the fields and decimal amounts.", file=sys.stderr)
             return 2
     try:
         if args.template:

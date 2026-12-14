@@ -152,3 +152,40 @@ def test_export_literal_public_policy_templates_without_private_input(tmp_path, 
     path.chmod(0o600)
     assert AssistPolicy.load(path).templates == tuple([text] for text in templates)
     assert command("update", "--templates").returncode == command("--generate").returncode == 2
+
+
+def test_csv_and_json_render_identical_drafts_from_one_public_request(monkeypatch, capsys):
+    calls = []
+
+    def generate(_, prompt):
+        calls.append(prompt)
+        return f"{OPENING}\n{CLOSING}"
+
+    monkeypatch.setattr(drafts, "_generate", generate)
+    records = [{"recipient": f"Fixture, {i}", "facts": {"Office": f'Suite "{i}"'}, "change": RECORD["change"]}
+               for i in range(1000)]
+    csv = ("\ufeffrecipient,Office,before,currency,after\r\n"
+           + "".join(f'"Fixture, {i}","Suite ""{i}""",80000,INR,100000\r\n' for i in range(1000)))
+    monkeypatch.setattr("sys.stdin", TextIOWrapper(BytesIO(csv.encode())))
+    assert drafts.main(["update", "--csv", "--use-assistant", "--token-file", "unused"]) == 0
+    result = capsys.readouterr()
+    assert not result.err and len(json.loads(result.out)) == len(records)
+    assert calls == [drafts.public_instruction("update")]
+    monkeypatch.setattr("sys.stdin", TextIOWrapper(BytesIO(json.dumps(records).encode())))
+    assert drafts.main(["update", "--use-assistant", "--token-file", "unused"]) == 0
+    assert capsys.readouterr().out == result.out
+    assert calls == [drafts.public_instruction("update")] * 2
+
+
+@pytest.mark.parametrize("data", [
+    "", "recipient,Task", "Task\nWrite", "recipient,Task\nA,x\nB", "recipient,Task\nA,x,y",
+    "recipient,Field,field\nA,x,y", "recipient,before,after\nA,1,2", "recipient,Currency\nA,GBP",
+    "recipient,currency,before,after\nA,USD,0,1", 'recipient,Title\nA,"unclosed',
+    'recipient,Title\nA,"two\nlines"', "recipient,Task\n" + "A,x\n" * 1001,
+])
+def test_invalid_csv_batches_have_no_partial_output_or_model_calls(data, monkeypatch, capsys):
+    monkeypatch.setattr("sys.stdin", TextIOWrapper(BytesIO(data.encode())))
+    monkeypatch.setattr(drafts, "_generate", lambda *a: pytest.fail("unexpected call"))
+    assert drafts.main(["reminder", "--csv", "--use-assistant", "--token-file", "unused"]) == 2
+    output = capsys.readouterr()
+    assert not output.out and output.err.startswith("Invalid private records")
