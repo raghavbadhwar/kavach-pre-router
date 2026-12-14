@@ -126,6 +126,11 @@ def test_final_requires_correct_pages_and_each_individual_target():
     reserve = dict(old, pages=[dict(old["pages"][0], sha256=ids[f"reserve{i}-{source}"])
                                for i in range(1, 5) for source in ("ai", "nv")])
     assert final_comparison(reserve, reserve, confirmation=True)["passed"]
+    audit = dict(old, pages=[dict(old["pages"][0], sha256=ids[f"audit{i}-{source}"])
+                             for i in (1, 2) for source in ("ai", "nv")])
+    assert final_comparison(audit, audit, audit=True)["passed"]
+    with pytest.raises(ValueError, match="final pages"):
+        final_comparison(old, old, audit=True)
     with pytest.raises(ValueError, match="final pages"):
         final_comparison(reserve, reserve)
     changed = deepcopy(old)

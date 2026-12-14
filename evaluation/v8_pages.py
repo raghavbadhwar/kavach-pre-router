@@ -9,6 +9,7 @@ from evaluation.train_identifiers import records
 
 GROUPS = ("dev", "validation", "test1", "test2")
 RESERVE = ("reserve1", "reserve2", "reserve3", "reserve4")
+AUDIT = ("audit1", "audit2")
 MANIFEST = Path(__file__).with_suffix(".json")
 
 
@@ -20,13 +21,14 @@ def nvidia(data, start):
         yield dict(row_idx=index, truncated_cells=[], row=dict(source_text=text, language="en", privacy_mask=labels))
 
 
-def build(data, output, *, confirmation=False):
+def build(data, output, *, confirmation=False, audit=False):
     expected = json.loads(MANIFEST.read_bytes())
     output.mkdir(mode=0o700, exist_ok=False)
-    skip = 2000 if confirmation else 0
+    skip = 4000 if audit else 2000 if confirmation else 0
+    groups = AUDIT if audit else RESERVE if confirmation else GROUPS
     nv = nvidia(data, 5800+skip)
     seen = set()
-    for index, name in enumerate(RESERVE if confirmation else GROUPS):
+    for index, name in enumerate(groups):
         offset = 6000 + skip + 500 * index
         ai = []
         for i in range(offset, offset+500, 100):
@@ -49,6 +51,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("data", type=Path)
     parser.add_argument("output", type=Path)
-    parser.add_argument("--confirmation", action="store_true", help="Build the four additional confirmation pairs")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--audit", action="store_true", help="Build the two post-repair pairs")
+    mode.add_argument("--confirmation", action="store_true", help="Build the four additional confirmation pairs")
     args = parser.parse_args()
-    print(json.dumps(build(args.data, args.output, confirmation=args.confirmation), indent=2))
+    print(json.dumps(build(args.data, args.output, confirmation=args.confirmation, audit=args.audit), indent=2))
