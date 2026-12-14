@@ -1,6 +1,12 @@
 """Request-local recognition and expiring, actor-bound masking corrections."""
 
+from collections import OrderedDict
 from dataclasses import replace
+from hashlib import blake2b
+import json
+import os
+from threading import Lock
+from time import monotonic
 
 from .codex_privacy import MAX_PROMPT_BYTES, contextual_values, source_entities
 from .errors import GatewayError
@@ -11,6 +17,50 @@ from .protection import TOKEN
 
 def namespace(scope, policy, actor=None):
     return f"assist-memory/{actor or scope.actor}/{scope.policy}/{policy.digest}"
+
+
+class DetectionCache:
+    """Optional, process-local reuse of compact input offsets for one credential.
+
+    A new instance owns one loaded model and policy. No source text, identities,
+    private terms, vault tokens or decisions are stored. Hits never extend TTL.
+    """
+
+    def __init__(self, seconds):
+        self._seconds = seconds
+        self._key = os.urandom(32)
+        self._entries = OrderedDict()
+        self._lock = Lock()
+
+    def bind(self, scope, detector):
+        if not scope.jti or not getattr(detector, "source_context", False):
+            return detector
+        identity = json.dumps([scope.realm, scope.tenant, scope.matter, scope.session, scope.actor,
+                               scope.application, scope.domain, scope.task, scope.policy, scope.jti,
+                               scope.exp, sorted(scope.capabilities)]).encode()
+        prefix = blake2b(identity, key=self._key, digest_size=32).digest()
+
+        def detect(text):
+            key = blake2b(text.encode(), key=prefix, digest_size=32).digest()
+            with self._lock:
+                now = monotonic()
+                while self._entries and next(iter(self._entries.values()))[0] <= now:
+                    self._entries.popitem(last=False)
+                if key in self._entries:
+                    return self._entries[key][1]
+            # Run the expensive part outside the lock. Concurrent misses may
+            # compute twice, but cannot renew or replace one another's result.
+            spans = tuple(detector(text))
+            if len(spans) <= 128:
+                with self._lock:
+                    if key not in self._entries:
+                        if len(self._entries) >= 256:
+                            self._entries.popitem(last=False)
+                        self._entries[key] = (monotonic() + self._seconds, spans)
+            return spans
+
+        detect.source_context = True
+        return detect
 
 
 class Context:

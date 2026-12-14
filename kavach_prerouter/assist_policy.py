@@ -19,7 +19,7 @@ TOOL_NAME = re.compile(r"[A-Za-z0-9_-]{1,64}")
 _MODEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,100}")
 _KEYS = {"schema_version", "local_model", "applications", "private_terms", "hold_terms",
          "tools", "decider", "cloud", "context_memory", "semantic_aliases", "local_semantic_aliases", "ordered_reply",
-         "decider_threshold", "ner", "ner_profile"}
+         "decider_threshold", "ner", "ner_profile", "detection_cache_seconds"}
 
 
 def _read(path):
@@ -87,6 +87,7 @@ class AssistPolicy:
     file_digest: str = ""
     gliner_dir: str | None = None
     local_semantic_aliases: bool = False
+    detection_cache_seconds: int = 0
 
     @classmethod
     def load(cls, path):
@@ -133,6 +134,10 @@ class AssistPolicy:
                 if ner == MODELS["compact"]:
                     identity += "".join(COMPACT_FILES.values())
                 digest = hashlib.sha256(data + b"\0" + identity.encode()).hexdigest()
+            cache_seconds = obj.get("detection_cache_seconds", 0)
+            if (type(cache_seconds) is not int or not 0 <= cache_seconds <= 60
+                    or cache_seconds and ner != MODELS["compact"]):
+                raise ValueError
             gliner_dir = os.getenv("KAVACH_ASSIST_GLINER_DIR")
             if gliner_dir is not None:
                 if not gliner_dir or ner != MODELS["compact"]:
@@ -146,6 +151,7 @@ class AssistPolicy:
                        cloud_apps, templates, cloud.get("model"), cloud.get("provider"), reviewed,
                        context_memory=obj.get("context_memory", False),
                        semantic_aliases=obj.get("semantic_aliases", False),
+                       detection_cache_seconds=cache_seconds,
                        local_semantic_aliases=obj.get("local_semantic_aliases", False),
                        ordered_reply=obj.get("ordered_reply", False), decider_threshold=threshold,
                        ner=ner, file_digest=file_digest, gliner_dir=gliner_dir)

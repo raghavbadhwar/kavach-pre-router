@@ -121,10 +121,44 @@ def cli_latency(url, token, local, root, count, *, jsonl=False):
     return dict(calls=count, median_ms=median(samples), p95_ms=sorted(samples)[(95 * count - 1) // 100])
 
 
-def benchmark(assets, count, *, changed=False, cli=False, jsonl=False):
+def history_latency(client, url, local, key, ledger, count):
+    """One warmup and disjoint eight-turn chats. Include all gateway and HTTP time."""
+    samples = [[] for _ in range(8)]
+    local.forced_text = "Update recorded."
+    for trial in range(count + 1):
+        token = credential(key, ledger, reveal=True, actor=f"operator{trial}")
+        history = []
+        for turn, times in enumerate(samples):
+            email = f"case{trial}x{turn}@example.invalid"
+            history.append(message(f"Send the latest status to {email}. We have 27 parcels in the loading bay. "
+                                   "Record the next collection."))
+            start = perf_counter_ns()
+            reply = client.post(url + "/v1/chat/completions", headers={"Authorization": "Bearer " + token},
+                                json={"messages": history, "model": MODEL})
+            elapsed = (perf_counter_ns() - start) / 1e6
+            reply.raise_for_status()
+            output = reply.json()["choices"][0]["message"]
+            body = local.requests[-1]["body"]
+            entries = json.loads(body)["messages"]
+            if (b"@example.invalid" in body or output["content"] != local.forced_text
+                    or len(entries) != 2 * (turn + 1) or any(not TOKEN.search(x["content"]) for x in entries[1::2])):
+                raise ValueError("Unexpected history, missing protection or incorrect reply")
+            if trial:
+                times.append(elapsed)
+            history.append(output)
+    if len(local.requests) != len(samples) * (count + 1):
+        raise ValueError("Unexpected number of history dispatches")
+    return [dict(turn=i + 1, calls=len(s), median_ms=median(s), p95_ms=sorted(s)[(95 * len(s) - 1) // 100])
+            for i, s in enumerate(samples)]
+
+
+def benchmark(assets, count, *, changed=False, cli=False, jsonl=False, history=None):
+    settings = {"detection_cache_seconds": 30} if history == "reuse" else {}
     with (patch.dict(os.environ, KAVACH_ASSIST_NER_DIR=str(assets.resolve())),
-          TemporaryDirectory() as temp, assist(Path(temp), ner_profile="compact") as (url, key, ledger, local),
+          TemporaryDirectory() as temp, assist(Path(temp), ner_profile="compact", **settings) as (url, key, ledger, local),
           httpx.Client(trust_env=False, timeout=15) as client):
+        if history:
+            return dict(mode=history, samples=history_latency(client, url, local, key, ledger, count))
         token = credential(key, ledger, reveal=True)
         if cli or jsonl:
             return cli_latency(url, token, local, Path(temp), count, jsonl=jsonl)
@@ -140,7 +174,9 @@ if __name__ == "__main__":
     mode.add_argument("--changed", action="store_true", help="Benchmark a new, non-echo answer.")
     mode.add_argument("--cli", action="store_true", help="Benchmark a fresh CLI process per call.")
     mode.add_argument("--jsonl", action="store_true", help="Benchmark a long-lived text client, with cold start separate.")
+    mode.add_argument("--history", choices=["normal", "reuse"], help="Measure complete eight-turn chats.")
     args = parser.parse_args()
     if args.pairs < 20:
         parser.error("Use at least 20 pairs for a p95.")
-    print(json.dumps(benchmark(args.assets, args.pairs, changed=args.changed, cli=args.cli, jsonl=args.jsonl), indent=2))
+    print(json.dumps(benchmark(args.assets, args.pairs, changed=args.changed, cli=args.cli,
+                               jsonl=args.jsonl, history=args.history), indent=2))

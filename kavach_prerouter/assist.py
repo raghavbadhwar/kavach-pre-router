@@ -264,6 +264,8 @@ class Assistant:
         if self.policy.cloud_apps and (self.cloud is None or self.cloud.model != self.policy.model
                                        or self.cloud.provider != self.policy.provider):
             raise GatewayError(500, "assist_provider_mismatch")
+        seconds = self.policy.detection_cache_seconds
+        self.input_cache = assist_context.DetectionCache(min(seconds, vault.ttl)) if seconds else None
         self.sender = sender
         self.vault = vault
         self.offload = offload
@@ -345,9 +347,10 @@ class Assistant:
         # Stable across a conversation, disjoint across actors, destinations and policy changes.
         release = f"assist/{scope.actor}/{scope.policy}/{self.policy.digest}"
         ner = _request_detector(self.ner)
+        source_ner = self.input_cache.bind(scope, ner) if self.input_cache else ner
         try:
             payload, names, policy = await self.offload(
-                _prepare, scope, self.policy, self.vault, release, path, body, document, ner,
+                _prepare, scope, self.policy, self.vault, release, path, body, document, source_ner,
             )
         except (ValueError, TypeError, RecursionError):
             _invalid()
