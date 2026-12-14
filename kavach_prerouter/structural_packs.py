@@ -9,7 +9,7 @@ from . import id_formats
 from .errors import GatewayError
 
 
-PACK_VERSIONS = {"common": 6, "india-financial": 7, "healthcare": 7, "employee": 7}
+PACK_VERSIONS = {"common": 7, "india-financial": 7, "healthcare": 7, "employee": 7}
 MAX_PROTECTED_VALUES = 256
 MAX_PROTECTED_SPANS = 32_768
 
@@ -149,7 +149,8 @@ _QUEUE_LABEL = re.compile(
 )
 _SERIAL_END = re.compile(r"[0-9](?P<boundary>[A-Z]\.[ \t]+)$")
 _OPERATIONAL_HEADER = re.compile(
-    r"^[ \t]*(?:(?P<tax>Tax)[ \t]+reconciliation[ \t]*\||(?P<ledger>Ledger)[ \t]+status[ \t]*[:：])",
+    r"^[ \t]*(?:(?P<tax>Tax)[ \t]+reconciliation[ \t]*\||(?P<ledger>Ledger)[ \t]+status[ \t]*[:：]"
+    r"|(?P<full>Full)[ \t]+name[ \t]*[:=：])",
     re.IGNORECASE | re.MULTILINE,
 )
 

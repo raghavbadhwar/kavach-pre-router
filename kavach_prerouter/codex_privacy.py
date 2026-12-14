@@ -407,9 +407,19 @@ def _source_parts(scope, release_id, sent, text, vault, ner, parts):
 # A closed operational setting can be mistaken for age or clock time.
 # Never suppress policy matches, credential detectors or a larger entity.
 _DURATION_SETTING = re.compile(
-    r"^[ \t]*(?:(?:request |connection |session )?timeout|(?:data |log )?retention(?: period)?|retry interval)"
+    r"^[ \t]*(?:(?:request |connection |session )?timeout|(?:data |log )?retention(?: period)?|(?:retry|rotation|refresh) interval)"
     r"[ \t]*[:=][ \t]*(?P<count>[1-9][0-9]?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)"
     r"[ \t]+(?:seconds?|minutes?|hours?|days?|weeks?|months?|years?)\b(?=[ \t]*\r?$)", re.I | re.M,
+)
+
+
+# Some contact details cause a compact detector to take the next line's
+# verb for a surname. Only preserve the exact verb in a typed quantity task.
+_COUNT_ACTION = re.compile(
+    r"^[ \t]*(?:please +)?(?P<verb>reserve|ship|deliver|prepare|issue|assign|reprint|order|book|confirm|"
+    r"allocate|replace|review|print|arrange|schedule|verify|restore) +[1-9][0-9]{0,2} +"
+    r"(?:places|boxes|cartons|invoices|calls|payments|records|bookings|tables|badges|tickets|visits|"
+    r"volunteers|seats|entries|sensors|copies|passes|rooms|flights|units|packages)\b", re.I | re.M,
 )
 
 
@@ -421,6 +431,7 @@ def source_entities(scope, text, ner):
         return spans
     allowed = {(m.start("count"), end) for m in _DURATION_SETTING.finditer(text)
                for end in (m.end("count"), m.end())}
+    allowed.update(m.span("verb") for m in _COUNT_ACTION.finditer(text))
     return [s for s in spans if tuple(s) not in allowed] if allowed else spans
 
 

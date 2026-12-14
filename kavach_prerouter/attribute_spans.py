@@ -42,11 +42,23 @@ _SCHEDULE = re.compile(
     r"(?P<clock>(?:0?[1-9]|1[0-2])(?:[:.][0-5]\d)?[ \t]*[ap](?:\.m\b\.?|m\b)|"
     r"(?:[01]\d|2[0-3])[0-5]\d[ \t]+(?:hrs|hours)\b|noon\b|midnight\b)", re.I,
 )
+_SPOKEN_TIME = re.compile(
+    r"\b(?:at|until|scheduled for|appointment[:=]|arrival time[:=]|departure time[:=]) +"
+    r"(?P<clock>(?:half past|(?:a )?quarter (?:past|to)) "
+    r"(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b(?: [ap]m\b)?)"
+    r"(?! (?:hundred|thousand|million|billion)\b)", re.I,
+)
 _HONORIFIC = re.compile(r"\b(?:Ms|Mr|Mrs|Mx|Dr|Prof)\.(?=[ \t]*[A-Z,])|\bMiss(?= [A-Z]|,)")
 _AGE = re.compile(
     r"\b(?:age(?:d| group)?|dob|date of birth)\b[*\x22]{0,2}[ \t]*+(?:is\b|of\b|as\b|[:,=|–—-])?"
     r"\*{0,2}[ \t]*+[(]?(?P<value>\d{1,2}/\d{2}(?![\d/])|\d{1,3}(?: years?(?: old)?)?\b(?![/-]\d))"
     r"|\b(?P<years>\d{1,3}(?: years?)?)(?= (?:age group|old|patient|applicant)\b)|\b(?P<duration>\d{1,3} years?)(?= (?:kids|children|boys|girls|and up|of age)\b)", re.I,
+)
+_PERSON_AGE = re.compile(
+    r"\b(?:(?:my|her|our|their|his) (?:child|son|daughter|baby)|the (?:patient|applicant|child))"
+    r" (?:turned|is now|is) (?P<age>\d{1,3}(?: years? old)?)"
+    r"(?=[.,;!?)\n]|$| (?:today|tomorrow|and|this year|next month)\b)"
+    r"|\b(?P<years>\d{1,3}-year-old)(?= (?:patient|boy|girl|child|son|daughter|man|woman|applicant)\b)", re.I,
 )
 _IDENTITY = re.compile(
     r"\b(?:(?:cisgender|transgender|transsexual|transexual|intersex|two[- ]spirit|"
@@ -101,8 +113,10 @@ _BLOOD = re.compile(
     r"(?: of [^:;!?\n]{1,48}? (?:is|was)(?: determined to be)?)?[: =-]+(?:is )?)"
     r"(?P<value>(?:AB|A|B|O)(?:[+−-]| (?:positive|negative)))(?!\w)",
 )
+_BLOOD_SYMBOL = re.compile(r"(?<!\w)(?:AB|A|B|O)[+−-](?![\w+-])")
+_TRANSFUSION = re.compile(r"\b(?:plasma|transfusions?|blood (?:type|group|donor|recipient)|platelets?|rhesus|red cells?|Rh factor)\b", re.I)
 _DEPARTMENT = re.compile(
-    r"(?i:\b(?:assigned to|position in|member of|our|their|team) +(?:the )?)"
+    r"(?i:\b(?:assigned to|position in|member of|joined|transferred to|promoted within|works? for|our|their|your|team) +(?:the )?)"
     r"(?P<value>[A-Z][a-z]{2,24}(?: [A-Z][a-z]{2,24})?)(?= (?:team|department|unit|sector|field|division)\b)"
 )
 
@@ -133,8 +147,14 @@ def spans(text):
     for match in _STATURE.finditer(text):
         if _PHYSICAL.search(text, max(0, match.start() - 60), match.end() + 25):
             yield match.span()
-    for pattern in (_FIELD, _LANGUAGE, _TITLE, _ROLE, _SCHEDULE, _AGE, _RACE, _POSTAL, _COUNTY, _REGION,
-                    _EYES, _EMPLOYMENT, _BLOOD, _DEPARTMENT, _AFFILIATION, _PARTNERSHIP, _EDUCATION):
+    blood = {m.span("value") for m in _BLOOD.finditer(text)}
+    yield from sorted(blood)
+    for match in _BLOOD_SYMBOL.finditer(text):
+        if match.span() not in blood and _TRANSFUSION.search(text, max(0, match.start()-64), match.end()+64):
+            yield match.span()
+    for pattern in (_FIELD, _LANGUAGE, _TITLE, _ROLE, _SCHEDULE, _SPOKEN_TIME, _AGE, _PERSON_AGE,
+                    _RACE, _POSTAL, _COUNTY, _REGION,
+                    _EYES, _EMPLOYMENT, _DEPARTMENT, _AFFILIATION, _PARTNERSHIP, _EDUCATION):
         for match in pattern.finditer(text):
             yield match.span(match.lastgroup)
     for pattern in (_HONORIFIC, _IDENTITY, _CALENDAR):

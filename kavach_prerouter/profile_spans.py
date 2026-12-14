@@ -39,8 +39,10 @@ _ACCOUNT_NUMBER = re.compile(
     r"\b(?:account|a/c|credit(?:ed)? to|debit(?:ed)? from|transfer(?:red)? to)"
     r"(?: number| no\.?)?[, :=#\t]{1,6}(?P<value>\d{6,18})\b", re.I,
 )
+CARD_NETWORK = (r"(?:visa|master[ _-]?card|amex|american[ _-]express|discover|jcb|diners[ _-]club|"
+                r"maestro|union[ _-]?pay|rupay|dankort|instapayment|mir)")
 _ISSUER = re.compile(
-    r"\b(?:visa|master[ -]?card|amex|american express|discover|jcb|diners club|maestro|unionpay)"
+    rf"\b{CARD_NETWORK}"
     r"\b(?=[ \t]+(?:(?:credit|debit) )?(?:card\b|\d{4}|ending in\b))", re.I,
 )
 _TIME = re.compile(

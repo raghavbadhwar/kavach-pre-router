@@ -2,6 +2,8 @@
 
 import re
 
+from .profile_spans import CARD_NETWORK
+
 # Include the unit on both sides of a monetary value. An isolated currency
 # word (as in a conversion question) is not evidence of a private balance.
 _AMOUNT = r"[+-]?\d++(?:[.,]\d++)*+(?:[kKmMbB])?"
@@ -23,7 +25,7 @@ _BANK = re.compile(
 )
 _ISSUER = re.compile(
     r"\b(?:issued by|issuer(?: is| being| was)?|payments? (?:via|through|with)|card (?:provider|with|from|via))[ \t:=-]+"
-    r"(?P<value>visa|master[ _-]?card|amex|american[ _-]express|discover|jcb|diners club|maestro|unionpay)\b",
+    rf"(?P<value>{CARD_NETWORK})\b",
     re.I,
 )
 _PIN = re.compile(
