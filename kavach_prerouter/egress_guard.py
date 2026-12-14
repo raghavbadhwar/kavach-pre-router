@@ -52,6 +52,7 @@ _LABELED = re.compile(
 _CODE_CONTEXT = re.compile(
     r"\b(?:billing|billed|payment|paid|charge)\b[^.!?;\r\n]{0,48}\b(?:through|via|using) +(?!19\d\d|20\d\d)\d{3,4}(?=$|[.,;!?](?!\d))"
     r"|\b(?:via|through|using) +\d{3,4} +credits?\b[^\r\n]{0,80}\b(?:credit|card|bank|debit) +issuer\b"
+    rf"|\b{_CODE}(?: (?:code|number|value))?,? (?:which|that|provided|assigned) (?:is|was) \d{{3,8}}\b"
     rf"|\b{_CODE}\b[ \t]+for[ \t]+[^:;!?\r\n]{{1,64}}?(?:[ \t]+(?:is|was)\b|[:=])[ \t]*\d{{2,8}}\b"
     r"|\b(?:card|account)\b[^.;!?\r\n]{0,48}\bending (?:in|with) \d{3,4}\b"
     r"|\b\d{3,8} (?:is required )?to (?:authenticate|log in|sign in|unlock|verify)\b"
@@ -100,6 +101,7 @@ _PARTIAL = re.compile(rf"(?:(?<=\d)[-./]?{_MARKER}|{_MARKER}[-./]?\d)")
 # can look like harmless punctuation or an unrelated second field.
 _TORN_SECRET = re.compile(
     rf"\bcard {_MARKER} (?:is|was) \d{{3,4}}(?=[.,;!?](?!\d)|$)"
+    rf"|\b(?:information|details|identifiers|data) (?:like|including|such as) \d{{3,4}} (?:and|or) {_MARKER}"
     rf"|\b\d{{3,4}} (?:of|on|for) card {_MARKER}"
     rf"|{_MARKER}[^.;!?\r\n]{{0,64}}\b(?:enter|confirm|provide|verify) (?:(?:the|your|correct|valid) ){{0,2}}\d{{3,4}}(?=$|[.,;!?](?!\d))"
     rf"|\b(?:{_CREDENTIAL}|{_CODE}|bearer)\b[^;!?\r\n]{{0,48}}?{_MARKER}(?:[-./]?\w|[$!@#%&+])"
@@ -114,14 +116,16 @@ _PIPE_COOKIE = re.compile(
 )
 _ACTION_CODE = re.compile(
     r"\b(?:enter|type|confirm|verify|provide|prepare|share)[ \t]+(?:(?:the|your|correct|valid)[ \t]+){0,2}"
-    r"\d{3,4}(?=$|[.!?;,](?!\d)|[ \t]+(?:when|where|to proceed|to complete)\b)", re.I,
+    r"\d{3,4}(?=$|[.!?;,](?!\d)|[ \t]+(?:when|where|to proceed|to complete|"
+    r"for (?:the |your |recent |pending ){0,2}(?:transactions?|payments?|transfers?))\b)", re.I,
 )
 _SECURITY = re.compile(
-    rf"\b(?:{_CODE}|password|credentials?|login|security|authentication|payment|(?:credit|debit) card)\b", re.I,
+    rf"\b(?:{_CODE}|password|credentials?|login|security|authentication|payments?|transactions?|transfers?|bank|(?:credit|debit) card)\b", re.I,
 )
 _OPAQUE = re.compile(r"(?<![\w-])[A-Za-z0-9_-]{10,128}(?![\w-])")
 _AUTH = re.compile(
-    r"\b(?:sign in|log in|login|access|authenticate|authentication|password|passphrase|credentials?|security|unlock)\b", re.I,
+    r"\b(?:sign in|log in|login|access|authenticate|authentication|password|passphrase|credentials?|"
+    r"security|secure|unlock|using your|attach your|verify your identity|validate your identity)\b", re.I,
 )
 _PRODUCT = re.compile(r"[a-z]*(?:[A-Z][a-z]+)+[0-9]*")
 
@@ -141,7 +145,8 @@ def _credential_risk(text):
         flips = sum(a != b for a, b in zip(letters, letters[1:]))
         if _PRODUCT.fullmatch(token) and flips * 2 <= len(token):
             continue
-        if len(set(token)) >= 7 and (flips >= 5 or flips >= 3 and (sum(letters) >= 5 or any(c.isdigit() for c in token))):
+        varied = sum(letters) >= 3 or any(c.isdigit() for c in token)
+        if len(set(token)) >= 7 and (flips >= 5 or flips >= 3 and varied):
             return True
     return False
 

@@ -26,7 +26,7 @@ DOCUMENT = "/internal/v1/assist/document"
 REVIEWS = "/internal/v1/assist/reviews"
 # A pending operation must be remasked after detector semantics change.
 # Keep this version separate from the namespace for existing privacy corrections.
-_REVIEW_MASKING_VERSION = 7
+_REVIEW_MASKING_VERSION = 8
 _TOOL_PARAMETERS = {"type": "object", "properties": {"value": {"type": "string"}},
                     "required": ["value"], "additionalProperties": False}
 

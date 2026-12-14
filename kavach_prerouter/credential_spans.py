@@ -7,7 +7,7 @@ from .errors import GatewayError
 # Preserve separators in the value. Masking separate groups can expose the
 # length and leave the last group visible when a detector stops at a space.
 _CODE = (r"(?:pin|otp|(?:(?:credit[ _-]?)?card[ _-]?)?(?:cvv2?|cvc2?)|ccv|passcode|one[ _-]?time[ _-]?(?:code|password|pin)|"
-         r"(?:security|verification|authentication|confirmation|recovery|backup|2fa|mfa)[ _-]?code)")
+         r"(?:access|security|verification|authentication|confirmation|recovery|backup|2fa|mfa)[ _-]?code)")
 _ACCOUNT = (r"(?:(?:account|acct|a/c|card|routing|aba|iban)"
             r"(?:[ _-]?(?:number|no|id|code))?|sort[ _-]?code)")
 _LOGIN = (r"(?:user[ _-]?(?:name|id)|login[ _-]?(?:name|id)|screen[ _-]?name|"
@@ -40,7 +40,7 @@ _VERIFY = re.compile(
 # a qualifier even when the field itself is plain prose.
 _CODE_FIELD = re.compile(
     rf"\b{_CODE}\b(?:[ _-]+(?:code|number|value))?[*`]{{0,2}}[ \t]*+"
-    r"(?:(?:provided|supplied|assigned|given)[ \t]+)?(?:is\b|was\b|[:=|])"
+    r"(?:,?[ \t]*+(?:provided|supplied|assigned|given|which|that)[ \t]+)?(?:is\b|was\b|[:=|])"
     r"[ *`\t]*+(?P<value>\d{3,8})\b", re.I,
 )
 # A short code is sensitive in a list of banking identifiers or next to
@@ -141,6 +141,56 @@ _XML = re.compile(
     r"(?P<value>[^<]+)</(?P=tag)>", re.I,
 )
 _UUID = re.compile(r"(?<!\w)[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}(?!\w)", re.I)
+# Sign-in instructions can give a username and an unlabeled password.
+# Limit the pair to a single clause. Keep ordinary "using X and Y"
+# comparisons outside the scope of this rule.
+_LOGIN_PAIR = re.compile(
+    r"\b(?:log(?:ging)?|sign(?:ing)?)[ -]?in(?:to)?\b[^;!?\r\n]{0,96}?"
+    r"\b(?:using|with) (?:your )?(?P<user>[\w.@+-]{3,128}) and "
+    r"(?P<secret>[^\s,;]{6,128})(?![^\s,;])", re.I,
+)
+# A direct request for a secret may omit the label entirely. Require
+# irregular case runs rather than matching ordinary camel-case products.
+_MIXED = re.compile(r"(?<!\w)[A-Za-z_]{10,64}(?!\w)")
+_PRIVATE_CUE = re.compile(
+    r"\b(?:secure|authenticate|authentication|pass(?:word|phrase)|credentials?|"
+    r"verify your identity|validate your identity|attach your|using your|sign in|log in|unlock)\b", re.I,
+)
+_CAMEL = re.compile(r"[a-z]*(?:[A-Z][a-z]+)+")
+_CODE_ACTION = re.compile(
+    r"\b(?:confirm|enter|provide|verify) (?:the |your )?(?P<value>\d{3,4})"
+    r"(?= (?:for|to verify|to confirm) (?:the |your |recent |pending ){0,3}(?:transaction|payment|transfer)s?\b)", re.I,
+)
+_INFORMATION_LIST = re.compile(
+    r"\b(?:data|information|details|identifiers) "
+    r"(?:like|such as|including) (?P<value>\d{3,4})(?= (?:or|and) \d(?:[ -]?\d){6,})", re.I,
+)
+
+
+def irregular_words(text):
+    """Candidate shapes only. The caller decides whether context warrants masking."""
+    for match in _MIXED.finditer(text):
+        word = match[0]
+        if word.islower() or word.isupper():
+            continue
+        upper = [c.isupper() for c in word if c.isalpha()]
+        if (sum(upper) >= 3 and len(set(word.lower())) >= 6
+                and sum(a != b for a, b in zip(upper, upper[1:])) >= 3):
+            yield match
+
+
+def _implicit_access(text):
+    for match in _LOGIN_PAIR.finditer(text):
+        secret = match["secret"].removesuffix(".")
+        if "@" in match["user"] or any(c.isdigit() for c in secret) or (secret.isascii() and not (secret.islower() or secret.istitle())):
+            yield match.span("user")
+            yield match.start("secret"), match.start("secret") + len(secret)
+    for match in irregular_words(text):
+        if not _CAMEL.fullmatch(match[0]) and _PRIVATE_CUE.search(
+                text, max(0, match.start() - 72), match.end() + 40):
+            yield match.span()
+
+
 # Preserve a complete header as one reversible value. Otherwise the reply
 # parser can misread the scheme left before a placeholder as a new password.
 _AUTH = re.compile(r"\bauthorization[ \t]*[:=][ \t]*(?P<value>(?:bearer|basic)[ \t]+[^\s,;\"'\]}]+)", re.I)
@@ -185,6 +235,7 @@ _SESSION_KEY = re.compile(
 
 def spans(text):
     """Yield source offsets. The caller handles duplicates and bounded repeats."""
+    yield from _implicit_access(text)
     for match in _UUID.finditer(text):
         yield match.span()
     for pattern in (_COOKIE, _COOKIE_EXAMPLE, _SESSION, _PIPE_COOKIE, _XML):
@@ -200,7 +251,7 @@ def spans(text):
                 raise GatewayError(422, "unverified_protected_value")
             if match["value"].strip():
                 yield match.span("value")
-    for pattern in (_CODE_FIELD, _BANK_LIST, _CARD_AUTH, _NUMBER, _PURPOSE_CODE, _PHRASE_LINE,
+    for pattern in (_CODE_FIELD, _CODE_ACTION, _INFORMATION_LIST, _BANK_LIST, _CARD_AUTH, _NUMBER, _PURPOSE_CODE, _PHRASE_LINE,
                     _REVERSE, _VERIFY, _CODE_SUFFIX,
                     _CARD_PREFIX, _CARD_SUFFIX, _HANDLE, _BANK_CODE, _SWIFT, _IDENTIFIER, _AUTH):
         for match in pattern.finditer(text):
