@@ -721,3 +721,20 @@ bash evaluation/disconnected.sh -m evaluation.compact_latency /tmp/v5/small --pa
 ```
 
 Next command from the extracted `kavach` directory is `python -m evaluation.accuracy_sprint --v7 ../evidence`. Expected exit 1 until all criteria pass. Keep the raw pages, approval credentials and model assets outside source control.
+
+## V8 evaluation candidate · 2026-12-14 UTC
+
+[Plan](plans/2026-12-14-kavach-v8.md) · [Methods, evidence and reproduction](../privacy-core-v8.md)
+
+The clean V7.1 baseline was `7ad8689025bb1683bd34f81510c44c1796b3faa5` (1,755 passing). The verified V8 runtime was `bd10a03450bef5263db1da22154b2192f871ccf7` (2,022 passing over the three CI shards, zero failed or skipped). Node 24.22.3 passed 38 tests, type checking and the production workbench build. The local model and CLI, masked MCP and pipe, review, routing, MaskFlow, deterministic arithmetic, and a separately signed qualification archive were exercised on this runtime. A temporary test key covered the archive. No production signing or approval occurred.
+
+On the final 2,000 new English texts the hybrid profile provided 1,950 previews, with complete coverage in 1,690 and exact echo restoration in all 1,950. Of 398 credential labels, six were incompletely protected. None of the six paired comparisons met the full release criteria. All comparisons retain the original per-page thresholds. The historical V7 equal-denominator check also rejects changes to processed row counts. The configured field check returned 95 of 96 exact replies on both neural profiles. The independent sealed set, actual cloud and site acceptance remain open. Keep free-form requests under review. The owner controls merge and deployment.
+
+Next command on the prepared evaluation host from a clean Git checkout follows. The emitted report records the checked commit. The separate source-and-evidence export includes `evidence/regression.json`, `evidence/head-regression.json` and `evidence/pairs/`. From its extracted `kavach` directory, run `python ../evidence/tools/check_reports.py` to verify the paired counts.
+
+```sh
+KAVACH_TEST_COMPACT_DIR=/tmp/v5/small KAVACH_TEST_GLINER_DIR=/tmp/v5/gliner \
+KAVACH_TEST_NER_DIR=/tmp/kavach-ner KAVACH_NATIVE_LIB=/tmp/kavach-rust/libkavach_ascii.so \
+KAVACH_TEST_HAPROXY_ROOT=/tmp/v3-proxy/verified KAVACH_TEST_CODEX_EXECUTABLE=/opt/codex/bin/codex \
+.venv/bin/python -m evaluation.check_v7
+```

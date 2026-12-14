@@ -40,6 +40,36 @@ Use the version and SHA returned by each operation. The client prints original s
 
 For the existing workbench integration, explicitly set `KAVACH_PROFILE=structural` and issue the legacy credential with `python -m kavach_prerouter --issue-token TENANT MATTER SESSION`. Use a separate state directory and signing key for distinct trust profiles. The compatibility profile supports the documented SDK surfaces. High assurance minimizes the task across those surfaces and enforces the review contract. [API compatibility](gateway-api.md)
 
+## Verify amounts and dates
+
+Use the high-assurance gateway above for a supported calculation. This is a separate gateway from the general assistant. The signed credential selects the domain and task. A local document summary uses no model, even with the local provider running. The task-specific Chat Completions endpoint can use a model and checks its answer locally.
+
+With the gateway running, use a second terminal in the same checkout. For this fictional example the operator issues a new `affordability` credential. The earlier `payment-summary` credential selects a different calculation. In a shared deployment keep the signing key with the operator. Give the client only the scoped token file.
+
+```sh
+.venv/bin/python -m kavach_prerouter.operator issue \
+  --signing-key kavach-data/signing.key --revocations kavach-authority/ledger.db \
+  --tenant local-bank --matter credit-case --session amount-check --domain banking \
+  --task affordability --actor analyst --capability submit --output kavach-data/amount.token
+```
+
+As the authorized client, submit the fictional document. The result should show INR 30 in total payments and INR 70 remaining.
+
+```sh
+printf '%s\n' 'currency: INR' 'monthly_income: 100' 'existing_payment: 20' 'proposed_payment: 10' > kavach-data/amount.txt
+.venv/bin/python -m kavach_prerouter --submit-document kavach-data/amount.txt \
+  --token-file kavach-data/amount.token
+```
+
+Two more tested examples use the same command with a separate task credential and file for each row. Put one field on each line.
+
+| Domain and task | Input lines | Expected answer |
+| --- | --- | --- |
+| `legal` / `deadline` | `filing_date: 2026-12-01`<br>`deadline_date: 2026-12-04` | 3 calendar days |
+| `personal` / `schedule` | `appointment_date: 2026-12-06`<br>`start_time: 09:00`<br>`duration_minutes: 30` | 09:30 on 2026-12-06 |
+
+Check the response for a completed answer. A review ID means the task still needs a decision. Local arithmetic cannot establish the accuracy of the source fields, lending suitability or legally applicable deadlines. See the [six task definitions](../evaluation/qualification/holdout_contract.md).
+
 ## File deletion and retention
 
 Issue a dedicated `delete` credential for the upload's tenant, matter, session, application, domain and task. Keep it separate from the submit, reveal and named approval credentials. Send `DELETE /v1/files/{id}` using the gateway-visible ID. A persistent intent immediately blocks new content reads and file references. The response tracks the local original, any linked upload review, provider derivative and backup media independently. The local provider must support the bound Files API and maintain stable media identifiers.

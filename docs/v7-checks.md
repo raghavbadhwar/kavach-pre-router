@@ -1,4 +1,4 @@
-# V7 developer checks
+# Gateway developer checks
 
 Use the repository's prepared Python 3.12 environment. From the project root, run the focused check while editing.
 
@@ -6,7 +6,7 @@ Use the repository's prepared Python 3.12 environment. From the project root, ru
 .venv/bin/python -m evaluation.check_v7 --smoke
 ```
 
-This checks contextual masking, credentials, outbound filtering and the runner itself. It uses the current files, including uncommitted edits, and leaves `tested_commit` empty. It also works from an extracted source archive.
+This includes checks for contextual masking, credentials, outbound filtering, V8 declarations, configured fields, repeated history and paired preview comparisons. For V8 benchmarks, see [the paired evaluation](privacy-core-v8.md). The focused run uses the current files, including uncommitted edits, and leaves `tested_commit` empty. It also works from an extracted source archive. The full regression additionally checks the installer, launchers, receipts, drafts and vault.
 
 ## Full Python regression
 

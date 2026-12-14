@@ -1,17 +1,38 @@
 # Kavach Pre-Router
 
-**A local-first privacy gateway for AI requests and confidential documents.**
+**Use a model for the language. Keep private facts under local control.**
 
-Use a local model offline or send approved English requests to a cloud model. Kavach protects the prompt and extracted document text locally, checks the answer, and restores placeholders for authorized users. Agents get masked answers. OpenRouter supports automated templates and [one-time review for free-form requests](docs/assistant.md#review-a-free-form-openrouter-request). Codex has a separate review workflow.
+Kavach is an English privacy gateway for the CLI, OpenAI-compatible clients and MCP agents. Run offline or connect an approved cloud provider. An authorized human can receive a restored answer. Agents receive masked answers.
 
-[Quickstart](#quickstart) · [Architecture](#architecture) · [Operator setup](docs/offline-privacy-operations.md) · [API reference](docs/gateway-api.md) · [Verification](#verification-and-release-status)
+[Install](#try-the-assistant) · [Private drafts](docs/private-drafts.md) · [Agent setup prompt](#connect-an-agent) · [How it works](#architecture) · [Test results](#verification-and-release-status)
 
 > [!IMPORTANT]
-> This checkout is a release candidate. Live synthetic OpenRouter probes passed. Broader privacy qualification and target-site acceptance remain open. [Verification record](docs/superpowers/checkpoints.md)
+> V8 is a release candidate. Automatic masking can miss private values in free-form text. Inspect every proposed free-form cloud request locally and keep unverified work offline. Only traffic routed through Kavach is covered.
+
+## Try it without a model
+
+Run this example from the checkout with Python 3.12. No server, package installation or API key is needed.
+
+```sh
+printf '%s\n' '{"recipient":"Avery Example","change":{"currency":"INR","before":"80000","after":"100000"}}' |
+  python3.12 -m kavach_prerouter.drafts update
+```
+
+Kavach writes a draft for Avery with the exact change **INR +20,000.00 (+25.00%)**. The calculation, recipient and amounts stay on the machine. It sends no email.
+
+| What you need | What the model can see |
+| --- | --- |
+| [Recurring emails from JSON or CSV](docs/private-drafts.md) | Nothing by default. Optionally request two public sentences once for up to 1,000 records. Verify the signed OpenRouter exchange before filling in private details locally. |
+| [Recurring company forms](docs/assistant.md#protect-values-by-field-name) | Operator-defined field values and matching repeats are masked in supported records. Review unfamiliar formats locally. |
+| [A CSV comparison](docs/assistant.md#choose-which-csv-columns-can-be-reviewed) | Only selected columns enter review. You can require every recipient or account value to be masked. |
+| [Amounts, dates and appointment times](docs/offline-privacy-operations.md#verify-amounts-and-dates) | A task-specific document summary computes the result locally without a model. |
+| [A local assistant](docs/assistant.md#run-locally) | Masked input sent to a loopback model. Network isolation remains a site responsibility. |
+| [An approved cloud template](docs/assistant.md#authorize-automatic-cloud-requests) | Exact public instructions with opaque placeholders in declared slots. |
+| [A free-form document or prompt](docs/assistant.md#review-a-free-form-openrouter-request) | The exact masked JSON that a separate reviewer approved for a single dispatch. |
 
 ## Try the assistant
 
-On Linux x86-64 with Python 3.12, curl and Bash, install the locked environment and checksum-verified Qwen2.5 CPU model. The first setup needs package and model access. Setup also supports [offline installation, OpenRouter, the SDK and MCP](docs/assistant.md).
+On Linux x86-64 with Python 3.12, curl, flock and Bash, install the locked environment and checksum-verified Qwen2.5 CPU model. The first online setup needs package and model access. Setup also supports [offline installation, OpenRouter, the SDK and MCP](docs/assistant.md).
 
 ```sh
 ./setup-kavach.sh
@@ -26,7 +47,27 @@ In a second terminal, try a fictional contact.
 
 The launcher issues separate 15-minute human and agent credentials. Renew local credentials with `./setup-kavach.sh --no-install`.
 
-### V7 Privacy Core
+### Connect an agent
+
+<details>
+<summary>Copy a setup prompt for your coding agent</summary>
+
+```text
+Set up the Kavach assistant locally from this checkout. Read docs/assistant.md.
+Read docs/agent-setup.md and identify your host. On a new Linux x86-64
+installation with approved package and model access run the installer with
+./setup-kavach.sh --with-compact-ner and append --agent codex,
+--agent claude or --agent hermes for the matching host. For any other host,
+leave out --agent and show the MCP entry. Preserve existing installation and
+policy. Keep cloud dispatch off. For an isolated site use the staged assets
+and wheelhouse procedure. Start ./kavach-data/assist/kavach serve on
+loopback, then check the kavach_ask MCP tool with a fictional contact and
+confirm that the reply stays masked. Use the agent credential only. Show me
+the absolute MCP command, the human CLI command, and how to renew credentials.
+Keep keys, tokens, vault contents and real documents out of chat and logs.
+```
+
+</details>
 
 For a new Codex installation with the optional compact English PII detector, run the following from the checkout.
 
@@ -35,7 +76,7 @@ For a new Codex installation with the optional compact English PII detector, run
 ./kavach-data/assist/kavach serve
 ```
 
-The installer registers the `kavach_ask` MCP tool. **Only requests sent through Kavach are protected.** A host agent may still send its own chat, files and tool calls directly to a provider. Keep raw documents out of the agent's chat and use the local CLI for sensitive input. See [agent setup](docs/agent-setup.md) for Claude Code, Hermes and offline options.
+The Codex installer registers a local MCP server that offers the `kavach_ask` tool. A host agent may still send its own chat, files and tool calls directly to a provider. Keep raw documents out of the agent's chat and use the local CLI for sensitive input. See [agent setup](docs/agent-setup.md) for Claude Code, Hermes and offline options.
 
 For a trusted OpenAI-compatible program, run `./kavach-data/assist/kavach connect -- program` and select `kavach-private`. This sets the local endpoint and a submit-only credential for the child process. The command checks gateway availability and credentials before starting. [SDK example and limits](docs/connect.md)
 
@@ -43,30 +84,42 @@ For a trusted OpenAI-compatible program, run `./kavach-data/assist/kavach connec
 | --- | --- |
 | No detector flag | Low latency for fixed templates with explicit private slots |
 | `--with-compact-ner` | English BERT, identifier classifier and context-sensitive profile terms on CPU, about 29 MB of weights |
-| `--with-gliner` | Higher coverage on free-form English documents with human review |
+| `--with-hybrid-ner` | Compact plus a selective second check with GLiNER on suspicious text |
+| `--with-gliner` | GLiNER as the only neural detector, with human review |
 | `--with-ner` | Existing installations using the original 109 MB named-entity detector |
 
-Choose one option. [Compare detection, excess masking and latency](docs/privacy-core-v5.md) before using confidential data.
+Choose one option. [Compare masking, completion and latency](docs/privacy-core-v8.md) on the V8 sample before using confidential data.
 
-[Privacy controls](docs/assistant.md#v4-privacy-controls) include expiring corrections across turns, optional typed placeholders and strict reply ordering. Kavach checks the serialized OpenRouter request before sending and signs the request and checked masked reply digests. [Verify a receipt](docs/assistant-disclosure-receipts.md) · [English detector](docs/local-ner.md) · [Rust experiment](docs/native-benchmark.md)
+For repeated requests, keep one client open. Each line is an independent prompt. Use [`pipe` for masked agent replies](docs/assistant.md#repeated-requests-from-a-script) and `ask --jsonl` for authorized human replies.
+
+```sh
+printf '%s\n' '{"prompt":"Confirm 24 parcels."}' '{"prompt":"List two schedule options."}' |
+  ./kavach-data/assist/kavach pipe
+```
+
+[Privacy controls](docs/assistant.md#v4-privacy-controls) include expiring corrections, typed placeholders and strict reply ordering. For long chats, [reuse input offsets](docs/assistant.md#speed-up-repeated-history) only when local policy permits it. Kavach checks the serialized OpenRouter request before sending and signs the request and checked masked reply digests. [Verify a receipt](docs/assistant-disclosure-receipts.md) · [English detector](docs/local-ner.md) · [Rust experiment](docs/native-benchmark.md)
 
 ## Architecture
 
 ```mermaid
 flowchart LR
-    A[CLI · SDK · MCP] --> B[Local masking and policy]
-    B -->|Local credential| C[Local model]
-    B -->|Approved template| S[Check outgoing JSON]
-    B -->|Submit for review| R[Inspect exact JSON]
-    R -->|Approved once| S
-    S -->|Pass| D[OpenRouter]
-    S -->|Fail| E
-    B -->|Uncertain| E[Hold locally]
-    C --> F[Check reply locally]
-    D --> F
-    F --> G[Masked agent reply]
-    F -->|Reveal permission| H[Restored user reply]
+    A[Prompt or file] --> B[Mask locally]
+    B --> C{Policy}
+    C -->|Allowed| D[Local model]
+    C -->|Template or approval| E[Check cloud JSON]
+    C -->|Uncertain| H[Hold locally]
+    E -->|Pass| F[OpenRouter]
+    E -->|Fail| H
+    F --> G[Check reply locally]
+    D --> G
+    G -->|Reveal permission| I[Restore locally]
+    G -->|Agent| J[Masked answer]
+    G -->|Invalid reply| H
 ```
+
+**When the answer comes back**, Kavach checks it against the issued placeholders. Unknown or damaged placeholders can stop delivery. The vault restores permitted values only for the authorized user. A masked agent gets no mapping. Correct placeholders alone cannot verify that the model attributed a fact to the right person.
+
+[Private drafts](docs/private-drafts.md) take a shorter path. The model can supply public wording without receiving any record. The client inserts the private fields after checking the wording.
 
 ### Reviewed Codex and document workflows
 
@@ -87,6 +140,7 @@ The relay rejects altered prompts, repeat dispatches, and redirects. Only placeh
 
 | Need | Use | What can leave Kavach |
 | --- | --- | --- |
+| Prepare recurring private correspondence | **[Local draft](docs/private-drafts.md)** | No inference by default. Optional model requests contain only a fixed public task. |
 | Ask about text or a document, or connect an agent | **Assistant** with a scoped credential | Masked local requests or approved templates, scoped conversation history and permitted tool data through OpenRouter. [Policy and limits](docs/assistant.md) |
 | Send one free-form task through OpenRouter | **[Reviewed assistant](docs/assistant.md#review-a-free-form-openrouter-request)** | A separate reviewer approves the exact masked request. The original submitter can send it once. |
 | Calculate a result without a model | **Local document summary** under high assurance | No provider request. Kavach extracts and verifies the result locally. |
@@ -122,24 +176,6 @@ Use `--review-with-codex` to prepare a connected review after configuring the na
 
 For open-ended work, use `--submit-prompt prompt.txt --token-file kavach-data/cloud-submitter.token`. To summarize a document through the same masking path, use `--submit-document record.txt --mask-with-codex` with the submit credential. The operator must permit reviewed masked text in the site disclosure policy. [Masked prompt and document setup](docs/offline-privacy-operations.md#send-a-masked-prompt-or-document-through-codex)
 
-<details>
-<summary>Copy a setup prompt for your coding agent</summary>
-
-```text
-Set up the Kavach assistant locally from this checkout. Read docs/assistant.md.
-Read docs/agent-setup.md and identify your host. On a new Linux x86-64
-installation run ./setup-kavach.sh --with-compact-ner and append --agent codex,
---agent claude or --agent hermes for the matching host. For any other host,
-leave out --agent and show the MCP entry. Preserve existing installation and
-policy. Keep cloud dispatch off. Start ./kavach-data/assist/kavach serve on
-loopback, then check the kavach_ask MCP tool with a fictional contact and
-confirm that the reply stays masked. Use the agent credential only. Show me
-the absolute MCP command, the human CLI command, and how to renew credentials.
-Keep keys, tokens, vault contents and real documents out of chat and logs.
-```
-
-</details>
-
 ## Repository guide
 
 | Component | Where to start |
@@ -151,13 +187,15 @@ Keep keys, tokens, vault contents and real documents out of chat and logs.
 
 ## Verification and release status
 
-[V7 evaluation](docs/privacy-core-v7.md) · A fresh text CLI call took **65 ms** at the median, down from 708 ms with V6.3. This measures a running compact gateway and a synthetic loopback provider. Cloud inference adds separate latency.
+[V8 evaluation and reproduction](docs/privacy-core-v8.md) · [V7 results](docs/privacy-core-v7.md) · [Developer checks](docs/v7-checks.md)
 
-On the final 1,000 English documents, V7 fully masked **93.10%** of scored spans, up from 91.87%. It restored 974/974 unchanged replies exactly for authorized users and held 26 documents. The separate changed-reply check passed 20 human cases and 20 agent cases.
+**Use V8 for local evaluation. Keep free-form cloud requests under review.** On 2,000 new synthetic English documents, the hybrid detector hid every labeled value in 1,690 previews, up from 1,521 with V7.1. Another 260 previews had incomplete masking, including gaps in 6 of 398 credential labels. Kavach held 50 documents before preview. No prompts went to a live cloud provider in this test.
 
-**Keep sensitive requests under local review.** 10 of 173 annotated credentials were still partly or fully visible. The [outbound check](docs/assistant.md#handling-a-cloud-privacy-hold) caught only 4 of 230 incompletely masked documents. Inspect the proposed request before approval. Resubmit any pending free-form cloud reviews after upgrading.
+All 1,950 unchanged previews restored exactly for the authorized user. A separate test of rewritten answers passed 20 human cases and 20 masked agent cases. A model can still assign a value to the wrong person. Use the [verified workflow](docs/offline-privacy-operations.md#verify-amounts-and-dates) for supported calculations.
 
-For a quick development check, run `.venv/bin/python -m evaluation.check_v7 --smoke`. [Full parallel checks](docs/v7-checks.md) · [V6.3 results](docs/privacy-core-v6.3.md) · [Local model guide](docs/local-ner.md)
+For repeated short prompts, a warm `ask --jsonl` client took **10.4 ms** at the median versus **77.6 ms** per fresh CLI invocation. Its first call took 569 ms. These measurements use a running compact gateway with a simulated loopback provider. Inference and internet latency are separate.
+
+Inspect the [proposed request](docs/assistant.md#review-a-free-form-openrouter-request) before approval. Resubmit pending free-form cloud reviews after changing masking rules. To run the focused development check, use `.venv/bin/python -m evaluation.check_v7 --smoke`.
 
 For the paired File #8,412 demo, build the workbench with Node.js 24 and run the bundled replay from the repository root. It verifies the ₹94.2 crore allowed bid, ₹17.8 crore excess, source citations, and ordered approvals. [Fixture and historical verification](evaluation/verification.md)
 

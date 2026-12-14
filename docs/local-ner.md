@@ -101,7 +101,7 @@ To rebuild the vocabulary independently on a staging host, use [O*NET 30.0 text 
 cmp /tmp/roles.json kavach_prerouter/roles.json
 ```
 
-The assistant reuses the last compact prediction only within one request. Exact copies of submitted user text can use the original context for local verification when the caller has reveal permission. Changed replies are checked independently. A timeout or retention duration on a line by itself may be kept for local-only assistant tasks. Explicit private terms still apply. These rules do not authorize cloud dispatch.
+By default the assistant reuses the last compact prediction only within one request. V8 also supports [optional short-lived input reuse](assistant.md#speed-up-repeated-history) for repeated history under one credential. Exact copies of submitted user text can use the original context for local verification when the caller has reveal permission. Changed replies are checked independently. A timeout or retention duration on a line by itself may be kept for local-only assistant tasks. Explicit private terms still apply. These rules do not authorize cloud dispatch.
 
 ## V8 compact detector
 
@@ -140,4 +140,4 @@ With compact already configured, stage the pinned GLiNER assets separately on a 
 KAVACH_ASSIST_GLINER_DIR=/path/to/gliner ./kavach-data/assist/kavach serve
 ```
 
-Both models load locally at startup. The assistant runs GLiNER when compact leaves certain mixed-case strings or short numbers in a payment or authentication context. It combines both sets of spans. This mode needs additional memory and can increase latency. Missing or invalid assets stop startup. Changing modes invalidates pending approvals. Keep human review enabled for free-form cloud requests.
+Both models load locally at startup. For each input, the compact detector checks for certain mixed-case strings and for short numbers in a payment or authentication context. It tests what remains visible both before and after the window classifier adds spans. Either stage can trigger one GLiNER pass on the original input. The assistant combines the final compact spans and any GLiNER spans. This keeps a new prediction from hiding the reason for a second check elsewhere in the document. This mode needs additional memory and can increase latency. Missing or invalid assets stop startup. Changing modes invalidates pending approvals. Keep human review enabled for free-form cloud requests.

@@ -9,6 +9,8 @@ The `kavach-private` model serves English text through the CLI, Chat Completions
 | V3 | Recheck conversation history and named tool calls, buffer text streams, and give agents submit-only credentials | Replay across users and verify the CLI, MCP and SDK paths |
 | V4 | Check outgoing OpenRouter bytes and sign checked exchanges. Optionally add English entity recognition, expiring corrections and typed aliases | Compare the signed digests with captured bytes and reject a changed alias |
 | V5 | Detect additional English identifiers and labeled fields, select a pinned detector, and route one trusted SDK command | Run the [evaluation](privacy-core-v5.md) and [command preflight](connect.md) |
+| V6–7 | Add English profile and context recognition, selective GLiNER checks and a faster loopback CLI | [V7 test results](privacy-core-v7.md) |
+| V8 | Protect declared values on one reviewed request, reuse public wording and keep a script open for multiple prompts | [Private drafts](private-drafts.md) and [V8 tests](privacy-core-v8.md) |
 
 ## Run locally
 
@@ -28,6 +30,27 @@ The managed runtime waits up to 90 seconds for a provider read by default. This 
 
 For an existing OpenAI-compatible local server, use `./setup-kavach.sh --external-local`, set `local_model` in the private policy to its model ID, and export `KAVACH_LOCAL_URL` as its loopback origin before starting the gateway. For offline provisioning, stage locked wheels for the target platform and the four verified model assets in advance. Place the assets in the data directory's `assets/` folder and set `KAVACH_WHEELHOUSE` to the absolute wheel directory. The installer then uses pip in no-index mode and verifies the staged assets. Follow the [signed transfer procedure](../evaluation/qualification/offline-operator.md) for site acceptance.
 
+### Check calculations
+
+An ordinary `ask` request can produce a fluent but wrong total, deadline or appointment time. For supported calculations, use the [high-assurance gateway](offline-privacy-operations.md#verify-amounts-and-dates) with a credential for the exact task. A local document summary computes the result without model inference. The scoped Chat Completions route sends the required facts to a permitted model and checks the result locally. Inspect `kavach_verification` to see whether the model agreed or Kavach corrected it. Verify that the input fields and units are right in either case.
+
+For repeated letters with amount changes, [private drafts](private-drafts.md) compute the difference and percentage on the client.
+
+## Repeated requests from a script
+
+For an agent or application, keep one `kavach pipe` process open. Send one UTF-8 JSON object with just a `prompt` string per line. Read one output line with an `answer` string before submitting the next. The launcher uses the submit-only agent credential and requires a masked reply.
+
+```sh
+printf '%s\n' '{"prompt":"Confirm 24 parcels."}' '{"prompt":"List two pickup options."}' |
+  ./kavach-data/assist/kavach pipe
+```
+
+Use `kavach ask --jsonl` only in a trusted human session. It can return restored private data. Neither command accepts files in this mode. Each prompt has a 64 KiB limit, and its encoded JSON line including the newline must fit in 128 KiB.
+
+The client flushes each result, reads the current credential for each request and stops on the first error. Check the exit code. Previous lines may already have completed and the failing line may already have reached a provider. There is no automatic retry. Requests carry no implicit conversation history. Configured context memory and normal destination policy still apply.
+
+For recurring correspondence use [local drafts](private-drafts.md). They can reuse the same public wording without making repeated provider calls.
+
 ## V5 detection and integration
 
 V5 adds masking of English phone and SSN formats, groupings of financial credentials, and labeled values in Markdown, JSON and delimited tables. Eight-digit declared accounts support equivalent separators. Some unlabeled numbers and public field names can be masked. Irregular tables, ambiguous prose and embedded files still need inspection.
@@ -38,10 +61,15 @@ Select the [local detector](local-ner.md) using the installer. To require one sp
 
 ## V4 privacy controls
 
-Add these optional top-level fields to the private policy and restart the gateway. Each boolean defaults to false. Test each change on fictional inputs first.
+Add these optional top-level fields to the private policy and restart the gateway. Omitted booleans are false. A fresh managed installation explicitly enables `local_semantic_aliases`. Setup preserves existing policies. Test each change on fictional inputs first.
 
 | Setting | Behavior and tradeoff |
 | --- | --- |
+| `private_fields` | [Name private fields](#protect-values-by-field-name) once. The current task supplies the values. |
+| `private_terms` | Always mask these literal phrases. Short terms also match inside longer words. |
+| `hold_terms` | Hold messages containing these phrases, even on the reviewed route. |
+| `detection_cache_seconds` | Optionally [reuse compact input offsets](#speed-up-repeated-history) for the same credential. Disabled by default. |
+| `local_semantic_aliases` | Send shorter typed references to the local model. This option has no effect on either OpenRouter route. The agent still gets opaque vault tokens. |
 | `ner` | Require the [pinned English detector](local-ner.md) for input and generated text. Setting `KAVACH_ASSIST_NER_DIR` also enables it. Unavailable assets stop startup. Inference adds CPU time and can mask public names. |
 | `context_memory` | Collect terms across the current task and document, then keep up to 128 encrypted terms across requests within the same scope, application, actor and policy. The vault lifetime defaults to 1,800 seconds. Reading a term does not renew it. Matching is literal and case-insensitive. |
 | `semantic_aliases` | Expose heuristic categories such as `[EMAIL_1_1234abcd]` on the provider wire. A category reveals some information and can be wrong. Only issued aliases can be decoded. The agent still gets opaque vault tokens. |
@@ -51,6 +79,37 @@ Add these optional top-level fields to the private policy and restart the gatewa
 The final OpenRouter check looks for residual identifiers, credentials, malformed tokens and configured private terms. A match stops dispatch. It cannot recognize every sensitive fact. No model can override the policy. The separate reviewed Codex relay retains its own controls.
 
 For text replies, `kavach_verification.placeholders` reports counts, omissions, additions and whether the sequence was preserved. An unchanged sequence cannot prove the model assigned the right role or fact to each person. The [signed receipt](assistant-disclosure-receipts.md) covers the checked masked answer before any authorized restoration.
+
+### Protect values by field name
+
+When you know the field names in advance, add `private_fields` to the private `policy.json`. Here is a complete example for a local installation. The policy stays on the gateway. Use public field names.
+
+```json
+{
+  "schema_version": 1,
+  "applications": ["personal"],
+  "local_model": "kavach-local",
+  "local_semantic_aliases": true,
+  "private_fields": ["Care pathway", "Matter alias", "Trial lot"]
+}
+```
+
+Suppose the document says `Trial lot: pinebrook` and the instruction says `Check PINEBROOK.` Kavach collects the values before masking either part. It masks both spellings. A new value paired with that field in the next document gets the same treatment. This rule alone writes no cross-request memory. The independent `context_memory` setting can still learn terms from other recognizers.
+
+- Use short English labels of up to four words. Spaces, hyphens, underscores and common camel case normalize together. Do not register both `trialLot` and `Trial lot`.
+- Use one scalar per line, quoted JSON string properties, or rectangular CSV, tab-separated and Markdown tables with at least two columns. A plain unquoted line protects everything after its assignment. Use a blank line to end a table. Nested objects and lists under a configured label can stop submission.
+- The limits are 128 distinct policy labels, 128 request spellings and 512 characters per extracted value. The document and gateway limits still apply. Some JSON and CSV escapes require two spellings.
+- A label is a recognition rule. Missing and renamed columns, unrecognized formats, paraphrases and changed spellings can still expose information. Use [explicit CSV selection](#choose-which-csv-columns-can-be-reviewed) for a required column and inspect the exact proposed body. If the name of a column is itself confidential, omit it or mask the name separately.
+
+For the reviewed route, only the encrypted task source keeps the extra terms for checking the answer. A model that writes a matching literal gets that text redacted. Only a valid token from the approved request can be restored with reveal permission. Upgrading to V8 invalidates pending assistant reviews. Resubmit from the source and inspect the new preview before approval.
+
+### Speed up repeated history
+
+Keep one client running with [JSON Lines](#repeated-requests-from-a-script). When clients repeatedly submit identical conversation turns, an operator may also add `"detection_cache_seconds": 30` with the compact profile. Set it to 0 or omit it to disable cross-request reuse. Only integer values from 1 through 60 enable it. The vault lifetime caps that interval.
+
+The in-process cache stores keyed fingerprints, expiration times and character offsets. Entries are scoped to the loaded assistant, authenticated identity and individual credential. It keeps up to 256 inputs with up to 128 spans apiece. The oldest entries leave first. Expiration uses a monotonic clock. Hits cannot extend the interval and the next lookup discards expired entries. A restart clears the cache.
+
+Only compact input inference can be reused. Policy checks, vault work, manual review and generated answers are independent. Identical inputs may have observable timing differences. Leave reuse off if even that signal is unacceptable.
 
 ## Authorize automatic cloud requests
 
@@ -117,6 +176,43 @@ K="$D/kavach"
 4. The original submitter runs `"$K" dispatch "$ID" --version "$VERSION" --sha256 "$DIGEST"`. Kavach consumes the approval before the attempt. A decision-model veto, changed serialization or failed provider request cannot trigger an automatic retry. Verified answers follow the submitter’s reveal permission.
 
 The automatic hold terms also block manual submission. Keep confidential project names and business terms in `private_terms`. The English recognizers mask selected credentials, names, codenames and sensitive events. An event can hide its whole clause, including useful details. They can miss unfamiliar language. Never approve a proposal on the strength of the placeholder count alone.
+
+### Choose which CSV columns can be reviewed
+
+Suppose a spreadsheet contains `Recipient`, `Parcels`, `Street` and `Notes`. To compare quantities, the model needs the numbers and a way to distinguish recipients. The client can drop the addresses and notes before it sends anything to the gateway.
+
+```sh
+"$K" submit --file deliveries.csv --share-column Parcels --mask-column Recipient \
+  'List the contacts in descending order of parcel count.'
+```
+
+| Column | Local gateway receives | Reviewer can see in the proposed provider body |
+| --- | --- | --- |
+| Recipient | The original value and a request to mask every occurrence | An opaque placeholder for the value |
+| Parcels | The selected quantity | The quantity if normal policy permits |
+| Street and Notes | Neither column | Neither column |
+
+Repeat either option to select more columns. The first selection excludes **every unselected column**, including its header. Without either flag the standard file submission sends the whole source to the local gateway. Selected headers are visible to the model unless separately masked. Only use public headers. Omission is by column, so check for duplicate information inside the prompt and shared cells. Verify which facts belong to which person in the model's answer.
+
+Use a rectangular UTF-8 CSV with distinct nonempty headers, exact case and at least one row. The selected columns retain input order. The client writes standard CSV quoting and CRLF line endings. A missing header, a duplicate selection, a blank private value or a limit violation stops submission. The gateway may hold a table for other checks. The [value limits](#protect-values-you-already-know) apply across all selected private cells and any additional declaration file. Escaped quotation marks can require two spellings. The selected table and prompt must fit in 64 KiB before and after masking.
+
+This is a local CLI option on a reviewed request. It does not change the automatic provider policy. If the task only needs a letter, [keep the entire spreadsheet local](private-drafts.md#reuse-wording-with-a-spreadsheet).
+
+### Protect values you already know
+
+For this submission only, add a private JSON file containing literal strings. Use a new file with mode 0600. Keep the file, the source and the preview off shared terminals and out of agent logs.
+
+```sh
+umask 077
+D=$(mktemp -d)
+printf '%s\n' '["Juniper","Copper"]' > "$D/terms.json"
+printf '%s\n' 'Draft a handover from Juniper to Copper for 24 parcels.' |
+  "$K" submit --sensitive-values-file "$D/terms.json"
+```
+
+The file can contain up to 64 nonblank values of at most 256 characters each within 16 KiB. Every value must occur in the prompt or extracted document. Kavach protects all case-insensitive literal matches, including overlaps. A missing value stops submission. Short strings can hide parts of unrelated words. Format variants, paraphrases and data outside the extracted text need separate handling.
+
+Combine the flag with `--file` for a document. API clients post `sensitive_values` as a JSON array on the review request or as a JSON-encoded form field on the multipart review. The final proposal still needs independent inspection and approval. The same declarations apply when checking newly generated text in the answer to this request. To keep a term across requests, use the operator policy or the correction procedure below.
 
 ### Correct a missed phrase
 

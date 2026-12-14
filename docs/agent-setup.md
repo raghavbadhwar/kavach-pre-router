@@ -48,8 +48,10 @@ V7 remembers the resolved path in the private data directory so an MCP host can 
 without inheriting the shell setting. Run setup again if the environment moves.
 
 For online installation choose one [detector](local-ner.md). Use
-`--with-compact-ner` for a small English model or `--with-gliner` for higher
-coverage under review. For the original model use either command below.
+`--with-compact-ner` for a small English model, `--with-hybrid-ner` to add
+selective GLiNER checks or `--with-gliner` for GLiNER alone. For a staged
+hybrid installation, specify both `--ner-assets /path/to/compact` and
+`--gliner-assets /path/to/gliner`. For the original model use either command below.
 
 ```sh
 ./setup-kavach.sh --with-ner
@@ -67,3 +69,8 @@ Format references: [Codex MCP configuration](https://developers.openai.com/codex
 and [Claude Code MCP configuration](https://docs.anthropic.com/en/docs/claude-code/mcp).
 Hermes documentation is available at
 [hermes-agent.nousresearch.com/docs](https://hermes-agent.nousresearch.com/docs/).
+
+
+## Without an MCP host
+
+A script can call [`kavach pipe`](assistant.md#repeated-requests-from-a-script) to send JSON Lines and receive masked replies. Keep the human `ask` and `submit` commands, generated drafts and private credentials outside the agent account. MCP registration only covers calls made to this tool. It does not redirect the host’s own network requests.
