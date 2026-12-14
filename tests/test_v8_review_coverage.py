@@ -91,3 +91,18 @@ def test_matched_denominators_separate_coverage_changes_from_holds():
             compare(old, bad)
     with pytest.raises(ValueError, match="Reused page"):
         compare(dict(old, pages=[example]*2), dict(new, pages=[changed]*2))
+
+
+def test_declarations_are_only_included_in_explicit_diagnostic():
+    class Declared(Fixture):
+        def hold(self, *args, sensitive_values):
+            if sensitive_values == ["unsupported"]:
+                raise GatewayError(400, "invalid_sensitive_values")
+            assert sensitive_values == ["customer"]
+            return super().hold(*args)
+
+    rows = [sample("customer"), sample("unsupported")]
+    result = counts(rows, Declared(), None, None, declared=True)
+    assert result["outcomes"] == ["F", "H"]
+    assert result["totals"]["unsupported_declarations"] == result["totals"]["source_holds"] == 1
+    assert "customer" not in json.dumps(result)

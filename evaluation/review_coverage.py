@@ -43,19 +43,26 @@ def validate(rows, seen):
                 raise ValueError("Invalid label or span")
 
 
-def counts(rows, app, owner, reviewer):
+def counts(rows, app, owner, reviewer, *, declared=False):
     totals, labels, elapsed, outcomes = Counter(), {}, [], []
     for entry in rows:
         row = entry["row"]
         text = row["source_text"]
         totals["inputs"] += 1
         app.vault.hidden = None
+        options = {}
+        if declared:
+            # Explicit upper bound for applications with known fields. No label
+            # positions, record metadata or type information enter the request.
+            options["sensitive_values"] = list(dict.fromkeys(item["value"] for item in row["privacy_mask"]))
         start = perf_counter_ns()
         try:
-            op = app.hold(owner, PreviewOnly(), "synthetic", MODEL, text)
+            op = app.hold(owner, PreviewOnly(), "synthetic", MODEL, text, **options)
             wire = app.proposal(reviewer, op).content
         except GatewayError as error:
-            if error.status != 422:
+            if error.status == 400 and declared and error.code == "invalid_sensitive_values":
+                totals["unsupported_declarations"] += 1
+            elif error.status != 422:
                 raise
             totals["guard_holds" if error.code == "egress_privacy_hold" else "source_holds"] += 1
             totals["held_labels"] += len(row["privacy_mask"])
@@ -103,7 +110,7 @@ def targets(t):
                 utility_proxy=0 <= 20 * t["other_chars_hidden"] <= t["other_chars"])
 
 
-def run(pages, root):
+def run(pages, root, *, declared=False):
     def actor(name, caps):
         key = b"s" * 32
         claims = Scope("demo", "matter", "session", domain="privacy", task="assist",
@@ -127,8 +134,10 @@ def run(pages, root):
                 raw = page.read_bytes()
                 rows = json.loads(raw)["rows"]
                 validate(rows, seen)
-                result = counts(rows, app, owner, reviewer)
-                yield dict(sha256=hashlib.sha256(raw).hexdigest(), **result, targets=targets(result["totals"]))
+                result = counts(rows, app, owner, reviewer, declared=declared)
+                if not declared:
+                    result["targets"] = targets(result["totals"])
+                yield dict(sha256=hashlib.sha256(raw).hexdigest(), **result)
         finally:
             asyncio.run(provider.aclose())
 
@@ -138,16 +147,23 @@ if __name__ == "__main__":
     parser.add_argument("pages", type=Path, nargs="+")
     parser.add_argument("--assets", type=Path, required=True)
     parser.add_argument("--gliner", type=Path)
-    parser.add_argument("--paired", action="store_true", help="Include per-label F/P/M/H flags for paired synthetic tests")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--all-declared", action="store_true", help="Diagnostic with every annotated value supplied")
+    modes.add_argument("--paired", action="store_true", help="Include per-label F/P/M/H flags for paired synthetic tests")
     args = parser.parse_args()
     os.environ["KAVACH_ASSIST_NER_DIR"] = str(args.assets.resolve())
     os.environ.pop("KAVACH_ASSIST_GLINER_DIR", None)
     if args.gliner:
         os.environ["KAVACH_ASSIST_GLINER_DIR"] = str(args.gliner.resolve())
     with TemporaryDirectory() as directory:
-        results = list(run(args.pages, Path(directory)))
+        results = list(run(args.pages, Path(directory), declared=args.all_declared))
     if not args.paired:
         for result in results:
             del result["outcomes"]
-    print(json.dumps(dict(profile="hybrid" if args.gliner else "compact", pages=results), indent=2))
+    profile = "hybrid" if args.gliner else "compact"
+    if args.all_declared:
+        print(json.dumps(dict(profile="label-assisted-" + profile, automatic_evidence=False, pages=results), indent=2))
+        raise SystemExit(0 if all(r["totals"]["previews"] == r["totals"]["complete"]
+                                  == r["totals"]["exact_restore"] > 0 for r in results) else 1)
+    print(json.dumps(dict(profile=profile, pages=results), indent=2))
     raise SystemExit(0 if all(all(r["targets"].values()) for r in results) else 1)
