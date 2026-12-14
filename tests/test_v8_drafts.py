@@ -126,3 +126,11 @@ def test_invalid_last_record_never_sends_or_prints_first(monkeypatch, capsys):
     assert drafts.main(["update", "--use-assistant", "--token-file", "unused"]) == 2
     output = capsys.readouterr()
     assert not output.out and RECORD["recipient"] not in output.err
+
+
+def test_generated_sentences_can_share_a_line_but_must_be_exactly_two():
+    pair = f"{OPENING} {CLOSING}"
+    assert drafts._wording(pair, generated=True) == (OPENING, CLOSING)
+    for value, generated in ((pair, False), (pair + " Extra text.", True), (pair + " 77", True)):
+        with pytest.raises(ValueError):
+            drafts._wording(value, generated=generated)

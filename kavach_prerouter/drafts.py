@@ -23,16 +23,18 @@ _MAX_TEMPLATE = 1024
 def public_instruction(kind):
     if kind not in _STYLES:
         raise ValueError("Unknown draft kind")
-    return (f"Write a short, neutral {kind} email. Return exactly two lines. "
-            "Start with a polite opening sentence. "
-            "End with a polite closing sentence. Omit the body, names, greetings, signatures, numbers and links.")
+    return (f"Write the first and last sentences of a {kind} email. Output only two lines like this:\n"
+            f"Here is your {kind}.\nThank you for your time.")
 
 
 def _wording(text, *, generated=False):
     # No evaluation or format strings. Only a single whole line can receive data.
     lines = [line.strip() for line in text.strip().splitlines() if line.strip()]
-    if generated and len(lines) == 2:
-        lines.insert(1, _MARKER)
+    if generated:
+        if len(lines) == 1:
+            lines = re.split(r"(?<=[.!?]) +", lines[0])
+        if len(lines) == 2:
+            lines.insert(1, _MARKER)
     if (len(text.encode("utf-8")) > _MAX_TEMPLATE or len(lines) != 3 or lines[1] != _MARKER
             or any(not re.fullmatch(r"[A-Za-z][A-Za-z ,’'\-]{2,239}[.!?]", line)
                    for line in (lines[0], lines[2]))):
