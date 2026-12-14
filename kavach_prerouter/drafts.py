@@ -6,7 +6,7 @@ from pathlib import Path
 import re
 import sys
 
-from .client import RequestError, _client, _read_limited, _request
+from .client import RequestError, _read_limited, text_requests
 from .errors import GatewayError
 from .json_input import MAX_JSON_BYTES, strict_loads
 
@@ -118,11 +118,11 @@ def _csv_batch(text):
 
 def _generate(args, prompt):
     # The model call has no record argument, filename, or conversation history.
-    import httpx
+    from http.client import HTTPException
     try:
-        with _client(args.gateway, args.token_file, mcp=True) as client:
-            return _request(client, prompt, "kavach-private", require_masked=True)
-    except (GatewayError, RequestError, httpx.HTTPError, OSError, ValueError, RecursionError):
+        with text_requests(args.gateway, args.token_file, "kavach-private", agent=True) as request:
+            return request(prompt)
+    except (GatewayError, RequestError, HTTPException, OSError, ValueError, RecursionError):
         raise RequestError("wording_unavailable") from None
 
 

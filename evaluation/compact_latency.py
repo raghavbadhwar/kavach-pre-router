@@ -73,7 +73,7 @@ def measure(client, gateway, local, token, source, count, *, changed=False):
                 p95_ms=sorted(samples)[(95 * count - 1) // 100])
 
 
-def cli_latency(url, token, local, root, count):
+def cli_latency(url, token, local, root, count, *, jsonl=False):
     """Time new CLI processes, including token read, HTTP call and checked answer."""
     token_file = root / "benchmark.token"
     token_file.touch(mode=0o600)
@@ -81,6 +81,36 @@ def cli_latency(url, token, local, root, count):
     command = [sys.executable, "-m", "kavach_prerouter.client", "ask",
                "--gateway", url, "--token-file", str(token_file)]
     samples = []
+    if jsonl:
+        from select import select
+
+        line = json.dumps({"prompt": CASES["contact"]}) + "\n"
+        start = perf_counter_ns()
+        with subprocess.Popen([*command, "--jsonl"], text=True, stdin=subprocess.PIPE,
+                              stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as process:
+            try:
+                for i in range(count + 1):
+                    process.stdin.write(line)
+                    process.stdin.flush()
+                    if not select([process.stdout], [], [], 15)[0]:
+                        raise TimeoutError("CLI produced no answer")
+                    reply = json.loads(process.stdout.readline())
+                    ms = (perf_counter_ns() - start) / 1e6
+                    if reply != {"answer": CASES["contact"]} or EMAIL.encode() in local.requests[-1]["body"]:
+                        raise RuntimeError("JSON Lines check failed")
+                    if i == 0:
+                        first = ms
+                    else:
+                        samples.append(ms)
+                    start = perf_counter_ns()
+                process.stdin.close()
+                if process.wait(timeout=5) or len(local.requests) != count + 1:
+                    raise RuntimeError("Unexpected CLI termination or dispatch count")
+            finally:
+                if process.poll() is None:
+                    process.kill()
+        return dict(calls=count, first_ms=first, median_ms=median(samples),
+                    p95_ms=sorted(samples)[(95 * count - 1) // 100])
     for _ in range(count):
         start = perf_counter_ns()
         reply = subprocess.run(command, text=True, input=CASES["contact"], capture_output=True,
@@ -91,13 +121,13 @@ def cli_latency(url, token, local, root, count):
     return dict(calls=count, median_ms=median(samples), p95_ms=sorted(samples)[(95 * count - 1) // 100])
 
 
-def benchmark(assets, count, *, changed=False, cli=False):
+def benchmark(assets, count, *, changed=False, cli=False, jsonl=False):
     with (patch.dict(os.environ, KAVACH_ASSIST_NER_DIR=str(assets.resolve())),
           TemporaryDirectory() as temp, assist(Path(temp), ner_profile="compact") as (url, key, ledger, local),
           httpx.Client(trust_env=False, timeout=15) as client):
         token = credential(key, ledger, reveal=True)
-        if cli:
-            return cli_latency(url, token, local, Path(temp), count)
+        if cli or jsonl:
+            return cli_latency(url, token, local, Path(temp), count, jsonl=jsonl)
         return {name: measure(client, url, local, token, source, count, changed=changed)
                 for name, source in CASES.items()}
 
@@ -109,7 +139,8 @@ if __name__ == "__main__":
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--changed", action="store_true", help="Benchmark a new, non-echo answer.")
     mode.add_argument("--cli", action="store_true", help="Benchmark a fresh CLI process per call.")
+    mode.add_argument("--jsonl", action="store_true", help="Benchmark a long-lived text client, with cold start separate.")
     args = parser.parse_args()
     if args.pairs < 20:
         parser.error("Use at least 20 pairs for a p95.")
-    print(json.dumps(benchmark(args.assets, args.pairs, changed=args.changed, cli=args.cli), indent=2))
+    print(json.dumps(benchmark(args.assets, args.pairs, changed=args.changed, cli=args.cli, jsonl=args.jsonl), indent=2))

@@ -1,6 +1,7 @@
 """Local chat-completions client and MCP stdio bridge for Kavach."""
 
 import argparse
+from contextlib import contextmanager
 from http.client import HTTPConnection, HTTPException
 import json
 import re
@@ -73,17 +74,19 @@ def _answer(body, success, require_masked):
     return _chat_text(json.loads(body), require_masked)
 
 
-def _ask_local(gateway, token_file, prompt, model):
+def _ask_local(gateway, token_file, prompt, model, *, require_masked=False):
     """One plain HTTP request to a validated loopback address.
 
     HTTPConnection has no environment proxies, redirect or cookie handling.
-    Keep the full transport for HTTPS, multipart uploads and persistent MCP.
+    Use the full transport for HTTPS or multipart uploads.
     """
     _validate(prompt)
     origin = _loopback_origin(gateway)
     if origin is None or not origin.startswith("http://"):
         raise ValueError
     headers = {"Authorization": authorization(token_file), "Content-Type": "application/json"}
+    if require_masked:
+        headers["X-Kavach-Agent"] = "1"
     target = urlsplit(origin)
     connection = HTTPConnection(target.hostname, target.port, timeout=5)
     try:
@@ -95,7 +98,7 @@ def _ask_local(gateway, token_file, prompt, model):
             body = response.read(_RESPONSE_LIMIT + 1)
             if len(body) > _RESPONSE_LIMIT or response.length:
                 raise ValueError
-            return _answer(body, 200 <= response.status < 300, False)
+            return _answer(body, 200 <= response.status < 300, require_masked)
     finally:
         connection.close()
 
@@ -132,8 +135,44 @@ def _client(gateway, token_file, mcp=False):
     return client
 
 
+@contextmanager
+def text_requests(gateway, token_file, model, *, agent=False):
+    """Reuse the process. Read the current credential for each independent prompt."""
+    if gateway.startswith("http://"):
+        _loopback_origin(gateway)
+        authorization(token_file)
+        yield lambda prompt: _ask_local(gateway, token_file, prompt, model, require_masked=agent)
+        return
+    import httpx
+    try:
+        with _client(gateway, token_file, mcp=agent) as client:
+            def request(prompt):
+                client.headers["Authorization"] = authorization(token_file)
+                return _request(client, prompt, model, require_masked=agent)
+
+            yield request
+    except httpx.HTTPError:
+        raise ValueError from None
+
+
+def _jsonl(args):
+    """Submit one independent prompt per line. Stop on the first error without retrying."""
+    from .json_input import strict_loads
+
+    agent = args.action == "pipe"
+    with text_requests(args.gateway, args.token_file, args.model, agent=agent) as request:
+        while line := sys.stdin.buffer.readline(_MCP_LINE_LIMIT + 1):
+            if len(line) > _MCP_LINE_LIMIT:
+                raise ValueError
+            item = strict_loads(line.decode("utf-8"))
+            if type(item) is not dict or item.keys() != {"prompt"}:
+                raise ValueError
+            answer = request(item["prompt"])
+            print(json.dumps({"answer": answer}), flush=True)
+
+
 def _mcp(gateway, token_file, model):
-    with _client(gateway, token_file, True) as client:
+    with text_requests(gateway, token_file, model, agent=True) as request:
         while True:
             ident = None
             line = sys.stdin.readline(_MCP_LINE_LIMIT + 1)
@@ -167,8 +206,7 @@ def _mcp(gateway, token_file, model):
                     if (type(params) is not dict or params.get("name") != "kavach_ask" or type(args) is not dict
                             or set(args) != {"prompt"} or type(args["prompt"]) is not str):
                         raise ValueError
-                    client.headers["Authorization"] = authorization(token_file)
-                    answer = _request(client, args["prompt"], model, require_masked=True)
+                    answer = request(args["prompt"])
                     result = {"content": [{"type": "text", "text": answer}], "isError": False}
                 else:
                     raise LookupError
@@ -186,30 +224,37 @@ def _mcp(gateway, token_file, model):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     actions = parser.add_subparsers(dest="action", required=True)
-    for name in ("ask", "mcp"):
+    for name in ("ask", "mcp", "pipe"):
         sub = actions.add_parser(name)
         sub.add_argument("--token-file", required=True, type=Path)
         sub.add_argument("--gateway", default="http://127.0.0.1:3916")
         sub.add_argument("--model", default="kavach-private")
         if name == "ask":
+            sub.add_argument("--jsonl", action="store_true", help="Read one JSON prompt per line from stdin")
             sub.add_argument("--file", type=Path)
             sub.add_argument("prompt", nargs="?")
     args = parser.parse_args(argv)
+    lines = args.action == "pipe" or (args.action == "ask" and args.jsonl)
+    if args.action == "ask" and lines and (args.file or args.prompt is not None):
+        parser.error("--jsonl reads stdin and cannot be combined with a file or prompt")
     try:
-        if args.action == "ask":
-            prompt = args.prompt if args.prompt is not None else sys.stdin.read(MAX_PROMPT_BYTES + 1)
-        if args.action == "ask" and not args.file and args.gateway.startswith("http://"):
-            answer = _ask_local(args.gateway, args.token_file, prompt, args.model)
-        else:
+        if lines:
+            _jsonl(args)
+            return 0
+        if args.action == "mcp":
+            _mcp(args.gateway, args.token_file, args.model)
+            return 0
+        prompt = args.prompt if args.prompt is not None else sys.stdin.read(MAX_PROMPT_BYTES + 1)
+        if args.file:
             import httpx
             try:
-                if args.action == "mcp":
-                    _mcp(args.gateway, args.token_file, args.model)
-                    return 0
                 with _client(args.gateway, args.token_file) as client:
                     answer = _request(client, prompt, args.model, args.file)
             except httpx.HTTPError:
                 raise ValueError from None
+        else:
+            with text_requests(args.gateway, args.token_file, args.model) as request:
+                answer = request(prompt)
         print(answer)
         return 0
     except RequestError as exc:
