@@ -1,6 +1,7 @@
 """Authenticated caller scope, encrypted local storage and destination enforcement."""
 
 import hmac
+from itertools import batched
 import json
 import os
 from random import Random
@@ -451,9 +452,34 @@ class Vault:
             )
         return value
 
-    def _renew_document_tokens(self, connection, owner: bytes, tokens: list[str], now: int) -> None:
-        for token in tokens:
-            self._retrieve(connection, owner, "text", token, now, renew_until=now + self.ttl)
+    @staticmethod
+    def _text_rows(connection, owner, now, keys, *, by_lookup=False):
+        column = "lookup" if by_lookup else "identifier"
+        placeholders = ",".join("?" for _ in keys)
+        return connection.execute(
+            "SELECT identifier, expires, lookup, ciphertext FROM entries "
+            f"WHERE scope = ? AND kind = 'text' AND expires > ? AND {column} IN ({placeholders})",
+            (owner, now, *keys),
+        )
+
+    def _open_tokens(self, connection, owner, tokens, now, *, renew_until=None):
+        """Authenticate every requested entry in source order, within one transaction."""
+        for group in batched(tokens, 128):
+            if len(group) == 1:
+                token, = group
+                yield token, self._retrieve(connection, owner, "text", token, now, renew_until=renew_until)
+                continue
+            found = {row[0]: row[1:] for row in self._text_rows(connection, owner, now, group)}
+            for token in group:
+                if token not in found:
+                    raise GatewayError(422, "invalid_vault_token")
+                yield token, self._open_or_renew(connection, owner, "text", token, found[token], renew_until)
+
+    def _verify_tokens(self, connection, owner, tokens, now, *, renew=False):
+        # Consume every authenticated value without retaining or returning plaintext.
+        until = now + self.ttl if renew else None
+        for _ in self._open_tokens(connection, owner, tokens, now, renew_until=until):
+            pass
 
     def _prune_expired(self, connection, now):
         if self._revocations is None:
@@ -547,27 +573,21 @@ class Vault:
         with self._connection(write=True) as connection:
             now = _now()
             self._prune_expired(connection, now)
-            tokens: dict[str, str] = {}
-
-            def tokenize(value, _is_name):
-                if value in tokens:
-                    return tokens[value]
-                encoded = value.encode("utf-8")
-                lookup = _mac(self._lookup_key, owner + encoded)
-                row = connection.execute(
-                    "SELECT identifier FROM entries WHERE scope = ? AND kind = 'text' AND lookup = ?",
-                    (owner, lookup),
-                ).fetchone()
-                if row is None:
-                    token = TOKEN_PREFIX + os.urandom(16).hex() + ">"
-                    self._persist(connection, owner, "text", token, encoded, now + self.ttl, lookup)
-                else:
-                    token, = row
-                    self._retrieve(connection, owner, "text", token, now, renew_until=now + self.ttl)
-                tokens[value] = token
-                return token
-
-            return plan.render(tokenize)
+            tokens = dict.fromkeys(plan.text[a:b] for a, b in plan.ranges)
+            for group in batched(tokens, 128):
+                lookups = {value: _mac(self._lookup_key, owner + value.encode()) for value in group}
+                rows = self._text_rows(connection, owner, now, lookups.values(), by_lookup=True)
+                found = {row[2]: row for row in rows}
+                for value, lookup in lookups.items():
+                    row = found.get(lookup)
+                    if row is None:
+                        token = TOKEN_PREFIX + os.urandom(16).hex() + ">"
+                        self._persist(connection, owner, "text", token, value.encode(), now + self.ttl, lookup)
+                    else:
+                        token = row[0]
+                        self._open_or_renew(connection, owner, "text", token, row[1:], now + self.ttl)
+                    tokens[value] = token
+            return plan.render(lambda value, _: tokens[value])
 
     def assistant_terms(self, scope, namespace, additions=()):
         """Encrypted literal corrections. Reads never renew the lifetime of a term."""
@@ -595,8 +615,7 @@ class Vault:
         owner = self._scope_key(scope, release_id=release_id)
         with self._connection() as db:
             now = _now()
-            return {token: categorize(self._retrieve(db, owner, "text", token, now).decode("utf-8"))
-                    for token in tokens}
+            return {token: categorize(value.decode()) for token, value in self._open_tokens(db, owner, tokens, now)}
 
     def assistant_history(self, scope, release_id, prefix, displayed, *, masked=None):
         """Bind a checked cloud reply to the preceding conversation, storing only masked text."""
@@ -619,8 +638,7 @@ class Vault:
         owner = self._scope_key(scope, release_id=release_id)
         with self._connection() as connection:
             now = _now()
-            for token in _protected_tokens(text):
-                self._retrieve(connection, owner, "text", token, now)
+            self._verify_tokens(connection, owner, _protected_tokens(text), now)
 
     def restore(self, scope: Scope, text: str, *, release_id=None) -> str:
         if scope.qualified:
@@ -631,24 +649,7 @@ class Vault:
         tokens = _protected_tokens(text)
         now = _now()
         with self._connection() as connection:
-            if len(tokens) <= 1:
-                values = {token: self._retrieve(connection, owner, "text", token, now).decode("utf-8")
-                          for token in tokens}
-            else:
-                values = {}
-                for offset in range(0, len(tokens), 128):
-                    group = tokens[offset:offset + 128]
-                    placeholders = ",".join("?" for _ in group)
-                    rows = connection.execute(
-                        "SELECT identifier, expires, lookup, ciphertext FROM entries "
-                        f"WHERE scope = ? AND kind = 'text' AND expires > ? AND identifier IN ({placeholders})",
-                        (owner, now, *group),
-                    )
-                    found = {token: (expires, lookup, packed) for token, expires, lookup, packed in rows}
-                    for token in group:
-                        if token not in found:
-                            raise GatewayError(422, "invalid_vault_token")
-                        values[token] = self._open_entry(owner, "text", token, *found[token]).decode("utf-8")
+            values = {token: value.decode() for token, value in self._open_tokens(connection, owner, tokens, now)}
         return TOKEN.sub(lambda match: values[match.group()], text)
 
     def file_owner(self, scope: Scope) -> bytes:
@@ -663,7 +664,7 @@ class Vault:
         with self._connection(write=True) as connection:
             now = _now()
             self._prune_expired(connection, now)
-            self._renew_document_tokens(connection, owner, tokens, now)
+            self._verify_tokens(connection, owner, tokens, now, renew=True)
             self._persist(connection, owner, "file", identifier, content, now + self.ttl)
             if scope.qualified and not tokens and isinstance(record.get("projection"), str):
                 reference = _json({key: record[key] for key in ("upstream_id", "qualification", "projection")})
@@ -726,7 +727,7 @@ class Vault:
             if reference and scope.qualified and (qualification is None or qualification != record.get("qualification")):
                 raise GatewayError(404, "file_not_found")
             if renew_tokens:
-                self._renew_document_tokens(connection, owner, value["tokens"], now)
+                self._verify_tokens(connection, owner, value["tokens"], now, renew=True)
             return record
 
     def legacy_deletion_target(self, scope: Scope, identifier: str) -> tuple[str, str]:

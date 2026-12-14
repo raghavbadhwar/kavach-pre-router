@@ -100,15 +100,15 @@ def trace_vault_queries(monkeypatch, vault):
     return queries
 
 
-@pytest.mark.parametrize("previously_masked, expected_selects", [(False, 2), (True, 4)])
-def test_repeated_mask_looks_up_each_value_once(tmp_path, monkeypatch, previously_masked, expected_selects):
+@pytest.mark.parametrize("previously_masked", [False, True])
+def test_repeated_mask_uses_one_authenticated_batch(tmp_path, monkeypatch, previously_masked):
     vault = Vault(tmp_path / "vault.db", KEY)
     raw = "Desk: tenders@example.invalid; Backup: bid@example.invalid. " * 4
     original = vault.mask(ALICE, raw) if previously_masked else None
     queries = trace_vault_queries(monkeypatch, vault)
 
     masked = vault.mask(ALICE, raw)
-    assert sum(query.startswith("SELECT") and "FROM entries" in query for query in queries) == expected_selects
+    assert sum(query.startswith("SELECT") and "FROM entries" in query for query in queries) == 1
     assert masked.count("<KAVACH_") == 8
     assert len(set(security.TOKEN.findall(masked))) == 2
     assert vault.restore(ALICE, masked) == raw
@@ -380,3 +380,51 @@ def test_only_closed_synthetic_projection_reaches_external_listener():
         asyncio.run(check(unavailable_local, external))
     assert local_attempts == []
     assert [(path, json.loads(body)) for path, body in external_attempts] == [("/v1/decisions", permitted)]
+
+
+@pytest.mark.parametrize("count", [1, 128, 129, 257])
+def test_bulk_text_operations_are_bounded_and_scoped(tmp_path, monkeypatch, count):
+    vault = Vault(tmp_path / "vault", KEY)
+    raw = " ".join(f"contact-{i}@example.invalid" for i in range(count))
+    plan = security.analyze_text(raw)
+    queries = trace_vault_queries(monkeypatch, vault)
+    masked = None
+
+    def verify_batches():
+        assert sum("SELECT" in q and "FROM entries" in q for q in queries) == (count+127)//128
+        queries.clear()
+
+    for _ in range(2):
+        result = vault.apply_plan(ALICE, plan, release_id="one")
+        verify_batches()
+        assert not masked or result == masked
+        masked = result
+    tokens = security.TOKEN.findall(masked)
+    assert len(set(tokens)) == count
+    vault.validate_tokens(ALICE, masked, release_id="one")
+    verify_batches()
+    assert vault.restore(ALICE, masked, release_id="one") == raw
+    verify_batches()
+    assert vault.token_categories(ALICE, "one", tokens, len) == dict(zip(tokens, map(len, raw.split())))
+    verify_batches()
+    for actor, release in [(BOB, "one"), (ALICE, "two")]:
+        with pytest.raises(GatewayError, match="invalid_vault_token"):
+            vault.validate_tokens(actor, masked, release_id=release)
+    assert vault.apply_plan(BOB, plan, release_id="one") != masked
+
+
+def test_corrupt_last_text_batch_rolls_back_all_renewals(tmp_path, monkeypatch):
+    monkeypatch.setattr(security, "_now", lambda: 100)
+    vault = Vault(tmp_path / "vault", KEY, ttl=10)
+    raw = " ".join(f"fixture-{i}@example.invalid" for i in range(130))
+    masked = vault.mask(ALICE, raw)
+    tokens = security.TOKEN.findall(masked)
+    assert len(tokens) == 130
+    with vault._connection(write=True) as db:
+        db.execute("UPDATE entries SET ciphertext=? WHERE identifier=?", (b"corrupt", tokens[-1]))
+    monkeypatch.setattr(security, "_now", lambda: 105)
+    with pytest.raises(GatewayError, match="vault_unavailable"):
+        vault.mask(ALICE, raw)
+    monkeypatch.setattr(security, "_now", lambda: 111)
+    with pytest.raises(GatewayError, match="invalid_vault_token"):
+        vault.restore(ALICE, tokens[0])
