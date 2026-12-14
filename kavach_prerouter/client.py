@@ -63,7 +63,7 @@ def _payload(prompt, model):
     return {"model": model, "messages": [{"role": "user", "content": prompt}]}
 
 
-def _answer(body, success, require_masked):
+def _answer(body, success, require_masked, check_receipt=None):
     if not success:
         try:
             error = json.loads(body).get("error", {}).get("code", "")
@@ -71,10 +71,16 @@ def _answer(body, success, require_masked):
             error = ""
         code = error if isinstance(error, str) and re.fullmatch(r"[a-z_]{1,64}", error) else "gateway_error"
         raise RequestError(code)
-    return _chat_text(json.loads(body), require_masked)
+    from .json_input import strict_loads
+    data = strict_loads(body)
+    answer = _chat_text(data, require_masked)
+    if check_receipt:
+        proof = data.get("kavach_verification")
+        check_receipt(proof.get("receipt") if type(proof) is dict else None, answer)
+    return answer
 
 
-def _ask_local(gateway, token_file, prompt, model, *, require_masked=False):
+def _ask_local(gateway, token_file, prompt, model, *, require_masked=False, check_receipt=None):
     """One plain HTTP request to a validated loopback address.
 
     HTTPConnection has no environment proxies, redirect or cookie handling.
@@ -98,12 +104,21 @@ def _ask_local(gateway, token_file, prompt, model, *, require_masked=False):
             body = response.read(_RESPONSE_LIMIT + 1)
             if len(body) > _RESPONSE_LIMIT or response.length:
                 raise ValueError
-            return _answer(body, 200 <= response.status < 300, require_masked)
+            return _answer(body, 200 <= response.status < 300, require_masked, check_receipt)
     finally:
         connection.close()
 
 
-def _request(client, prompt, model, document=None, *, require_masked=False):
+def _response_bytes(reply, limit):
+    body = bytearray()
+    for block in reply.iter_bytes():
+        body.extend(block)
+        if len(body) > limit:
+            raise ValueError
+    return body
+
+
+def _request(client, prompt, model, document=None, *, require_masked=False, check_receipt=None):
     _validate(prompt)
     if document is None:
         req = client.build_request("POST", _COMPLETIONS,
@@ -115,12 +130,7 @@ def _request(client, prompt, model, document=None, *, require_masked=False):
                                                   "application/octet-stream")})
     reply = client.send(req, stream=True)
     try:
-        body = bytearray()
-        for chunk in reply.iter_bytes():
-            body.extend(chunk)
-            if len(body) > _RESPONSE_LIMIT:
-                raise ValueError
-        return _answer(body, reply.is_success, require_masked)
+        return _answer(_response_bytes(reply, _RESPONSE_LIMIT), reply.is_success, require_masked, check_receipt)
     finally:
         reply.close()
 
@@ -136,21 +146,38 @@ def _client(gateway, token_file, mcp=False):
 
 
 @contextmanager
-def text_requests(gateway, token_file, model, *, agent=False):
+def text_requests(gateway, token_file, model, *, agent=False, check_receipt=None):
     """Reuse the process. Read the current credential for each independent prompt."""
     if gateway.startswith("http://"):
         _loopback_origin(gateway)
         authorization(token_file)
-        yield lambda prompt: _ask_local(gateway, token_file, prompt, model, require_masked=agent)
+        yield lambda prompt: _ask_local(gateway, token_file, prompt, model, require_masked=agent,
+                                       check_receipt=check_receipt)
         return
     import httpx
     try:
         with _client(gateway, token_file, mcp=agent) as client:
             def request(prompt):
                 client.headers["Authorization"] = authorization(token_file)
-                return _request(client, prompt, model, require_masked=agent)
+                return _request(client, prompt, model, require_masked=agent, check_receipt=check_receipt)
 
             yield request
+    except httpx.HTTPError:
+        raise ValueError from None
+
+
+def _receipt_key(args):
+    import httpx
+    from .receipts import _load_public
+    try:
+        with _client(args.gateway, args.token_file, mcp=True) as client:
+            with client.stream("GET", "/internal/v1/assist/receipt-key") as reply:
+                reply.raise_for_status()
+                data = json.loads(_response_bytes(reply, 1024))
+        if not isinstance(data, dict) or data.keys() != {"public_key"}:
+            raise ValueError
+        _load_public(data["public_key"])
+        return data["public_key"]
     except httpx.HTTPError:
         raise ValueError from None
 
@@ -224,11 +251,12 @@ def _mcp(gateway, token_file, model):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     actions = parser.add_subparsers(dest="action", required=True)
-    for name in ("ask", "mcp", "pipe"):
+    for name in ("ask", "mcp", "pipe", "receipt-key"):
         sub = actions.add_parser(name)
         sub.add_argument("--token-file", required=True, type=Path)
         sub.add_argument("--gateway", default="http://127.0.0.1:3916")
-        sub.add_argument("--model", default="kavach-private")
+        if name != "receipt-key":
+            sub.add_argument("--model", default="kavach-private")
         if name == "ask":
             sub.add_argument("--jsonl", action="store_true", help="Read one JSON prompt per line from stdin")
             sub.add_argument("--file", type=Path)
@@ -238,6 +266,9 @@ def main(argv=None):
     if args.action == "ask" and lines and (args.file or args.prompt is not None):
         parser.error("--jsonl reads stdin and cannot be combined with a file or prompt")
     try:
+        if args.action == "receipt-key":
+            print(_receipt_key(args))
+            return 0
         if lines:
             _jsonl(args)
             return 0

@@ -124,9 +124,13 @@ def _generate(args, prompt):
     # The model call has no record argument, filename, or conversation history.
     from http.client import HTTPException
     try:
-        with text_requests(args.gateway, args.token_file, "kavach-private", agent=True) as request:
+        check = None
+        if args.verify_with:
+            from .draft_proof import checker
+            check = checker(args.verify_with, prompt)
+        with text_requests(args.gateway, args.token_file, "kavach-private", agent=True, check_receipt=check) as request:
             return request(prompt)
-    except (GatewayError, RequestError, HTTPException, OSError, ValueError, RecursionError):
+    except (GatewayError, HTTPException, OSError, ValueError, RecursionError):
         raise RequestError("wording_unavailable") from None
 
 
@@ -136,6 +140,8 @@ def main(argv=None):
     parser.add_argument("--gateway", default="http://127.0.0.1:3916")
     parser.add_argument("--token-file", type=Path, help="Submit-only credential for model requests")
     parser.add_argument("--csv", action="store_true", help="Read CSV with a recipient header, optional currency,before,after and fact columns")
+    parser.add_argument("--verify-with", type=Path, metavar="PUBLIC_KEY_FILE",
+                        help="Require a signed match to the expected public OpenRouter request and reply")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--templates", action="store_true", help="Print the three public policy templates as JSON")
     mode.add_argument("--prompt", action="store_true", help="Print the fixed public instruction and exit")
@@ -143,6 +149,8 @@ def main(argv=None):
     mode.add_argument("--use-assistant", action="store_true", help="Request wording once for the entire batch")
     mode.add_argument("--template", type=Path, help="Read reviewed three-line wording locally")
     args = parser.parse_args(argv)
+    if args.verify_with and not (args.generate or args.use_assistant):
+        parser.error("--verify-with requires --generate or --use-assistant")
     if args.csv and (args.templates or args.prompt or args.generate):
         parser.error("--csv requires a mode that reads records")
     if args.templates:
@@ -179,7 +187,10 @@ def main(argv=None):
         else:
             opening, closing = _STYLES[args.kind]
     except RequestError:
-        print("Wording unavailable. Check the gateway and approved template.", file=sys.stderr)
+        if args.verify_with:
+            print("No verified wording. Check the pinned public key and route. Dispatch may have occurred.", file=sys.stderr)
+        else:
+            print("Wording unavailable. Check the gateway and approved template.", file=sys.stderr)
         return 1
     except (ValueError, OSError):
         print("Invalid wording. Expected one opening and one closing sentence.", file=sys.stderr)
