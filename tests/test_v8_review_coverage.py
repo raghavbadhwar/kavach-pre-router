@@ -67,3 +67,27 @@ def test_one_failed_span_per_document_can_hide_behind_high_recall():
     assert all(targets(t).values())
     t["other_chars_hidden"] = 6
     assert not targets(t)["utility_proxy"]
+
+
+def test_matched_denominators_separate_coverage_changes_from_holds():
+    from evaluation.compare_previews import compare
+
+    example = dict(sha256="b" * 64, outcomes=["F", "MP", "H", "F"],
+                   totals=dict(inputs=4, previews=3, complete=2, full=2, missed=1, partial=1, held_labels=1, guard_holds=1))
+    changed = dict(example, outcomes=["H", "FF", "F", "M"],
+                   totals=dict(inputs=4, previews=3, complete=2, full=3, missed=1, held_labels=1, source_holds=1))
+    old = dict(profile="compact", pages=[example])
+    new = dict(profile="compact", pages=[changed])
+    result = compare(old, new)["totals"]
+    assert result["paired_previews"] == 2 and result["paired_labels"] == 3
+    assert result["newly_available"] == result["newly_held"] == 1
+    assert result["gained_clean"] == result["lost_clean"] == 2
+    assert result["before_full"] == 1 and result["after_full"] == 2
+    assert result["newly_protected"] == 2 and result["no_longer_full"] == 1
+    for bad in [dict(new, profile="hybrid"), dict(new, pages=[dict(changed, sha256="c" * 64)]),
+                dict(new, pages=[]), dict(new, pages=[dict(changed, totals=dict(changed["totals"], source_holds=0))]),
+                dict(new, pages=[dict(changed, outcomes=["H", "F", "F", "M"])])]:
+        with pytest.raises(ValueError):
+            compare(old, bad)
+    with pytest.raises(ValueError, match="Reused page"):
+        compare(dict(old, pages=[example]*2), dict(new, pages=[changed]*2))

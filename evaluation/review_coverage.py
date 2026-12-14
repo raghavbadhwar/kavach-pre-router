@@ -44,7 +44,7 @@ def validate(rows, seen):
 
 
 def counts(rows, app, owner, reviewer):
-    totals, labels, elapsed = Counter(), {}, []
+    totals, labels, elapsed, outcomes = Counter(), {}, [], []
     for entry in rows:
         row = entry["row"]
         text = row["source_text"]
@@ -59,6 +59,7 @@ def counts(rows, app, owner, reviewer):
                 raise
             totals["guard_holds" if error.code == "egress_privacy_hold" else "source_holds"] += 1
             totals["held_labels"] += len(row["privacy_mask"])
+            outcomes.append("H" * len(row["privacy_mask"]))
             continue
         elapsed.append((perf_counter_ns() - start) / 1e6)
         sent = json.loads(wire)["messages"][-1]["content"]
@@ -68,7 +69,7 @@ def counts(rows, app, owner, reviewer):
         totals["exact_restore"] += int(restored == text)
         hidden = app.vault.hidden
         protected = set()
-        complete = True
+        statuses = []
         for item in row["privacy_mask"]:
             label = item["label"].lower()
             span = set(range(item["start"], item["end"]))
@@ -76,18 +77,19 @@ def counts(rows, app, owner, reviewer):
             state = "full" if span <= hidden else "partial" if span & hidden else "missed"
             labels.setdefault(label, Counter())[state] += 1
             totals[state] += 1
-            complete &= state == "full"
+            statuses.append(state[0].upper())
             if label in CREDENTIAL_LABELS:
                 totals["credentials"] += 1
                 totals["credential_gaps"] += int(state != "full")
         totals["previews"] += 1
-        totals["complete"] += int(complete)
+        outcomes.append("".join(statuses))
+        totals["complete"] += int(all(s == "F" for s in statuses))
         totals["other_chars"] += len(text) - len(protected)
         totals["other_chars_hidden"] += len(hidden - protected)
     elapsed.sort()
     times = {f"p{p}_ms": round(elapsed[(p * len(elapsed) - 1) // 100], 3) if elapsed else None
              for p in (50, 95)}
-    return dict(totals=totals, by_label=labels, **times)
+    return dict(totals=totals, by_label=labels, outcomes=outcomes, **times)
 
 
 def targets(t):
@@ -136,6 +138,7 @@ if __name__ == "__main__":
     parser.add_argument("pages", type=Path, nargs="+")
     parser.add_argument("--assets", type=Path, required=True)
     parser.add_argument("--gliner", type=Path)
+    parser.add_argument("--paired", action="store_true", help="Include per-label F/P/M/H flags for paired synthetic tests")
     args = parser.parse_args()
     os.environ["KAVACH_ASSIST_NER_DIR"] = str(args.assets.resolve())
     os.environ.pop("KAVACH_ASSIST_GLINER_DIR", None)
@@ -143,5 +146,8 @@ if __name__ == "__main__":
         os.environ["KAVACH_ASSIST_GLINER_DIR"] = str(args.gliner.resolve())
     with TemporaryDirectory() as directory:
         results = list(run(args.pages, Path(directory)))
+    if not args.paired:
+        for result in results:
+            del result["outcomes"]
     print(json.dumps(dict(profile="hybrid" if args.gliner else "compact", pages=results), indent=2))
     raise SystemExit(0 if all(all(r["targets"].values()) for r in results) else 1)
