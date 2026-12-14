@@ -28,12 +28,14 @@ def _kind(value):
     return "PRIVATE"
 
 
-def encode(payload, scope, release, vault):
+def encode(payload, scope, release, vault, *, only_with_tokens=False):
     # Transform only the text already masked and validated by the gateway.
     serialized = json.dumps(payload["messages"][1:], ensure_ascii=False)
     if _RESERVED.search(serialized):
         raise GatewayError(422, "reserved_placeholder")
     tokens = dict.fromkeys(TOKEN.findall(serialized))
+    if only_with_tokens and not tokens:
+        return payload, None
     categories = vault.token_categories(scope, release, tokens, _kind) if tokens else {}
     labels = {token: f"[{kind}_{index}_{token[-9:-1]}]"
               for index, (token, kind) in enumerate(categories.items(), 1)}

@@ -180,7 +180,11 @@ if [[ ! -e "$REVOCATIONS" ]]; then "${OP[@]}" init-ledger --revocations "$REVOCA
 [[ -f "$REVOCATIONS" && ! -L "$REVOCATIONS" ]] || { echo "Invalid revocation ledger." >&2; exit 1; }
 chmod 600 "$REVOCATIONS"
 if [[ ! -e "$POLICY_FILE" ]]; then
-  (umask 077; printf '%s\n' '{"schema_version":1,"local_model":"kavach-local","applications":["personal"]}' > "$POLICY_FILE")
+  # Short typed references help the bundled CPU model copy identifiers. This
+  # setting has no effect on a later switch to a cloud-scoped credential.
+  LOCAL_OPTIONS=
+  if ((MANAGED)); then LOCAL_OPTIONS=',"local_semantic_aliases":true'; fi
+  printf '{"schema_version":1,"local_model":"kavach-local","applications":["personal"]%s}\n' "$LOCAL_OPTIONS" > "$POLICY_FILE"
 fi
 [[ -f "$POLICY_FILE" && ! -L "$POLICY_FILE" ]] || { echo "Invalid policy file." >&2; exit 1; }
 chmod 600 "$POLICY_FILE"

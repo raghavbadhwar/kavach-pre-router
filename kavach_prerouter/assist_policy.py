@@ -17,7 +17,7 @@ SLOT = "{private}"
 TOOL_NAME = re.compile(r"[A-Za-z0-9_-]{1,64}")
 _MODEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,100}")
 _KEYS = {"schema_version", "local_model", "applications", "private_terms", "hold_terms",
-         "tools", "decider", "cloud", "context_memory", "semantic_aliases", "ordered_reply",
+         "tools", "decider", "cloud", "context_memory", "semantic_aliases", "local_semantic_aliases", "ordered_reply",
          "decider_threshold", "ner", "ner_profile"}
 
 
@@ -85,6 +85,7 @@ class AssistPolicy:
     ner: Model | None = None
     file_digest: str = ""
     gliner_dir: str | None = None
+    local_semantic_aliases: bool = False
 
     @classmethod
     def load(cls, path):
@@ -95,7 +96,8 @@ class AssistPolicy:
                     or type(obj["schema_version"]) is not int or obj["schema_version"] != 1
                     or not _MODEL.fullmatch(obj["local_model"])
                     or any(type(obj.get(flag, False)) is not bool for flag in
-                           ("decider", "context_memory", "semantic_aliases", "ordered_reply", "ner"))):
+                           ("decider", "context_memory", "semantic_aliases", "local_semantic_aliases",
+                            "ordered_reply", "ner"))):
                 raise ValueError
             threshold = obj.get("decider_threshold", 0.9)
             if type(threshold) not in (float, int) or not 0.9 <= threshold <= 1:
@@ -143,6 +145,7 @@ class AssistPolicy:
                        cloud_apps, templates, cloud.get("model"), cloud.get("provider"), reviewed,
                        context_memory=obj.get("context_memory", False),
                        semantic_aliases=obj.get("semantic_aliases", False),
+                       local_semantic_aliases=obj.get("local_semantic_aliases", False),
                        ordered_reply=obj.get("ordered_reply", False), decider_threshold=threshold,
                        ner=ner, file_digest=file_digest, gliner_dir=gliner_dir)
         except (OSError, TypeError, ValueError, KeyError, RecursionError):

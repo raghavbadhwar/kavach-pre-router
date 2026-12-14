@@ -355,8 +355,10 @@ class Assistant:
                         json.dumps(item["tool_calls"], ensure_ascii=False)} for item in payload["messages"][1:]]
             await require_safe_context(self.sender, scope, context, threshold=policy.decider_threshold)
         outbound, aliases = payload, None
-        if policy.semantic_aliases:
-            outbound, aliases = await self.offload(substitutions.encode, payload, scope, release, self.vault)
+        if policy.semantic_aliases or (policy.local_semantic_aliases and scope.policy == "ONPREM_ONLY"):
+            outbound, aliases = await self.offload(
+                substitutions.encode, payload, scope, release, self.vault, only_with_tokens=not policy.semantic_aliases,
+            )
         if scope.policy == "CLOUD_ALLOWED":
             destination = self.cloud.destination
             request_bytes = self.cloud.serialize(outbound) if approved is None else approved
