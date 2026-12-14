@@ -9,7 +9,7 @@ from . import id_formats
 from .errors import GatewayError
 
 
-PACK_VERSIONS = {"common": 6, "india-financial": 6, "healthcare": 7, "employee": 7}
+PACK_VERSIONS = {"common": 6, "india-financial": 7, "healthcare": 7, "employee": 7}
 MAX_PROTECTED_VALUES = 256
 MAX_PROTECTED_SPANS = 32_768
 
@@ -217,7 +217,7 @@ def validated_value(value: object, kind: str = "identifier") -> str:
         if not _named_text(value, address=kind.endswith("_address")):
             raise GatewayError(422, "unverified_protected_value")
     elif kind == "bank_account_number":
-        if not id_formats.BANK.fullmatch(value):
+        if not id_formats.is_bank(value):
             raise GatewayError(422, "unverified_protected_value")
     elif kind == "permanent_account_number":
         if not id_formats.is_pan(value):
@@ -347,7 +347,7 @@ def exact_spans(text: str, values) -> list[tuple[int, int]]:
     spans = []
     for value in values:
         if not isinstance(value, str) or not (
-            _ID.fullmatch(value) or id_formats.BANK.fullmatch(value) or id_formats.is_pan(value)
+            _ID.fullmatch(value) or id_formats.is_bank(value) or id_formats.is_pan(value)
             or id_formats.SERIAL.fullmatch(value) or _named_text(value, address=True)
         ):
             raise GatewayError(422, "unverified_protected_value")
