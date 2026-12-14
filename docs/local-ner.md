@@ -4,7 +4,8 @@ Choose one primary detector. All three run locally with pinned weights and token
 
 | Policy `ner_profile` | Installer flag | What the detector adds |
 | --- | --- | --- |
-| `compact` | `--with-compact-ner` | Small BERT with 24 PII categories plus a [trained identifier classifier](privacy-core-v5.2.md) for digit-bearing tokens |
+| `compact` | `--with-compact-ner` | Small BERT, [digit-bearing identifiers](privacy-core-v5.2.md) and [contextual attributes](#v8-compact-detector) |
+| `compact` | `--with-hybrid-ner` | Compact plus a selective GLiNER check on suspicious residual text |
 | `gliner` | `--with-gliner` | GLiNER small INT8 with 26 English labels and overlapping span windows |
 | `standard` | `--with-ner` | Original person, organization and location model |
 
@@ -15,7 +16,7 @@ Manual example for the compact profile on a connected staging host.
 ```sh
 .venv/bin/python -m pip install --require-hashes -r evaluation/local-ner-requirements.lock
 .venv/bin/python -m evaluation.stage_local_ner /path/to/local-ner --profile compact
-KAVACH_TEST_NER_DIR=/path/to/local-ner .venv/bin/python -m pytest -q tests/test_local_ner.py
+KAVACH_TEST_COMPACT_DIR=/path/to/local-ner .venv/bin/python -m pytest -q tests/test_v8_window.py
 ```
 
 The lock is generated with `uv pip compile evaluation/local-ner-requirements.in --constraint requirements.lock --python-version 3.12 --universal --generate-hashes -o evaluation/local-ner-requirements.lock`. It constrains packages also present in the main lock. The staging script downloads only the two fixed artifacts, validates their hashes and writes them to the specified directory. Retain them for offline deployment. Runtime uses no model hub or network and executes no remote Python code. The loader verifies both assets again and fails closed when an asset is missing, altered or unusable.
@@ -49,7 +50,7 @@ Use the V6.2 archive or source commit `01e435b` for the earlier weights and trai
 
 ### V6.3 context detector
 
-The compact profile also loads a 2 MiB classifier from
+The compact profile expands a losslessly compressed 2 MiB classifier from
 `kavach_prerouter/context.bin`. Keep this file with the Python sources.
 Missing or modified weights cause a hold. The standard and GLiNER profiles
 do not load it. The classifier adds candidate spans. It cannot authorize a
@@ -68,7 +69,9 @@ cmp "$work/phrases.py" kavach_prerouter/_verified_phrases.py
 sha256sum "$work/context.bin" kavach_prerouter/context.bin
 ```
 
-The shipped file has SHA-256
+V8 stores the same weights with zlib level 9. The shipped archive has SHA-256
+`7ef5bfe9b4457e95f785e103f1b4f93660da464e7aee4336185d0fa41bb2676f`.
+The decompressed weights retain the V6.3 SHA-256
 `cfcd9fca1ad95462ed0f7a8e6f302e832ae4d2ff665d58368d1239c4f0e04845`.
 The trainer prints token-level calibration diagnostics. See the
 [release evaluation](privacy-core-v6.3.md) for full-span and document results.
@@ -100,7 +103,35 @@ cmp /tmp/roles.json kavach_prerouter/roles.json
 
 The assistant reuses the last compact prediction only within one request. Exact copies of submitted user text can use the original context for local verification when the caller has reveal permission. Changed replies are checked independently. A timeout or retention duration on a line by itself may be kept for local-only assistant tasks. Explicit private terms still apply. These rules do not authorize cloud dispatch.
 
+## V8 compact detector
+
+The [window classifier](../kavach_prerouter/window_tagger.py) uses up to eight tokens on either side of each English word. It adds evidence about people, dates, places, identifiers and attributes such as employment. Its scores do not establish that disclosure is safe. Short commands, small counts, durations and gaps around hidden terms require stronger evidence. The independent format and policy checks still run. Review the actual text, especially unfamiliar terms or unusual layouts.
+
+The three bundled files `context.bin`, `roles.json` and `window.npz` total 1,434,268 bytes. The previous two took 2,200,129 bytes. Most of the saving comes from zlib compression of the context table. These are extracted file sizes. A compressed source ZIP grows and memory use can increase because inference expands the weights. External ONNX models are separate. The compact policy digest includes all three bundled hashes. Resubmit pending reviews after upgrading.
+
+### Reproduce the classifier
+
+Use the [pinned NVIDIA training file and feature environment](privacy-core-v5.2.md) in `$work` and the O*NET archive from the V7 section. Keep the generated features private. The training scripts store token IDs and labels, which can still contain information about the training inputs. Stage the CPU wheels on Linux x86-64 with CPython 3.12. The commands below run both data preparation and training without external connectivity.
+
+```sh
+uv venv --python 3.12 "$work/fit"
+uv pip sync --python "$work/fit/bin/python" --require-hashes evaluation/window-training.lock
+KAVACH_LAB_PYTHON="$work/venv/bin/python" bash evaluation/disconnected.sh \
+  -m evaluation.window_samples "$work" /path/to/db_30_0_text.zip "$work/window"
+KAVACH_LAB_PYTHON="$work/fit/bin/python" bash evaluation/disconnected.sh \
+  -m evaluation.train_window "$work/window" --epochs 4
+cmp "$work/window/window-4.npz" kavach_prerouter/window.npz
+```
+
+The first 80,000 valid distinct NVIDIA training texts contribute to training. The next 5,000 are a separate calibration sample. The 166,800 training rows include 4,200 occupation variations, 37,600 contrast examples and 45,000 operational examples. Generated examples can repeat. The training file has 16,980,322 feature rows and the calibration file has 1,019,012. No release pages enter this pipeline.
+
+The trainer runs on one CPU thread with seed 132. It exports signed 8-bit matrices and floating-point scales and biases. We chose epoch four after checking coverage, preservation of operational terms and masking outside labels on development pages. The earlier networks and these controls are development evidence only. Recheck on a new platform. Floating point math and compression can vary.
+
+The expected SHA-256 of `window.npz` is `515318fbb0714eed368dea481f6ec2fff069c0bcef8952bbe4660022e487dcc8`. See the [dataset and training notices](THIRD_PARTY_NOTICES.md#v8-compact-window-classifier).
+
 ## Optional second pass for the compact assistant
+
+For a new connected installation run `./setup-kavach.sh --with-hybrid-ner`. For staged assets use `./setup-kavach.sh --ner-assets /path/to/compact --gliner-assets /path/to/gliner`. Include `--no-install` only with dependencies already installed. Setup checks both pairs and retains them across credential rotation. The required primary policy profile remains `compact`.
 
 With compact already configured, stage the pinned GLiNER assets separately on a connected machine. Transfer the directory to the gateway before starting it.
 

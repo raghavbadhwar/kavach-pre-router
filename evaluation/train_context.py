@@ -1,5 +1,6 @@
 """Fit a compact English classifier from the pinned synthetic training file."""
 import argparse
+import zlib
 from array import array
 from concurrent.futures import ProcessPoolExecutor
 from itertools import batched, chain
@@ -75,4 +76,4 @@ if __name__ == "__main__":
     parser.add_argument("directory", type=Path)
     parser.add_argument("output", type=Path)
     args = parser.parse_args()
-    args.output.write_bytes(train(args.directory))
+    args.output.write_bytes(zlib.compress(train(args.directory), level=9))

@@ -65,3 +65,9 @@ dataset and external ONNX assets are excluded from the source archive.
 ## Occupational vocabulary
 
 The compact detector includes a modified extract of the [O*NET® 30.0 Database](https://www.onetcenter.org/db_releases.html) by the U.S. Department of Labor, Employment and Training Administration (USDOL/ETA), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). O*NET® is a trademark of USDOL/ETA. Kavach converts words from Alternate Titles, Sample of Reported Titles and Task Statements into rounded likelihood scores in `kavach_prerouter/roles.json`. USDOL/ETA has not approved, endorsed or tested these modifications.
+
+## V8 compact window classifier
+
+The [window weights](../kavach_prerouter/window.npz) are derived from [NVIDIA Corporation, Nemotron-PII](https://huggingface.co/datasets/nvidia/Nemotron-PII/tree/b70ffaf5ff39e079776134c5bf4381f00a9fd1ed) and the [O*NET® 30.0 Database](https://www.onetcenter.org/db_releases.html) by USDOL/ETA. Both sources are licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Kavach grouped the English synthetic annotations, combined hashed features with derived title scores and generated examples, trained a token classifier and quantized its weights. Neither source has tested or endorsed the classifier. Keep these attributions with redistributed weights.
+
+The [separate CPU training environment](../evaluation/window-training.lock) includes PyTorch 2.8.0+cpu (BSD-style license and bundled third-party notices) and NumPy 2.2.5 (BSD-3-Clause and bundled third-party notices). Keep distribution license files with any copied wheels or training environment. The gateway does not require PyTorch.

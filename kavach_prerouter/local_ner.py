@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 import re
+import zlib
 from pathlib import Path
 
 from .errors import GatewayError
@@ -31,6 +32,11 @@ MODELS = {
     "gliner": Model("blinkwrite-ai/gliner-small-pii-onnx-int8", "0f079cbb338b2de74cda307fc10c93409daa1747",
                     "2ac41b218b8a87aaf06222fe6431e04b7b2cccb1acc41d1009696ce455014ef7",
                     "07d65756a669ff551b99568f8cf6e34a2937462816a15dd77d1c43ee78d2372c", 0, 0, "model.onnx"),
+}
+COMPACT_FILES = {
+    "roles.json": "5e8d0909050c284a5c33902361c663510e8ebdb1613f182d1bc427de60efc31e",
+    "context.bin": "7ef5bfe9b4457e95f785e103f1b4f93660da464e7aee4336185d0fa41bb2676f",
+    "window.npz": "515318fbb0714eed368dea481f6ec2fff069c0bcef8952bbe4660022e487dcc8",
 }
 MAX_CHARS = 65536
 MAX_TOKENS = 8192
@@ -108,12 +114,15 @@ def load_ner(directory, profile=None):
             return load(model_bytes, tokenizer_bytes)
         if profile == MODELS["compact"]:
             from . import attribute_spans, context_detector, credential_verifier
-            from . import financial_spans, identifier_model, role_detector
+            from . import financial_spans, identifier_model, role_detector, window_tagger
 
-            roles = json.loads(_verified(Path(__file__).with_name("roles.json"),
-                                         "5e8d0909050c284a5c33902361c663510e8ebdb1613f182d1bc427de60efc31e"))
-            data = _verified(Path(__file__).with_name("context.bin"),
-                             "cfcd9fca1ad95462ed0f7a8e6f302e832ae4d2ff665d58368d1239c4f0e04845")
+            assets = {name: _verified(Path(__file__).with_name(name), digest)
+                      for name, digest in COMPACT_FILES.items()}
+            roles = json.loads(assets["roles.json"])
+            tagger = window_tagger.WindowTagger(assets["window.npz"])
+            data = zlib.decompress(assets["context.bin"])
+            if len(data) != 2 * context_detector.SIZE:
+                raise ValueError("Invalid context table")
             weights = memoryview(np.frombuffer(data, dtype="<i2").astype("=i2", copy=False))
         tokenizer = Tokenizer.from_str(tokenizer_bytes.decode("utf-8"))
         tokenizer.no_truncation()
@@ -183,6 +192,7 @@ def load_ner(directory, profile=None):
                 found.extend(attribute_spans.spans(text))
                 found.extend(role_detector.spans(text, roles))
                 found.extend(context_detector.spans(text, weights))
+                found.extend(tagger.spans(text, roles))
             return _scheduled_counts(text, _complete_spans(text, found))
         except Exception:
             raise _hold() from None

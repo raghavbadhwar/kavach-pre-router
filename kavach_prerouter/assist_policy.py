@@ -9,7 +9,7 @@ import stat
 
 from .errors import GatewayError
 from .json_input import strict_loads
-from .local_ner import MODELS, Model, identify
+from .local_ner import COMPACT_FILES, MODELS, Model, identify
 from .protection import TOKEN
 from .security import SCOPE_LABEL, require_capability
 
@@ -126,7 +126,10 @@ class AssistPolicy:
                 ner = identify(os.getenv("KAVACH_ASSIST_NER_DIR"))
                 if "ner_profile" in obj and MODELS[obj["ner_profile"]] != ner:
                     raise GatewayError(500, "assist_ner_profile_mismatch")
-                digest = hashlib.sha256(data + b"\0" + (ner.weights + ner.tokenizer).encode()).hexdigest()
+                identity = ner.weights + ner.tokenizer
+                if ner == MODELS["compact"]:
+                    identity += "".join(COMPACT_FILES.values())
+                digest = hashlib.sha256(data + b"\0" + identity.encode()).hexdigest()
             gliner_dir = os.getenv("KAVACH_ASSIST_GLINER_DIR")
             if gliner_dir is not None:
                 if not gliner_dir or ner != MODELS["compact"]:
