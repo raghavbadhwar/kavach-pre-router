@@ -294,7 +294,7 @@ def declaration_spans(sources, values):
 
 
 def mask_prompt(scope, release_id, text, sensitive_values, vault, *, csv_source=False,
-                extra_spans=(), allow_history=False):
+                extra_spans=(), allow_history=False, submitted_terms=()):
     text = _prompt_text(text)
     if _escaped_credential_key(text):
         raise GatewayError(422, "privacy_review_required")
@@ -336,13 +336,15 @@ def mask_prompt(scope, release_id, text, sensitive_values, vault, *, csv_source=
     masked = vault.apply_plan(scope, plan, release_id=release_id)
     _prompt_text(masked)
     require_hidden(masked, required, people)
+    if submitted_terms and next(occurrences(TOKEN.sub("\0", masked), submitted_terms), None):
+        raise GatewayError(422, "unverified_protected_value")
     if "\\" in text and declarations.container(text) is not None:
         decoded = declarations.container(masked)
         if decoded is None:
             raise GatewayError(422, "unverified_protected_value")
         visible = TOKEN.sub("\0", json.dumps(decoded, ensure_ascii=False))
         require_hidden(visible, required, people)
-        if any(re.search(re.escape(value), visible, re.IGNORECASE) for value in sensitive_values):
+        if next(occurrences(visible, (*sensitive_values, *submitted_terms)), None):
             raise GatewayError(422, "unverified_protected_value")
     return masked
 

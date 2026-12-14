@@ -8,6 +8,7 @@ import re
 import stat
 
 from .errors import GatewayError
+from .field_spans import canonical_label
 from .json_input import strict_loads
 from .literals import occurrences
 from .local_ner import COMPACT_FILES, MODELS, Model, identify
@@ -17,7 +18,8 @@ from .security import SCOPE_LABEL, require_capability
 SLOT = "{private}"
 TOOL_NAME = re.compile(r"[A-Za-z0-9_-]{1,64}")
 _MODEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,100}")
-_KEYS = {"schema_version", "local_model", "applications", "private_terms", "hold_terms",
+_FIELD = re.compile(r"[A-Za-z][A-Za-z0-9_-]{0,36}(?: [A-Za-z0-9_-]{1,24}){0,3}")
+_KEYS = {"private_fields", "schema_version", "local_model", "applications", "private_terms", "hold_terms",
          "tools", "decider", "cloud", "context_memory", "semantic_aliases", "local_semantic_aliases", "ordered_reply",
          "decider_threshold", "ner", "ner_profile", "detection_cache_seconds"}
 
@@ -88,6 +90,7 @@ class AssistPolicy:
     gliner_dir: str | None = None
     local_semantic_aliases: bool = False
     detection_cache_seconds: int = 0
+    private_fields: frozenset[str] = frozenset()
 
     @classmethod
     def load(cls, path):
@@ -103,6 +106,10 @@ class AssistPolicy:
                 raise ValueError
             threshold = obj.get("decider_threshold", 0.9)
             if type(threshold) not in (float, int) or not 0.9 <= threshold <= 1:
+                raise ValueError
+            labels = _strings(obj.get("private_fields", []), _FIELD)
+            fields = frozenset(canonical_label(key) for key in labels)
+            if len(fields) != len(labels) or any(not _FIELD.fullmatch(key) for key in fields):
                 raise ValueError
             apps = _strings(obj["applications"], SCOPE_LABEL)
             if not apps:
@@ -149,7 +156,7 @@ class AssistPolicy:
                        _strings(obj.get("private_terms", [])), _strings(obj.get("hold_terms", [])),
                        _strings(obj.get("tools", []), TOOL_NAME), obj.get("decider", False),
                        cloud_apps, templates, cloud.get("model"), cloud.get("provider"), reviewed,
-                       context_memory=obj.get("context_memory", False),
+                       private_fields=fields, context_memory=obj.get("context_memory", False),
                        semantic_aliases=obj.get("semantic_aliases", False),
                        detection_cache_seconds=cache_seconds,
                        local_semantic_aliases=obj.get("local_semantic_aliases", False),

@@ -37,9 +37,13 @@ _RULE = re.compile(r":?-{3,}:?")
 _DIVIDER = re.compile(r"\|?\s*:?-{3,}:?\s*\|\s*:?-{3,}:?\s*\|?")
 
 
-def _kind(label):
+def canonical_label(label):
     label = re.sub("([a-z])([A-Z])", r"\1 \2", label.strip(" *\t_`\"'"))
-    label = re.sub(r"[ _\t-]+", " ", label).casefold()
+    return re.sub(r"[ _\t-]+", " ", label).casefold()
+
+
+def _kind(label):
+    label = canonical_label(label)
     if label in _KINDS:
         return _KINDS[label]
     field = protected_field(label)
@@ -50,7 +54,7 @@ def _kind(label):
     return None
 
 
-def _inline(text):
+def _inline(text, classify):
     if not any(marker in text for marker in ":=："):
         return
     for match in _KEY.finditer(text):
@@ -60,13 +64,31 @@ def _inline(text):
                 label = json.loads('"' + label + '"')
             except ValueError:
                 continue
-        kind = _kind(label)
+        kind = classify(label)
         if not kind:
             continue
         start = match.end()
+        if kind == "declared" and match["key"]:
+            while start < len(text) and text[start].isspace():
+                start += 1
         quoted = _QUOTED.match(text, start)
         if quoted:
             yield quoted.span(quoted.lastgroup)
+            continue
+        if kind == "declared":
+            # A declared field is a scalar, never just the first word of a
+            # value. Refuse containers, dangling quotes and ambiguous lines.
+            raw = text[start:start + 513]
+            if raw.startswith(("{", "[", '"', "'", "`")):
+                raise GatewayError(422, "unverified_protected_value")
+            if match["key"]:
+                raw = re.split(r"[,}\]\r\n]", raw, maxsplit=1)[0]
+            else:
+                raw = re.split(r"[\r\n]", raw, maxsplit=1)[0]
+            if len(raw) > 512:
+                raise GatewayError(422, "unverified_protected_value")
+            if raw.strip():
+                yield start, start + len(raw.rstrip())
             continue
         if kind == "credential":
             # Sentence punctuation may itself be part of an unquoted password.
@@ -107,7 +129,7 @@ def _cells(line, sep):
     return cells
 
 
-def _tables(text):
+def _tables(text, classify, declared):
     if not any(sep in text for sep in "|\t,"):
         return
     columns = ()
@@ -121,19 +143,22 @@ def _tables(text):
         offset += len(row)
         # Quotes escaped as "" contribute two characters and preserve parity.
         # Join physical lines only for a quoted cell under a declared label.
-        if "," in row and row.count('"') % 2 and (columns or _kind(row.partition(",")[0])):
+        csv_record = "," in row or (declared and columns and header[0] == ",")
+        if csv_record and row.count('"') % 2 and (columns or classify(row.partition(",")[0])):
             for row_num, continuation in iterator:
                 offset += len(continuation)
                 if continuation.count('"') % 2:
                     break
             else:
-                if offset > base + len(row):
+                if declared or offset > base + len(row):
                     raise GatewayError(422, "unverified_protected_value")
             row = text[base:offset]
         line = row.rstrip("\r\n")
         sep = "|" if "|" in line else "\t" if "\t" in line else ","
         if columns and header[0] in line:
             sep = header[0]
+        if declared and columns and line.strip() and header[0] not in line:
+            raise GatewayError(422, "unverified_protected_value")
         if sep not in line:
             columns = ()
             vertical = False
@@ -142,17 +167,21 @@ def _tables(text):
         values = [line[a:b].strip() for a, b in cells]
         if sep == "|" and values and all(_RULE.fullmatch(v) for v in values):
             continue
+        if declared and columns and len(cells) != header[1]:
+            raise GatewayError(422, "unverified_protected_value")
         if columns and (sep, len(cells)) == header:
             indexes = columns
         else:
             if len(cells) < 2 or len(cells) > 128:
+                if declared and any(classify(v) for v in values):
+                    raise GatewayError(422, "unverified_protected_value")
                 columns = ()
                 continue
             if len(cells) == 2 and [v.casefold() for v in values] in (["field", "value"], ["key", "value"]):
                 vertical = True
                 columns = ()
                 continue
-            columns = tuple(i for i, v in enumerate(values) if _kind(v))
+            columns = tuple(i for i, v in enumerate(values) if classify(v))
             header = (sep, len(cells))
             if columns != (0,) or len(cells) != 2:
                 continue
@@ -161,7 +190,9 @@ def _tables(text):
                 following = rows[row_num + 1].strip()
                 if sep == "|" and _DIVIDER.fullmatch(following):
                     continue
-                if (sep != "|" and sep in following and not _kind(following.partition(sep)[0])
+                if declared and following:
+                    continue
+                if (sep != "|" and sep in following and not classify(following.partition(sep)[0])
                         and values[1].isalpha()):
                     continue
             columns = ()
@@ -169,16 +200,49 @@ def _tables(text):
         for i in indexes:
             a, b = cells[i]
             value = line[a:b]
+            if declared and sep == "," and a and line[a - 1] == '"' and line[b:b + 1] == '"':
+                if line[b + 1:].lstrip(" \t")[:1] not in ("", ","):
+                    raise GatewayError(422, "unverified_protected_value")
             if value.strip():
                 yield base + b - len(value.lstrip()), base + a + len(value.rstrip())
 
 
-def spans(text):
+def spans(text, *, declared_fields=()):
     """Refuse oversized values rather than masking an arbitrary prefix."""
-    for start, end in chain(_inline(text), _tables(text)):
+    def declared(label):
+        return "declared" if canonical_label(label) in declared_fields else None
+
+    classify = declared if declared_fields else _kind
+    for start, end in chain(_inline(text, classify), _tables(text, classify, bool(declared_fields))):
         if end - start > 512:
             raise GatewayError(422, "unverified_protected_value")
         # Reply checks split at opaque tokens. The opening quote before a
         # restored token is a delimiter, not a newly generated value.
         if end > start and text[start:end] not in ('"', "'", "`"):
             yield start, end
+
+
+def private_values(text, fields):
+    """Collect request-only spellings, including decoded JSON and CSV values."""
+    if not fields:
+        return set()
+    values = set()
+    for start, end in spans(text, declared_fields=fields):
+        raw = text[start:end]
+        if not raw.strip():
+            continue
+        values.add(raw)
+        if start and text[start - 1] == '"' and text[end:end + 1] == '"':
+            if '""' in raw:
+                values.add(raw.replace('""', '"'))
+            elif "\\" in raw:
+                try:
+                    value = json.loads(text[start - 1:end + 1])
+                    value.encode("utf-8")
+                except ValueError:
+                    raise GatewayError(422, "unverified_protected_value") from None
+                if value.strip():
+                    values.add(value)
+        if len(values) > 128:
+            raise GatewayError(422, "too_many_protected_values")
+    return values

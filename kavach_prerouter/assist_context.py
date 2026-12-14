@@ -10,7 +10,9 @@ from time import monotonic
 
 from .codex_privacy import MAX_PROMPT_BYTES, contextual_values, source_entities
 from .errors import GatewayError
+from .field_spans import private_values
 from .financial_spans import bid_operands
+from .literals import occurrences
 from .person_context import discover
 from .protection import TOKEN
 
@@ -63,6 +65,12 @@ class DetectionCache:
         return detect
 
 
+def generated_fields(text, policy):
+    if not policy.private_fields:
+        return ()
+    return tuple(private_values(TOKEN.sub(" ", text), policy.private_fields))
+
+
 class Context:
     """Collect evidence before masking so a later field can protect an earlier one."""
 
@@ -71,9 +79,10 @@ class Context:
         self.inferred = {}
         self.learned = set()
         self.ner = ner
-        if not policy.context_memory and not ner:
+        self.field_values = set()
+        self.sources = set()
+        if not policy.context_memory and not ner and not policy.private_fields:
             return
-        seen = set()
         total = 0
         for text in sources:
             total += len(text.encode("utf-8"))
@@ -81,10 +90,14 @@ class Context:
                 raise GatewayError(413, "assist_request_too_large")
             # Count every occurrence toward the limit. Request-local evidence
             # from identical source text is independent of its message index.
-            if text in seen:
+            if text in self.sources:
                 continue
-            seen.add(text)
+            self.sources.add(text)
             visible = TOKEN.sub(lambda m: " " * len(m[0]), text)
+            if policy.private_fields:
+                self.field_values.update(private_values(visible, policy.private_fields))
+                if len(self.field_values) > 128:
+                    raise GatewayError(422, "too_many_protected_values")
             if ner:
                 operands = bid_operands(scope, visible)
                 spans = tuple(s for s in source_entities(scope, visible, ner) if not operands or tuple(s) not in operands)
@@ -96,13 +109,17 @@ class Context:
         self.learned = {term for term in self.learned if 3 <= len(term) <= 256 and term.strip()}
         if len(self.learned) > 128:
             raise GatewayError(422, "assist_memory_capacity")
-        terms = set(policy.private_terms) | self.learned
+        terms = set(policy.private_terms) | self.learned | self.field_values
         if policy.context_memory:
             terms.update(vault.assistant_terms(scope, namespace(scope, policy)))
         self.policy = replace(policy, private_terms=tuple(sorted(terms)))
 
     def spans(self, text, cloud, *, reviewed=False):
         spans = self.policy.spans(text, cloud, reviewed=reviewed)
+        if self.policy.private_fields and text not in self.sources:
+            # Tool, system and developer messages cannot teach durable memory.
+            fields = generated_fields(text, self.policy)
+            spans.extend(span for _, span in occurrences(text, fields))
         if self.ner:
             if text not in self.inferred:
                 visible = TOKEN.sub(lambda m: " " * len(m[0]), text)

@@ -26,7 +26,7 @@ DOCUMENT = "/internal/v1/assist/document"
 REVIEWS = "/internal/v1/assist/reviews"
 # A pending operation must be remasked after detector semantics change.
 # Keep this version separate from the namespace for existing privacy corrections.
-_REVIEW_MASKING_VERSION = 9
+_REVIEW_MASKING_VERSION = 10
 _TOOL_PARAMETERS = {"type": "object", "properties": {"value": {"type": "string"}},
                     "required": ["value"], "additionalProperties": False}
 
@@ -110,7 +110,7 @@ def _prepare(scope, policy, vault, release, path, body, document, ner):
             raise GatewayError(413, "assist_request_too_large")
         spans = context.spans(text, cloud)
         masked = mask_prompt(scope, release, text, [], vault, csv_source=csv,
-                             extra_spans=spans, allow_history=True)
+                             extra_spans=spans, allow_history=True, submitted_terms=context.field_values)
         if cloud:
             policy.verify_cloud_text(masked)
         return masked
@@ -175,6 +175,10 @@ def _answer(scope, path, release, outbound, names, reply, vault, policy, ner, al
     if message["role"] != "assistant":
         _invalid()
     sent = json.dumps(outbound["messages"][1:], ensure_ascii=False)
+
+    def protected_terms(text):
+        return policy.private_terms + reply_terms + assist_context.generated_fields(text, policy)
+
     reason = choice["finish_reason"]
     if reason == "tool_calls":
         calls = message["tool_calls"]
@@ -184,7 +188,7 @@ def _answer(scope, path, release, outbound, names, reply, vault, policy, ner, al
             if len(value.encode("utf-8")) > MAX_PROMPT_BYTES:
                 _invalid()
             value = substitutions.decode(value, aliases)
-            return check_reply(scope, release, sent, value, vault, private_terms=policy.private_terms, ner=ner)["answer"]
+            return check_reply(scope, release, sent, value, vault, private_terms=protected_terms(value), ner=ner)["answer"]
 
         # Some OpenRouter routes include the stream index in a complete
         # response. Only one call is permitted, so only integer zero is valid.
@@ -208,7 +212,7 @@ def _answer(scope, path, release, outbound, names, reply, vault, policy, ner, al
             vault.assistant_history(scope, release, outbound["messages"], displayed, masked=masked)
 
         checked, masked = check_reply(
-            scope, release, sent, text, vault, private_terms=policy.private_terms + reply_terms, ner=ner, include_masked=True,
+            scope, release, sent, text, vault, private_terms=protected_terms(text), ner=ner, include_masked=True,
             remember=remember if scope.policy == "CLOUD_ALLOWED" and path != REVIEWS else None,
         )
         checked_bytes = masked.encode("utf-8")
@@ -286,10 +290,12 @@ class Assistant:
             raise GatewayError(413, "assist_request_too_large")
         declared = declaration_spans(sources, [] if sensitive_values is None else sensitive_values)
         context = assist_context.Context(self.policy, self.vault, scope, sources, self.ner)
+        submitted_terms = sorted(context.field_values.union(sensitive_values or ()))
         masked_parts = []
         for (source, csv), spans in zip(parts, declared):
             spans.extend(context.spans(source, True, reviewed=True))
-            masked_parts.append(mask_prompt(scope, release, source, [], self.vault, csv_source=csv, extra_spans=spans))
+            masked_parts.append(mask_prompt(scope, release, source, [], self.vault, csv_source=csv,
+                                            extra_spans=spans, submitted_terms=submitted_terms))
         masked = "\n\n".join(masked_parts)
         if len(masked.encode("utf-8")) > MAX_PROMPT_BYTES:
             raise GatewayError(413, "assist_request_too_large")
@@ -299,7 +305,7 @@ class Assistant:
                      "masking_version": _REVIEW_MASKING_VERSION}
         # Keep declarations inside the encrypted source, outside the proposal
         # and its metadata. They apply to generated text for this release only.
-        source = {"text": text, "sensitive_values": sensitive_values or []}
+        source = {"text": text, "sensitive_values": submitted_terms}
         return queue.hold(scope, operation=operation, source=source,
                           destination=self.cloud.destination, policy_version=version)
 
