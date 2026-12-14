@@ -3,6 +3,8 @@
 import argparse
 import base64
 import binascii
+import csv
+import io
 import json
 import re
 import sys
@@ -13,7 +15,7 @@ import httpx
 from .codex_privacy import CODEX_PROMPTS, MAX_PROMPT_BYTES, validate_sensitive_values
 from .codex_summary import CODEX_SUMMARY, DOCUMENT_SUMMARY
 from .documents import MAX_SENSITIVE_VALUES_BYTES
-from .document_worker import MAX_UPLOAD_BYTES
+from .document_worker import MAX_UPLOAD_BYTES, validate_text
 from .errors import GatewayError
 from .json_input import strict_loads
 from .local_transport import authorization, local_client, read_private
@@ -67,7 +69,52 @@ def submit_document(gateway, token_file, document, *, cloud):
     return submit_file(gateway, token_file, document, CODEX_SUMMARY if cloud else DOCUMENT_SUMMARY, upload=True)
 
 
-def submit_assist(gateway, token_file, prompt, source=None, sensitive_file=None):
+def _select_csv(raw, shared, masked, values, prompt):
+    """Omit unselected columns here, before the gateway can receive the file."""
+    rows = csv.reader(io.StringIO(validate_text(raw.decode("utf-8-sig")), newline=""), strict=True)
+    header = next(rows, [])
+    wanted = [*shared, *masked]
+    if (not wanted or len(set(wanted)) != len(wanted) or not set(wanted) <= set(header)
+            or any(not name or name != name.strip() or not name.isprintable() for name in header)
+            or len({name.casefold() for name in header}) != len(header)):
+        raise ValueError
+    columns = [i for i, name in enumerate(header) if name in wanted]
+    private = [i for i in columns if header[i] in masked]
+    output = io.StringIO(newline="")
+    writer = csv.writer(output)
+    writer.writerow(header[i] for i in columns)
+    terms = dict.fromkeys(values)
+    quoted = set()
+    count = 0
+    for count, row in enumerate(rows, 1):
+        if len(row) != len(header):
+            raise ValueError
+        writer.writerow(row[i] for i in columns)
+        if output.tell() > MAX_PROMPT_BYTES:
+            raise ValueError
+        for i in private:
+            # Declare the spelling that actually appears in the CSV. A quoted
+            # value can also occur literally in the accompanying instruction.
+            value = row[i]
+            terms[value.replace('"', '""')] = None
+            if '"' in value:
+                quoted.add(value)
+        if len(terms) > 64:
+            raise ValueError
+    table = output.getvalue()
+    for value in sorted(quoted):
+        if any(re.search(re.escape(value), source, re.I) for source in (table, prompt)):
+            terms[value] = None
+    content = table.encode()
+    declarations = list(terms)
+    if (not count or len(content) + len(prompt.encode()) + 2 > MAX_PROMPT_BYTES
+            or len(json.dumps(declarations, ensure_ascii=False).encode()) > MAX_SENSITIVE_VALUES_BYTES):
+        raise ValueError
+    validate_sensitive_values(declarations)
+    return content, declarations
+
+
+def submit_assist(gateway, token_file, prompt, source=None, sensitive_file=None, *, shared=(), masked=()):
     """Place a bounded assistant request in the local manual review queue."""
     from .assist import MODEL, REVIEWS
 
@@ -77,16 +124,27 @@ def submit_assist(gateway, token_file, prompt, source=None, sensitive_file=None)
             raise ValueError
         values = _values(sensitive_file, private=True)
         fields = {"model": MODEL, "prompt": prompt}
+        if source is not None:
+            with source.open("rb") as stream:
+                content = stream.read(MAX_UPLOAD_BYTES + 1)
+            if len(content) > MAX_UPLOAD_BYTES:
+                raise ValueError
+        if shared or masked:
+            if source is None or source.suffix.lower() != ".csv":
+                print("Column selection requires --file with a UTF-8 CSV.", file=sys.stderr)
+                return 2
+            try:
+                content, values = _select_csv(content, shared, masked, values, prompt)
+            except (ValueError, csv.Error, GatewayError):
+                print("Check CSV headers, row lengths, private cells and the 64-value limit. No submission made.",
+                      file=sys.stderr)
+                return 2
         if values:
             fields["sensitive_values"] = values if source is None else json.dumps(values, ensure_ascii=False)
         with local_client(gateway, token_file) as client:
             if source is None:
                 reply = client.post(REVIEWS, json=fields)
             else:
-                with source.open("rb") as stream:
-                    content = stream.read(MAX_UPLOAD_BYTES + 1)
-                if len(content) > MAX_UPLOAD_BYTES:
-                    raise ValueError
                 fields["purpose"] = "assistants"
                 reply = client.post(
                     REVIEWS, data=fields,
@@ -115,10 +173,15 @@ def submit_main(argv):
     parser.add_argument("--token-file", required=True, type=Path)
     parser.add_argument("--file", type=Path)
     parser.add_argument("--sensitive-values-file", type=Path, help="Private JSON array of phrases to mask")
+    parser.add_argument("--share-column", action="append", default=[], metavar="HEADER",
+                        help="Keep this CSV column under normal masking. Omit unselected columns.")
+    parser.add_argument("--mask-column", action="append", default=[], metavar="HEADER",
+                        help="Protect every value in this CSV column. Omit unselected columns.")
     parser.add_argument("prompt", nargs="?")
     args = parser.parse_args(argv)
     prompt = args.prompt if args.prompt is not None else sys.stdin.read(MAX_PROMPT_BYTES + 1)
-    return submit_assist(args.gateway, args.token_file, prompt, args.file, args.sensitive_values_file)
+    return submit_assist(args.gateway, args.token_file, prompt, args.file, args.sensitive_values_file,
+                         shared=args.share_column, masked=args.mask_column)
 
 
 def main(argv=None):

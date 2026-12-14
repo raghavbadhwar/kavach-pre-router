@@ -23,7 +23,7 @@ SMOKE = ("tests/test_context_privacy.py", "tests/test_egress_guard.py",
          "tests/test_v7_reply.py", "tests/test_v7_attributes.py", "tests/test_v7_speed.py",
          "tests/test_v7_gate.py", "tests/test_v7_duration.py", "tests/test_v7_secrets.py",
          "tests/test_v8_access.py", "tests/test_v8_accounts.py", "tests/test_v8_context.py",
-         "tests/test_v8_review_coverage.py", "tests/test_v8_declarations.py")
+         "tests/test_v8_review_coverage.py", "tests/test_v8_declarations.py", "tests/test_v8_table.py")
 
 
 # Loaded only in pytest children. Capture the collection before pytest_shards
