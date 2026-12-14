@@ -27,6 +27,12 @@ def main():
     }
     args.directory.mkdir(parents=True, exist_ok=True)
     for name, (remote, expected, limit) in assets.items():
+        target = args.directory / name
+        if target.is_file() and not target.is_symlink() and target.stat().st_size <= limit:
+            with target.open("rb") as stream:
+                if hashlib.file_digest(stream, "sha256").hexdigest() == expected:
+                    print(f"Verified existing {name}: {expected}")
+                    continue
         fd, temporary = tempfile.mkstemp(dir=args.directory, prefix=".ner-")
         try:
             digest = hashlib.sha256()
@@ -40,7 +46,7 @@ def main():
                     output.write(chunk)
             if digest.hexdigest() != expected:
                 raise ValueError("asset digest mismatch")
-            os.replace(temporary, args.directory / name)
+            os.replace(temporary, target)
             print(f"Verified {name}: {expected}")
         finally:
             if os.path.exists(temporary):

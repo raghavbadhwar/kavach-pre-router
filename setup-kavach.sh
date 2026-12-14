@@ -11,6 +11,8 @@ POLICY=ONPREM_ONLY
 AGENT=
 AGENT_CONFIG=
 NER_ASSETS=
+GLINER_ASSETS=
+HYBRID=0
 WITH_NER=0
 NER_PROFILE=standard
 while (($#)); do
@@ -22,16 +24,18 @@ while (($#)); do
     --cloud) POLICY=CLOUD_ALLOWED; MANAGED=0; shift ;;
     --agent) [[ $# -ge 2 ]] || { echo "Missing value for --agent" >&2; exit 2; }; AGENT=$2; shift 2 ;;
     --agent-config) [[ $# -ge 2 ]] || { echo "Missing value for --agent-config" >&2; exit 2; }; AGENT_CONFIG=$2; shift 2 ;;
-    --ner-assets) [[ $# -ge 2 ]] || { echo "Missing value for --ner-assets" >&2; exit 2; }; NER_ASSETS=$2; shift 2 ;;
-    --with-ner|--with-gliner|--with-compact-ner)
+    --ner-assets) [[ $# -ge 2 && -n "$2" ]] || { echo "Missing value for --ner-assets" >&2; exit 2; }; NER_ASSETS=$2; shift 2 ;;
+    --gliner-assets) [[ $# -ge 2 && -n "$2" ]] || { echo "Missing value for --gliner-assets" >&2; exit 2; }; GLINER_ASSETS=$2; shift 2 ;;
+    --with-ner|--with-gliner|--with-compact-ner|--with-hybrid-ner)
       if ((WITH_NER)); then echo "Select one local detector." >&2; exit 2; fi
       WITH_NER=1
       case "$1" in
         --with-gliner) NER_PROFILE=gliner ;;
         --with-compact-ner) NER_PROFILE=compact ;;
+        --with-hybrid-ner) NER_PROFILE=compact; HYBRID=1 ;;
       esac
       shift ;;
-    -h|--help) echo "Usage: setup-kavach.sh [--data-dir DIR] [--python PYTHON3.12] [--no-install] [--external-local] [--cloud] [--agent codex|claude|hermes [--agent-config PATH]] [--ner-assets DIR | --with-ner | --with-compact-ner | --with-gliner]"; exit 0 ;;
+    -h|--help) echo "Usage: setup-kavach.sh [--data-dir DIR] [--python PYTHON3.12] [--no-install] [--external-local] [--cloud] [--agent codex|claude|hermes [--agent-config PATH]] [--ner-assets DIR [--gliner-assets DIR] | --with-ner | --with-compact-ner | --with-gliner | --with-hybrid-ner]"; exit 0 ;;
     *) echo "Unknown option: $1" >&2; exit 2 ;;
   esac
 done
@@ -44,12 +48,26 @@ if [[ -n "$AGENT" && ! "$AGENT" =~ ^(codex|claude|hermes)$ ]]; then
   exit 2
 fi
 if ((WITH_NER && !INSTALL)); then
-  echo "--with-ner installs dependencies and stages assets; omit --no-install." >&2
+  echo "For downloads omit --no-install. For staged detectors use --ner-assets DIR and optional --gliner-assets DIR." >&2
+  exit 2
+fi
+if ((HYBRID)); then
+  GLINER_ASSETS=${GLINER_ASSETS:-"$DATA_DIR/gliner-ner-assets"}
+elif [[ -n "$GLINER_ASSETS" && ( -z "$NER_ASSETS" || $WITH_NER -eq 1 ) ]]; then
+  echo "Pair --gliner-assets with a staged compact --ner-assets directory or --with-hybrid-ner." >&2
   exit 2
 fi
 if ((WITH_NER)) && [[ -z "$NER_ASSETS" ]]; then
   NER_ASSETS="$DATA_DIR/ner-assets"
   if [[ $NER_PROFILE != standard ]]; then NER_ASSETS="$DATA_DIR/$NER_PROFILE-ner-assets"; fi
+fi
+if [[ "$NER_ASSETS$GLINER_ASSETS" == *$'\n'* || "$NER_ASSETS$GLINER_ASSETS" == *$'\r'* ]]; then
+  echo "Use single-line model paths." >&2
+  exit 2
+fi
+if [[ -n "$GLINER_ASSETS" && $(realpath -m -- "$NER_ASSETS") == "$(realpath -m -- "$GLINER_ASSETS")" ]]; then
+  echo "The two models require separate directories." >&2
+  exit 2
 fi
 [[ $(uname -s) == Linux ]] || { echo "Kavach setup requires Linux." >&2; exit 1; }
 NEW_DATA_DIR=0
@@ -90,15 +108,25 @@ if [[ -n "$NER_ASSETS" || $WITH_NER -eq 1 ]]; then
   fi
   if ((WITH_NER)) && [[ -z ${KAVACH_WHEELHOUSE:-} ]]; then
     "$PY" -m evaluation.stage_local_ner "$NER_ASSETS" --profile "$NER_PROFILE"
+    if ((HYBRID)); then "$PY" -m evaluation.stage_local_ner "$GLINER_ASSETS" --profile gliner; fi
   fi
-  if ((INSTALL)); then
-    "$PY" - "$NER_ASSETS" "$WITH_NER" "$NER_PROFILE" <<'PYNER'
+  [[ -d "$NER_ASSETS" ]] || { echo "--ner-assets must name an existing directory." >&2; exit 1; }
+  NER_ASSETS=$(realpath -- "$NER_ASSETS")
+  if [[ -n "$GLINER_ASSETS" ]]; then
+    [[ -d "$GLINER_ASSETS" ]] || { echo "--gliner-assets must name an existing directory." >&2; exit 1; }
+    GLINER_ASSETS=$(realpath -- "$GLINER_ASSETS")
+    NER_PROFILE=compact
+  fi
+  if ((INSTALL)) || [[ -n "$GLINER_ASSETS" ]]; then
+    "$PY" - "$NER_ASSETS" "$GLINER_ASSETS" "$WITH_NER" "$NER_PROFILE" <<'PYNER'
 import sys
 from kavach_prerouter.local_ner import MODELS, load_ner
-load_ner(sys.argv[1], MODELS[sys.argv[3]] if sys.argv[2] == "1" else None)
+primary, secondary, managed, profile = sys.argv[1:]
+load_ner(primary, MODELS[profile] if managed == "1" or secondary else None)
+if secondary:
+    load_ner(secondary, MODELS["gliner"])
 PYNER
   fi
-  if [[ -d "$NER_ASSETS" ]]; then NER_ASSETS=$(realpath -- "$NER_ASSETS"); fi
 fi
 
 if ((MANAGED)); then
@@ -205,8 +233,10 @@ export KAVACH_DB="$DIR/vault.sqlite"
 export KAVACH_REVIEW_DB="$DIR/reviews.sqlite"
 export KAVACH_ASSIST_POLICY_FILE="$DIR/policy.json"
 if [[ -f "$DIR/ner-assets.path" ]]; then
-  KAVACH_ASSIST_NER_DIR=$(cat "$DIR/ner-assets.path")
-  export KAVACH_ASSIST_NER_DIR
+  mapfile -t models < "$DIR/ner-assets.path"
+  (( ${#models[@]} == 1 || ${#models[@]} == 2 )) || { echo "Invalid detector selection." >&2; exit 1; }
+  export KAVACH_ASSIST_NER_DIR="${models[0]}"
+  if (( ${#models[@]} == 2 )); then export KAVACH_ASSIST_GLINER_DIR="${models[1]}"; fi
 fi
 if [[ -e "$DIR/managed" ]]; then
   export KAVACH_MANAGED_ASSETS="$DIR/assets"
@@ -215,9 +245,9 @@ fi
 exec "$PY" -m kavach_prerouter "$@"
 LAUNCHER
 if [[ -n "$NER_ASSETS" ]]; then
-  [[ -d "$NER_ASSETS" ]] || { echo "--ner-assets must name an existing directory." >&2; exit 1; }
-  NER_ASSETS=$(realpath -- "$NER_ASSETS")
+  # Keep the pair together when replacing an existing detector selection.
   printf '%s\n' "$NER_ASSETS" > "$STAGING/ner-assets.path"
+  if [[ -n "$GLINER_ASSETS" ]]; then printf '%s\n' "$GLINER_ASSETS" >> "$STAGING/ner-assets.path"; fi
 elif [[ -f "$DATA_DIR/ner-assets.path" ]]; then
   cp -- "$DATA_DIR/ner-assets.path" "$STAGING/ner-assets.path"
 fi
