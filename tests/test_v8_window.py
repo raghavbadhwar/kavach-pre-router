@@ -100,3 +100,42 @@ def test_corrupt_window_model_holds(monkeypatch):
     monkeypatch.setitem(local_ner.COMPACT_FILES, "window.npz", "0" * 64)
     with pytest.raises(local_ner.GatewayError, match="local_ner_unavailable"):
         local_ner.load_ner(assets)
+
+
+def test_hybrid_decision_survives_additional_evidence(monkeypatch):
+    from kavach_prerouter import selective_ner
+
+    calls = []
+    text = "Pin 417 for Kestrel Lane"
+    code, address = (4, 7), (12, len(text))
+
+    def secondary(source):
+        calls.append(("secondary", source))
+        return (address,)
+
+    def primary(_):
+        pytest.fail("The compact model should run once through layers")
+
+    def layers(source):
+        calls.append(("primary", source))
+        return (), (code,)
+
+    primary.layers = layers
+    monkeypatch.setattr(selective_ner, "load_ner", lambda *_: secondary)
+    detect = selective_ner.supplement(primary, "local")
+    assert detect(text) == (code, address)
+    assert calls == [("primary", text), ("secondary", text)]
+
+
+def test_layered_and_ordinary_predictions_share_the_final_offsets(monkeypatch):
+    assets = os.getenv("KAVACH_TEST_COMPACT_DIR")
+    if not assets:
+        pytest.skip("requires compact detector")
+    detector = local_ner.load_ner(assets, local_ner.MODELS["compact"])
+    text = "collect the parcels at the depot"
+    monkeypatch.setattr(WindowTagger, "spans", lambda *args: ())
+    before = detector(text)
+    assert detector.layers(text) == (before,)
+    monkeypatch.setattr(WindowTagger, "spans", lambda *args: ((0, 7),))
+    assert detector.layers(text) == (before, detector(text))
+    assert any(start == 0 and end >= 7 for start, end in detector(text))

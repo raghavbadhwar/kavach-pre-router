@@ -23,9 +23,14 @@ def _suspect(text, spans):
 def supplement(primary, directory):
     secondary = load_ner(directory, MODELS["gliner"])
 
+    layers = getattr(primary, "layers", None)
+
     def detect(text):
-        spans = tuple(primary(text))
-        if not _suspect(text, spans):
+        # New evidence may hide a cue for an unrelated field. Either residual
+        # can request a second pass, but each model runs at most once.
+        stages = layers(text) if layers else (tuple(primary(text)),)
+        spans = stages[-1]
+        if not any(_suspect(text, stage) for stage in stages):
             return spans
         return tuple(sorted(set(spans).union(secondary(text))))
 

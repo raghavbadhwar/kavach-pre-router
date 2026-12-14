@@ -1,6 +1,7 @@
 """Opt-in, offline English entity detection using pinned local ONNX assets."""
 
 from dataclasses import dataclass
+from functools import partial
 import hashlib
 import json
 import os
@@ -140,7 +141,7 @@ def load_ner(directory, profile=None):
     except Exception:
         raise _hold() from None
 
-    def detect(text):
+    def predictions(text, *, layered=False):
         try:
             if not isinstance(text, str) or len(text) > MAX_CHARS:
                 raise ValueError("invalid input")
@@ -185,6 +186,7 @@ def load_ner(directory, profile=None):
                     found.append(current)
                 if end == len(ids):
                     break
+            earlier = ()
             if profile == MODELS["compact"]:
                 found.extend(identifier_model.spans(text))
                 found.extend(financial_spans.spans(text))
@@ -192,12 +194,23 @@ def load_ner(directory, profile=None):
                 found.extend(attribute_spans.spans(text))
                 found.extend(role_detector.spans(text, roles))
                 found.extend(context_detector.spans(text, weights))
+                split = len(found)
                 found.extend(tagger.spans(text, roles))
-            return _scheduled_counts(text, _complete_spans(text, found))
+                # The hybrid selector also needs the pre-window residual.
+                # Reuse this inference and only expand an extra set of offsets
+                # when the additional classifier actually found something.
+                if layered and len(found) > split:
+                    earlier = (_scheduled_counts(text, _complete_spans(text, found[:split])),)
+            return (*earlier, _scheduled_counts(text, _complete_spans(text, found)))
         except Exception:
             raise _hold() from None
 
+    def detect(text):
+        return predictions(text)[-1]
+
     detect.source_context = profile == MODELS["compact"]
+    if detect.source_context:
+        detect.layers = partial(predictions, layered=True)
     return detect
 
 

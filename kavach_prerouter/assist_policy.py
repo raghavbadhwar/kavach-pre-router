@@ -150,7 +150,7 @@ class AssistPolicy:
                 if not gliner_dir or ner != MODELS["compact"]:
                     raise GatewayError(500, "assist_ner_profile_mismatch")
                 model = MODELS["gliner"]
-                identity = "selective-v1:" + model.weights + model.tokenizer
+                identity = "selective-v2:" + model.weights + model.tokenizer
                 digest = hashlib.sha256((digest + identity).encode()).hexdigest()
             return cls(Path(path), digest, obj["local_model"], apps,
                        _strings(obj.get("private_terms", [])), _strings(obj.get("hold_terms", [])),
