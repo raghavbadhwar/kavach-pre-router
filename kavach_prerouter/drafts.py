@@ -102,15 +102,23 @@ def _generate(args, prompt):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("kind", choices=_STYLES)
+    parser.add_argument("kind", nargs="?", choices=_STYLES)
     parser.add_argument("--gateway", default="http://127.0.0.1:3916")
     parser.add_argument("--token-file", type=Path, help="Submit-only credential for model requests")
     mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--templates", action="store_true", help="Print the three public policy templates as JSON")
     mode.add_argument("--prompt", action="store_true", help="Print the fixed public instruction and exit")
     mode.add_argument("--generate", action="store_true", help="Generate reusable wording only, without reading stdin")
     mode.add_argument("--use-assistant", action="store_true", help="Request wording once for the entire batch")
     mode.add_argument("--template", type=Path, help="Read reviewed three-line wording locally")
     args = parser.parse_args(argv)
+    if args.templates:
+        if args.kind:
+            parser.error("Use --templates without a draft kind")
+        print(json.dumps([public_instruction(kind) for kind in _STYLES], indent=2))
+        return 0
+    if not args.kind:
+        parser.error("Choose a draft kind")
     prompt = public_instruction(args.kind)
     if args.prompt:
         print(prompt)

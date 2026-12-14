@@ -134,3 +134,21 @@ def test_generated_sentences_can_share_a_line_but_must_be_exactly_two():
     for value, generated in ((pair, False), (pair + " Extra text.", True), (pair + " 77", True)):
         with pytest.raises(ValueError):
             drafts._wording(value, generated=generated)
+
+
+def test_export_literal_public_policy_templates_without_private_input(tmp_path, monkeypatch):
+    from kavach_prerouter.assist_policy import AssistPolicy
+
+    monkeypatch.delenv("KAVACH_ASSIST_NER_DIR", raising=False)
+    monkeypatch.delenv("KAVACH_ASSIST_GLINER_DIR", raising=False)
+    result = command("--templates", data=RECORD)
+    assert result.returncode == 0 and not result.stderr
+    templates = json.loads(result.stdout)
+    assert templates == [drafts.public_instruction(kind) for kind in ("update", "reminder", "confirmation")]
+    path = tmp_path / "policy"
+    path.write_text(json.dumps(dict(schema_version=1, applications=["desk"], local_model="demo",
+                                    cloud=dict(model="example/model", provider="fixture", applications=["desk"],
+                                               templates=templates))))
+    path.chmod(0o600)
+    assert AssistPolicy.load(path).templates == tuple([text] for text in templates)
+    assert command("update", "--templates").returncode == command("--generate").returncode == 2
