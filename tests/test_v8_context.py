@@ -56,3 +56,27 @@ def test_public_imperative_does_not_override_private_labels_or_longer_detector_h
     assert source_entities(scope, "Book 18 private names.", detect) == detect("")
     masked = mask_prompt(scope, "demo", source, ["Book"], FakeVault())
     assert "Book" not in masked
+
+
+@pytest.mark.parametrize("text,value", [
+    ("The patient is 48 years and needs a follow-up.", "48 years"),
+    ("She is 31 years old.", "31 years"),
+    ("His height is 5 feet 8 inches.", "5 feet 8 inches"),
+    ("Recorded height: 6 ft 1 in.", "6 ft 1 in"),
+    ("Her primary language: Spanish and French.", "Spanish and French"),
+    ('{"jobArea": "Community Outreach"}', "Community Outreach"),
+    ("She is from the Human Resources unit.", "Human Resources"),
+    ("Contact the vendor McBride, Lee and O’Neil.", "McBride, Lee and O’Neil"),
+    ("Thanks for choosing Reed, Park & Woods.", "Reed, Park & Woods"),
+])
+def test_employee_patient_and_partner_records(text, value):
+    assert value in [text[a:b] for a, b in attribute_spans.spans(text)]
+
+
+@pytest.mark.parametrize("text", [
+    "Service lasts 18 years.", "The board is 5 feet 8 inches long.",
+    "She is 2 years behind on paperwork.", "They work in the research sector.",
+    "Write the report in French.", "Choose Red, Green and Blue.",
+])
+def test_general_records_are_still_usable(text):
+    assert not list(attribute_spans.spans(text))
