@@ -269,6 +269,32 @@ def _fact_spans(text, operands=()):
             yield amount.span("amount")
 
 
+def validate_sensitive_values(sensitive_values):
+    if (type(sensitive_values) is not list or len(sensitive_values) > 64
+            or any(type(value) is not str or not value.strip() or len(value) > 256
+                   or re.search(r"[\ud800-\udfff]", value)
+                   for value in sensitive_values)):
+        raise GatewayError(400, "invalid_sensitive_values")
+
+
+def declaration_spans(sources, values):
+    """Match each literal independently within a source, including overlaps."""
+    validate_sensitive_values(values)
+    result = [[] for _ in sources]
+    for value in set(values):
+        pattern = re.compile(r"(?=(" + re.escape(value) + r"))", re.I)
+        found = False
+        for source, spans in zip(sources, result):
+            for match in pattern.finditer(source):
+                found = True
+                spans.append(match.span(1))
+                if len(spans) > structural_packs.MAX_PROTECTED_SPANS:
+                    raise GatewayError(422, "too_many_protected_values")
+        if not found:
+            raise GatewayError(422, "unverified_protected_value")
+    return result
+
+
 def mask_prompt(scope, release_id, text, sensitive_values, vault, *, csv_source=False,
                 extra_spans=(), allow_history=False):
     text = _prompt_text(text)
@@ -292,19 +318,10 @@ def mask_prompt(scope, release_id, text, sensitive_values, vault, *, csv_source=
             raise ValueError
     except (TypeError, ValueError):
         raise GatewayError(422, "invalid_protected_spans") from None
-    if (type(sensitive_values) is not list or len(sensitive_values) > 64
-            or any(type(value) is not str or not value.strip() or len(value) > 256
-                   for value in sensitive_values)):
-        raise GatewayError(400, "invalid_sensitive_values")
-
     explicit = list(extra_spans)
-    for value in set(sensitive_values):
-        matches = list(re.finditer(re.escape(value), analysis_text, re.IGNORECASE))
-        if not matches:
-            raise GatewayError(422, "unverified_protected_value")
-        explicit.extend(match.span() for match in matches)
-        if len(explicit) > structural_packs.MAX_PROTECTED_SPANS:
-            raise GatewayError(422, "too_many_protected_values")
+    explicit.extend(declaration_spans([analysis_text], sensitive_values)[0])
+    if len(explicit) > structural_packs.MAX_PROTECTED_SPANS:
+        raise GatewayError(422, "too_many_protected_values")
 
     declarations = Declarations()
     required, people = declarations.request_values({"input": analysis_text})

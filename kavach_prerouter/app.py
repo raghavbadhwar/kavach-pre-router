@@ -352,7 +352,7 @@ def create_app() -> FastAPI:
         require_assist(request, scope)
         check_review_request(request.headers.getlist(REVIEW_HEADER))
         await admission.offload(assistant.policy.authorize, scope)
-        model, prompt, source, csv = await documents.read_assist_document(request, admission.offload)
+        model, prompt, source, csv, _ = await documents.read_assist_document(request, admission.offload)
         body = {"model": model, "messages": [{"role": "user", "content": prompt}]}
         return await assistant.run(scope, protocol.CHAT, body, document=(source, csv))
 
@@ -597,9 +597,10 @@ def create_app() -> FastAPI:
         check_review_request(request.headers.getlist(REVIEW_HEADER))
         await admission.offload(assistant.policy.require_review_route, scope)
         document = None
-        values = []
         if request.headers.get("content-type", "").split(";", 1)[0].strip().lower() == "multipart/form-data":
-            model, prompt, source, csv = await documents.read_assist_document(request, admission.offload)
+            model, prompt, source, csv, values = await documents.read_assist_document(
+                request, admission.offload, reviewed=True,
+            )
             document = (source, csv)
         else:
             payload = await read_json(request)

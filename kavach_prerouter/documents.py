@@ -78,7 +78,7 @@ async def _read_upload(request: Request, *, allow_sensitive_values=False, assist
             raise GatewayError(413, "file_too_large")
     parser = InMemoryMultipartParser(
         request.headers, _bounded_body(request), max_files=1,
-        max_fields=3 if assist else 1 + int(allow_sensitive_values),
+        max_fields=(3 if assist else 1) + int(allow_sensitive_values),
         max_part_size=MAX_SENSITIVE_VALUES_BYTES if allow_sensitive_values or assist else 64,
     )
     try:
@@ -122,12 +122,12 @@ async def _read_upload(request: Request, *, allow_sensitive_values=False, assist
         raw = await file.read(MAX_UPLOAD_BYTES + 1)
         if len(raw) > MAX_UPLOAD_BYTES:
             raise GatewayError(413, "file_too_large")
-        if assist:
-            return suffix, raw, form["model"], form["prompt"]
         try:
             sensitive_values = strict_loads(form.get("sensitive_values", "[]"))
         except (ValueError, TypeError, RecursionError):
             raise GatewayError(400, "invalid_sensitive_values") from None
+        if assist:
+            return suffix, raw, form["model"], form["prompt"], sensitive_values
         return filename, suffix, allowed_types[0], purpose, raw, sensitive_values
     finally:
         await form.close()
@@ -210,12 +210,14 @@ async def read_qualified_upload(request, offload):
     }
 
 
-async def read_assist_document(request, offload):
-    suffix, raw, model, prompt = await _read_upload(request, assist=True)
+async def read_assist_document(request, offload, *, reviewed=False):
+    suffix, raw, model, prompt, values = await _read_upload(request, assist=True, allow_sensitive_values=reviewed)
+    if not isinstance(values, list):
+        raise GatewayError(400, "invalid_sensitive_values")
     if not isinstance(prompt, str) or not prompt.strip():
         raise GatewayError(400, "invalid_assist_prompt")
     text = await offload(_parse_document, suffix, raw, allow_ocr=True)
-    return model, prompt, text.replace("\f", "\n"), suffix == ".csv"
+    return model, prompt, text.replace("\f", "\n"), suffix == ".csv", values
 
 
 async def read_task_document(request, offload, project, *, allow_sensitive_values=False):

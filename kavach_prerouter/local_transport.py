@@ -51,13 +51,21 @@ def _loopback_origin(url: str | None) -> str | None:
         raise GatewayError(500, "invalid_provider_origin") from None
 
 
-def authorization(token_file):
-    fd = os.open(token_file, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+def read_private(path, limit):
+    """Read a bounded, regular file with user-only permissions."""
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     with os.fdopen(fd, "rb") as stream:
         info = os.fstat(fd)
         if not stat.S_ISREG(info.st_mode) or info.st_mode & 0o077:
             raise ValueError
-        token = stream.read(16385).strip()
+        raw = stream.read(limit + 1)
+    if len(raw) > limit:
+        raise ValueError
+    return raw
+
+
+def authorization(token_file):
+    token = read_private(token_file, 16385).strip()
     if not re.fullmatch(rb"[!-~]{1,16384}", token):
         raise ValueError
     return "Bearer " + token.decode("ascii")

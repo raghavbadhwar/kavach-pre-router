@@ -10,26 +10,33 @@ from pathlib import Path
 
 import httpx
 
-from .codex_privacy import CODEX_PROMPTS, MAX_PROMPT_BYTES
+from .codex_privacy import CODEX_PROMPTS, MAX_PROMPT_BYTES, validate_sensitive_values
 from .codex_summary import CODEX_SUMMARY, DOCUMENT_SUMMARY
 from .documents import MAX_SENSITIVE_VALUES_BYTES
 from .document_worker import MAX_UPLOAD_BYTES
 from .errors import GatewayError
 from .json_input import strict_loads
-from .local_transport import authorization, local_client
+from .local_transport import authorization, local_client, read_private
+
+
+def _values(path, *, private=False):
+    if path is None:
+        return []
+    if private:
+        raw = read_private(path, MAX_SENSITIVE_VALUES_BYTES)
+    else:
+        with path.open("rb") as stream:
+            raw = stream.read(MAX_SENSITIVE_VALUES_BYTES + 1)
+        if len(raw) > MAX_SENSITIVE_VALUES_BYTES:
+            raise ValueError
+    values = strict_loads(raw.decode("utf-8"))
+    validate_sensitive_values(values)
+    return values
 
 
 def submit_file(gateway, token_file, source, route, *, upload, sensitive_file=None):
     try:
-        sensitive_values = []
-        if sensitive_file is not None:
-            with sensitive_file.open("rb") as stream:
-                raw = stream.read(MAX_SENSITIVE_VALUES_BYTES + 1)
-            if len(raw) > MAX_SENSITIVE_VALUES_BYTES:
-                raise ValueError
-            sensitive_values = strict_loads(raw.decode("utf-8"))
-            if type(sensitive_values) is not list:
-                raise ValueError
+        sensitive_values = _values(sensitive_file)
         with local_client(gateway, token_file) as client, source.open("rb") as stream:
             if upload:
                 data = {"purpose": "user_data"}
@@ -60,7 +67,7 @@ def submit_document(gateway, token_file, document, *, cloud):
     return submit_file(gateway, token_file, document, CODEX_SUMMARY if cloud else DOCUMENT_SUMMARY, upload=True)
 
 
-def submit_assist(gateway, token_file, prompt, source=None):
+def submit_assist(gateway, token_file, prompt, source=None, sensitive_file=None):
     """Place a bounded assistant request in the local manual review queue."""
     from .assist import MODEL, REVIEWS
 
@@ -68,15 +75,19 @@ def submit_assist(gateway, token_file, prompt, source=None):
         prompt = prompt or ""
         if len(prompt.encode("utf-8")) > MAX_PROMPT_BYTES:
             raise ValueError
+        values = _values(sensitive_file, private=True)
+        fields = {"model": MODEL, "prompt": prompt}
+        if values:
+            fields["sensitive_values"] = values if source is None else json.dumps(values, ensure_ascii=False)
         with local_client(gateway, token_file) as client:
             if source is None:
-                reply = client.post(REVIEWS, json={"model": MODEL, "prompt": prompt})
+                reply = client.post(REVIEWS, json=fields)
             else:
                 with source.open("rb") as stream:
                     content = stream.read(MAX_UPLOAD_BYTES + 1)
                 if len(content) > MAX_UPLOAD_BYTES:
                     raise ValueError
-                fields = {"model": MODEL, "purpose": "assistants", "prompt": prompt}
+                fields["purpose"] = "assistants"
                 reply = client.post(
                     REVIEWS, data=fields,
                     files={"file": ("document" + source.suffix, content, "application/octet-stream")},
@@ -103,10 +114,11 @@ def submit_main(argv):
     parser.add_argument("--gateway", default="http://127.0.0.1:3916")
     parser.add_argument("--token-file", required=True, type=Path)
     parser.add_argument("--file", type=Path)
+    parser.add_argument("--sensitive-values-file", type=Path, help="Private JSON array of phrases to mask")
     parser.add_argument("prompt", nargs="?")
     args = parser.parse_args(argv)
     prompt = args.prompt if args.prompt is not None else sys.stdin.read(MAX_PROMPT_BYTES + 1)
-    return submit_assist(args.gateway, args.token_file, prompt, args.file)
+    return submit_assist(args.gateway, args.token_file, prompt, args.file, args.sensitive_values_file)
 
 
 def main(argv=None):
@@ -147,13 +159,8 @@ def main(argv=None):
             elif args.action == "prepare":
                 reply = client.post(path + "/prepare", json={"version": args.version})
             elif args.action == "correct":
-                if args.terms_file.stat().st_mode & 0o077:
-                    raise ValueError
-                with args.terms_file.open("rb") as stream:
-                    terms = stream.read(MAX_SENSITIVE_VALUES_BYTES + 1)
-                if len(terms) > MAX_SENSITIVE_VALUES_BYTES:
-                    raise ValueError
-                reply = client.post(path + "/correct", json={"version": args.version, "terms": strict_loads(terms)})
+                terms = _values(args.terms_file, private=True)
+                reply = client.post(path + "/correct", json={"version": args.version, "terms": terms})
             else:
                 if not re.fullmatch(r"[0-9a-f]{64}", args.sha256):
                     parser.error("expected the SHA-256 digest from inspection")
@@ -170,7 +177,7 @@ def main(argv=None):
                     data["provider_bytes_utf8"] = base64.b64decode(encoded, validate=True).decode("utf-8", "backslashreplace")
             print(json.dumps(data, indent=2, ensure_ascii=False))
             return 0
-    except (ValueError, OSError, httpx.HTTPError, RuntimeError, GatewayError, binascii.Error):
+    except (ValueError, OSError, httpx.HTTPError, RuntimeError, GatewayError, binascii.Error, RecursionError):
         parser.exit(2, "Review command failed to validate its local inputs or gateway response.\n")
 
 

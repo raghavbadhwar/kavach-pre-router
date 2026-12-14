@@ -10,7 +10,7 @@ import httpx
 
 from . import assist_context, protocol, substitutions
 from .assist_policy import AssistPolicy
-from .codex_privacy import MAX_PROMPT_BYTES, PROMPT_INSTRUCTIONS, check_reply, mask_prompt
+from .codex_privacy import MAX_PROMPT_BYTES, PROMPT_INSTRUCTIONS, check_reply, declaration_spans, mask_prompt
 from .connected_provider import ConnectedProvider
 from .egress_guard import check_egress
 from .errors import GatewayError
@@ -275,20 +275,20 @@ class Assistant:
             _invalid()
         release = os.urandom(16).hex()
 
-        def protect(text, csv=False, values=None):
-            return mask_prompt(scope, release, text, values if values is not None else [], self.vault,
-                               csv_source=csv, extra_spans=context.spans(text, True, reviewed=True))
-
-        text = prompt
+        parts = [(prompt, False)]
         if document:
-            text += "\n\n" + document[0]
+            parts.append(document)
+        sources = [source for source, _ in parts]
+        text = "\n\n".join(sources)
         if len(text.encode("utf-8")) > MAX_PROMPT_BYTES:
             raise GatewayError(413, "assist_request_too_large")
-        sources = [prompt, document[0]] if document else [prompt]
+        declared = declaration_spans(sources, [] if sensitive_values is None else sensitive_values)
         context = assist_context.Context(self.policy, self.vault, scope, sources, self.ner)
-        masked = protect(prompt, values=sensitive_values)
-        if document:
-            masked += "\n\n" + protect(*document)
+        masked_parts = []
+        for (source, csv), spans in zip(parts, declared):
+            spans.extend(context.spans(source, True, reviewed=True))
+            masked_parts.append(mask_prompt(scope, release, source, [], self.vault, csv_source=csv, extra_spans=spans))
+        masked = "\n\n".join(masked_parts)
         if len(masked.encode("utf-8")) > MAX_PROMPT_BYTES:
             raise GatewayError(413, "assist_request_too_large")
         context.commit(scope, self.vault)
