@@ -61,14 +61,61 @@ def compare(old, new):
         if b["sha256"] in pages:
             raise ValueError("Reused page")
         report = pair(a, b)
-        pages[b["sha256"]] = report
+        pages[b["sha256"]] = dict(report)
         total.update(report)
     return dict(profile=old["profile"], pages=pages, totals=total)
+
+
+def final_comparison(old, new):
+    """Require the four prespecified final pages and score all of them separately."""
+    from evaluation.accuracy_sprint import CREDENTIAL_LABELS
+    from evaluation.review_coverage import targets
+    from evaluation.v8_pages import MANIFEST
+
+    expected = json.loads(MANIFEST.read_bytes())
+    required = [expected[f"test{i}-{source}"] for i in (1, 2) for source in ("ai", "nv")]
+    if [page["sha256"] for page in new["pages"]] != required:
+        raise ValueError("Missing, reordered or substituted final pages")
+    result = compare(old, new)
+    result["passed"] = True
+    for key, report in (("baseline", old), ("candidate", new)):
+        combined = Counter()
+        for page in report["pages"]:
+            totals = Counter(page["totals"])
+            summary = Counter()
+            for name, counts in page["by_label"].items():
+                if (set(counts) - {"full", "missed", "partial"}
+                        or any(type(n) is not int or n < 0 for n in counts.values())):
+                    raise ValueError("Invalid category report")
+                summary.update(counts)
+                if name in CREDENTIAL_LABELS:
+                    summary["credentials"] += sum(counts.values())
+                    summary["credential_gaps"] += sum(counts.values()) - counts.get("full", 0)
+            if (totals["inputs"] != 500 or totals["exact_restore"] > totals["previews"]
+                    or totals["other_chars_hidden"] > totals["other_chars"]
+                    or any(summary[name] != totals[name] for name in
+                           ("full", "missed", "partial", "credentials", "credential_gaps"))):
+                raise ValueError("Mismatched category report")
+            gates = targets(totals)
+            if gates != page["targets"]:
+                raise ValueError("Changed thresholds or target results")
+            if key == "candidate":
+                result["passed"] &= all(gates.values())
+                result["pages"][page["sha256"]]["targets"] = gates
+            combined.update(totals)
+        combined["labels"] = combined["full"] + combined["missed"] + combined["partial"]
+        result[key] = combined
+    return result
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("baseline", type=Path)
     parser.add_argument("candidate", type=Path)
+    parser.add_argument("--v8-final", action="store_true", help="Verify fixed final sample and enforce every page target")
     args = parser.parse_args()
-    print(json.dumps(compare(json.loads(args.baseline.read_bytes()), json.loads(args.candidate.read_bytes())), indent=2))
+    evaluate = final_comparison if args.v8_final else compare
+    result = evaluate(json.loads(args.baseline.read_bytes()), json.loads(args.candidate.read_bytes()))
+    print(json.dumps(result, indent=2))
+    if args.v8_final and not result["passed"]:
+        raise SystemExit(1)

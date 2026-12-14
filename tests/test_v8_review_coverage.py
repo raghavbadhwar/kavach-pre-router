@@ -106,3 +106,29 @@ def test_declarations_are_only_included_in_explicit_diagnostic():
     assert result["outcomes"] == ["F", "H"]
     assert result["totals"]["unsupported_declarations"] == result["totals"]["source_holds"] == 1
     assert "customer" not in json.dumps(result)
+
+
+def test_final_requires_correct_pages_and_each_individual_target():
+    from copy import deepcopy
+    from evaluation.compare_previews import final_comparison
+    from evaluation.v8_pages import MANIFEST
+
+    ids = json.loads(MANIFEST.read_bytes())
+    totals = Counter(inputs=500, full=500, complete=500, exact_restore=500, credentials=500,
+                     previews=500, other_chars=1000)
+    old = dict(profile="compact", pages=[
+        dict(sha256=ids[f"test{group}-{page}"], outcomes=["F"] * 500, totals=dict(totals),
+             by_label={"password": {"full": 500}}, targets=targets(totals))
+        for group in (1, 2) for page in ("ai", "nv")])
+    assert final_comparison(old, old)["passed"]
+    changed = deepcopy(old)
+    changed["pages"][1]["totals"]["other_chars_hidden"] = 51
+    with pytest.raises(ValueError, match="thresholds"):
+        final_comparison(old, changed)
+    changed["pages"][1]["targets"]["utility_proxy"] = False
+    assert not final_comparison(old, changed)["passed"]
+    changed["pages"][1]["by_label"]["password"]["full"] = 1
+    with pytest.raises(ValueError, match="category report"):
+        final_comparison(old, changed)
+    with pytest.raises(ValueError, match="final pages"):
+        final_comparison(old, dict(old, pages=old["pages"][:-1]))
